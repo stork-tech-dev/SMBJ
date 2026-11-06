@@ -265,6 +265,20 @@ docker compose down               # bajar los servicios
 docker compose down -v            # bajar y BORRAR la base de datos
 ```
 
+### Borrar los productos de una base de prueba
+
+Vuelve a una primera carga: borra productos, ventas, compras, remitos, cambios, stock, caja, puntos y auditoría, y conserva usuarios, clientes, proveedores, dispositivos, categorías y configuración. **No se puede deshacer.**
+
+```bash
+# Local: el primero solo muestra qué borraría; el segundo pide confirmación
+docker exec -it soleil_backend python -m scripts.reset_productos
+docker exec -it soleil_backend python -m scripts.reset_productos --ejecutar
+```
+
+En Railway, abrir una terminal dentro del contenedor con `railway ssh` y correr los mismos comandos de `python`, para que también se borren las fotos de ese entorno.
+
+El script se niega a borrar si el entorno de Railway se llama `production` o, fuera de Railway, si `APP_ENV=production`. Si es una base de prueba con ese nombre de entorno, se habilita con `--permitir-produccion`.
+
 ---
 
 ## 11. Orden de las sesiones de desarrollo
