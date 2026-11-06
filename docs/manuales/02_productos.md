@@ -71,7 +71,7 @@ Un producto puede tener múltiples variantes para representar diferentes talles,
 1. Abrí la ficha del producto (ícono 👁).
 2. Hacé clic en **"+ Agregar variante"**.
 3. Completá:
-   - **Sufijo**: lo que distingue esta variante (ej: `T` para talle, `C` para color).
+   - **Sufijo**: lo que distingue esta variante (ej: `T` para talle, `C` para color). Puede ser un número o cualquier letra, salvo la **I** y la **O**, que se confunden con el 1 y el 0.
    - **Descripción del sufijo**: el valor concreto (ej: `38`, `Rojo`).
    - **SKU Proveedor** (opcional).
    - **Precio USD** (si difiere del producto base).
@@ -213,6 +213,12 @@ Los productos no se borran, se desactivan. Esto preserva el historial de ventas.
 
 **¿Qué es el SKU?**
 Un código único que genera el sistema para identificar cada variante. Se usa en las etiquetas y en el punto de venta.
+
+**¿Cómo son los códigos de los productos?**
+Los genera el sistema, siempre sin las letras I y O, para que no se confundan con el 1 y el 0. En Soleil tienen tres letras y un número (`AAA0`) y en Mallorca, dos letras y dos números (`AA01`). Si el producto tiene variantes, se suma el sufijo al final (`AA01M`).
+
+**¿Cambian los códigos de los productos que ya tenía cargados?**
+No. Conservan su código de siempre, con la letra de la empresa adelante (`MAA005M`), y sus etiquetas siguen sirviendo. Las variantes nuevas de esos productos también llevan esa letra.
 
 **¿Por qué una venta no aparece en el Historial del Producto?**
 Solo se muestran las ventas confirmadas. Las anuladas o las que todavía están en curso no aparecen.
