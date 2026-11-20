@@ -37,6 +37,7 @@ from app.schemas.cambios import (
     ItemNuevoRequest,
     ItemNuevoResponse,
     OrigenCambioResponse,
+    StockEnCambioResponse,
     TicketCambioResponse,
     VentaParaCambioResponse,
 )
@@ -82,7 +83,7 @@ def _item_devuelto_response(item: CambioItemDevuelto) -> ItemDevueltoResponse:
     )
 
 
-def _item_nuevo_response(item: CambioItemNuevo) -> ItemNuevoResponse:
+def _item_nuevo_response(item: CambioItemNuevo, aviso: str | None = None) -> ItemNuevoResponse:
     variante = item.variante
     return ItemNuevoResponse(
         id=item.id,
@@ -93,6 +94,7 @@ def _item_nuevo_response(item: CambioItemNuevo) -> ItemNuevoResponse:
         material_id=item.material_id,
         material_nombre=item.material.nombre if item.material else None,
         foto_url=variante.foto_url,
+        aviso=aviso,
     )
 
 
@@ -303,7 +305,7 @@ def agregar_item_nuevo(
 ):
     cambio = _obtener(db, cambio_id)
     try:
-        item = servicio.agregar_item_nuevo(db, cambio, datos.variante_id)
+        item, aviso = servicio.agregar_item_nuevo(db, cambio, datos.variante_id)
     except (NoEncontrado, ReglaDeNegocio) as exc:
         db.rollback()
         if isinstance(exc, NoEncontrado):
@@ -313,7 +315,37 @@ def agregar_item_nuevo(
     db.commit()
     db.refresh(item)
 
-    return _item_nuevo_response(item)
+    return _item_nuevo_response(item, aviso)
+
+
+@router.get(
+    "/{cambio_id}/stock/{variante_id}",
+    response_model=StockEnCambioResponse,
+    summary="Stock de una variante en el local del cambio",
+)
+def stock_en_cambio(
+    cambio_id: int,
+    variante_id: int,
+    db: Session = Depends(get_db),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+):
+    """
+    Lo que la pantalla consulta ANTES de agregar un producto nuevo: sin
+    stock en el local se puede agregar igual, pero primero se le pide a la
+    vendedora que controle el código (como en el carrito de la venta).
+    """
+    from app.services import stock as servicio_stock
+
+    cambio = _obtener(db, cambio_id)
+    try:
+        variante = servicio_stock.obtener_variante(db, variante_id)
+    except NoEncontrado as exc:
+        raise _404(exc) from exc
+    return StockEnCambioResponse(
+        variante_id=variante.id,
+        stock=servicio_stock.cantidad_en(db, variante.id, cambio.punto_de_venta_id),
+        stock_infinito=variante.producto.stock_infinito,
+    )
 
 
 @router.get(

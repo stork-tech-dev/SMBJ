@@ -4,6 +4,7 @@
 
 {% from "components/icons.html" import icono %}
 {% from "components/encabezado.html" import encabezado %}
+{% from "components/modal_confirmacion.html" import modal_confirmacion %}
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
@@ -259,7 +260,7 @@
             <div x-show="scan.resultados.length > 0" class="space-y-2">
                 <p class="text-xs font-semibold text-texto-muted">Resultados:</p>
                 <template x-for="r in scan.resultados" :key="r.id">
-                    <button type="button" @click="agregarNuevo(r)"
+                    <button type="button" @click="agregarNuevoConControl(r)" :disabled="enviando"
                             class="w-full text-left rounded-input border border-borde px-3 py-2
                                    hover:border-primary hover:bg-primary/5 transition-colors">
                         <p class="text-sm font-medium" x-text="r.descripcion + (r.descripcion_sufijo ? ' · ' + r.descripcion_sufijo : '')"></p>
@@ -416,6 +417,11 @@
             </div>
         </div>
     </div>
+
+    {# Agregar un producto sin stock en el local: pide controlar el código,
+       igual que el carrito de la venta. #}
+    {{ modal_confirmacion(estado='sinStock', advertencia='sinStock.advertencia',
+                          etiqueta_confirmar="'Agregar igual'", tono='primario') }}
 
 </div>
 {% endblock %}

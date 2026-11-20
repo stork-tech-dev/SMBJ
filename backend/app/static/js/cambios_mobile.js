@@ -307,6 +307,8 @@ function cambioNuevos() {
         // Respuesta de GET /cambios/{id}/diferencia, al día con lo agregado.
         diferencia: null,
         scan: { codigo: '', resultados: [], sinResultados: false },
+        // Modal "¿Agregar sin stock?" (`window.confirmacionSinStock`).
+        confirmacion: { abierta: false, titulo: '', mensaje: '', advertencia: '', accion: () => {} },
 
         pesos: (v) => window.pesos(v),
 
@@ -352,6 +354,34 @@ function cambioNuevos() {
             }
         },
 
+        /* Igual que el carrito de la venta: con stock agrega directo; sin
+           stock en el local, primero pide controlar el código (lo más común
+           es haber escaneado otra cosa). */
+        async agregarConControl(variante) {
+            this.enviando = true;
+            let sinStock;
+            try {
+                sinStock = await window.sinStockEnCambio(this.cambioId, variante.id);
+            } catch (e) {
+                window.toast(e.message, 'error');
+                this.enviando = false;
+                return;
+            }
+            if (!sinStock) {
+                await this.agregar(variante);
+                return;
+            }
+            this.enviando = false;
+            this.confirmacion = window.confirmacionSinStock(
+                `${variante.codigo_completo} ${variante.descripcion}\n`
+                    + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
+                () => {
+                    this.confirmacion.abierta = false;
+                    this.agregar(variante);
+                },
+            );
+        },
+
         async agregar(variante) {
             this.enviando = true;
             try {
@@ -360,6 +390,10 @@ function cambioNuevos() {
                     body: JSON.stringify({ variante_id: variante.id }),
                 });
                 this.items.push(item);
+                // El aviso del backend: él sabe cuántas unidades de esta
+                // variante ya hay en el cambio (con 1 en stock, la segunda
+                // también avisa).
+                if (item.aviso) window.toast(item.aviso, 'error');
                 this.scan = { codigo: '', resultados: [], sinResultados: false };
                 await this.calcularDiferencia();
             } catch (e) {

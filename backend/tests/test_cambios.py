@@ -408,3 +408,88 @@ def test_api_suma_otro_ticket_solo_a_un_cambio_pendiente(
     db.commit()
     r = client.post(f"/api/v1/cambios/{cambio_id}/origenes", json={"codigo_cambio": otro.codigo_cambio})
     assert r.status_code == 409
+
+
+# ── Producto nuevo sin stock: se puede, como en la venta ────────────────────
+
+
+def _cambio_por(db, autor, local, venta):
+    """Cambio común que devuelve el Anillo ($1000) del ticket, sin ítems nuevos."""
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    servicio_cambios.agregar_item_devuelto(db, cambio, anillo["variante_id"], anillo["venta_item_id"])
+    return cambio
+
+
+def test_el_cambio_se_confirma_aunque_el_producto_nuevo_no_tenga_stock(
+    db, autor, local, venta, crear_variante
+):
+    """
+    Igual que la venta: si la vendedora tiene el producto en la mano y el
+    sistema dice 0, el que está mal es el sistema. El cambio se confirma y
+    el stock del local queda en negativo, para auditarlo.
+    """
+    from app.services import stock as servicio_stock
+
+    pulsera = crear_variante("Pulsera", "1000")  # sin stock en ningún lado
+    cambio = _cambio_por(db, autor, local, venta)
+    item, aviso = servicio_cambios.agregar_item_nuevo(db, cambio, pulsera.id)
+    assert item.variante_id == pulsera.id
+    assert aviso == (
+        "Sin stock de 'Pulsera' en este local: controlá bien el código antes de continuar."
+    )
+    db.flush()
+    db.refresh(cambio)
+
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+
+    assert servicio_stock.cantidad_en(db, pulsera.id, local.id) == -1
+
+
+def test_el_aviso_cuenta_las_unidades_que_ya_estan_en_el_cambio(
+    db, autor, local, venta, crear_variante, con_stock
+):
+    """Con 1 en stock, la primera unidad no avisa y la segunda sí."""
+    pulsera = crear_variante("Pulsera", "500")
+    con_stock(pulsera, 1)
+    cambio = _cambio_por(db, autor, local, venta)
+
+    _, primero = servicio_cambios.agregar_item_nuevo(db, cambio, pulsera.id)
+    db.refresh(cambio)
+    _, segundo = servicio_cambios.agregar_item_nuevo(db, cambio, pulsera.id)
+
+    assert primero is None
+    assert segundo is not None and "Sin stock de 'Pulsera'" in segundo
+
+
+def test_api_stock_del_producto_nuevo_y_aviso_al_agregarlo(
+    client, db, autor, local, venta, crear_variante, con_stock
+):
+    """
+    La pantalla pregunta el stock en el local del cambio ANTES de agregar
+    (para el popup "¿Agregar sin stock?"), y el alta trae el aviso.
+    """
+    sin_stock = crear_variante("Pulsera", "1000")
+    con_dos = crear_variante("Cadena", "1000")
+    con_stock(con_dos, 2)
+    cambio = _cambio_por(db, autor, local, venta)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.get(f"/api/v1/cambios/{cambio.id}/stock/{sin_stock.id}")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"variante_id": sin_stock.id, "stock": 0, "stock_infinito": False}
+    assert client.get(f"/api/v1/cambios/{cambio.id}/stock/{con_dos.id}").json()["stock"] == 2
+    assert client.get(f"/api/v1/cambios/{cambio.id}/stock/999999").status_code == 404
+
+    resp = client.post(f"/api/v1/cambios/{cambio.id}/items-nuevos",
+                       json={"variante_id": sin_stock.id})
+    assert resp.status_code == 201, resp.text
+    assert "Sin stock de 'Pulsera'" in resp.json()["aviso"]
+    resp = client.post(f"/api/v1/cambios/{cambio.id}/items-nuevos",
+                       json={"variante_id": con_dos.id})
+    assert resp.json()["aviso"] is None

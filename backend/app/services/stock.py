@@ -147,6 +147,31 @@ def fila_de_stock(db: Session, variante_id: int, punto_de_venta_id: int) -> Stoc
     return fila
 
 
+def aviso_sin_stock(
+    db: Session, variante: Variante, punto_de_venta_id: int, ya_agregadas: int
+) -> str | None:
+    """
+    El aviso de "sin stock" al sumar una unidad a una venta o a un cambio.
+
+    No bloquea: si la vendedora tiene el producto en la mano, el que está
+    mal es el sistema (ver `permitir_faltante` en `aplicar_movimiento`). Lo
+    que hace es pedirle que controle el código, porque lo más común es
+    haber escaneado otra cosa.
+
+    `ya_agregadas` son las unidades de esta variante que ya están en el
+    carrito o en el cambio: si hay 1 y es la segunda que se escanea, el
+    aviso corresponde igual. El stock infinito no lleva la cuenta: nunca avisa.
+    """
+    if variante.producto.stock_infinito:
+        return None
+    if cantidad_en(db, variante.id, punto_de_venta_id) > ya_agregadas:
+        return None
+    return (
+        f"Sin stock de '{variante.producto.descripcion}' en este local: controlá bien "
+        "el código antes de continuar."
+    )
+
+
 def cantidad_en(db: Session, variante_id: int, punto_de_venta_id: int) -> int:
     """Cuánto hay, sin crear la fila si no existe."""
     return db.execute(
@@ -194,10 +219,12 @@ def aplicar_movimiento(
     En None se aplican las dos puntas que el tipo indique, que es lo que
     corresponde a todo el resto.
 
-    `permitir_faltante` deja que el stock quede en negativo. Lo usa UNA sola
-    cosa: la confirmación de una venta. Cuando el sistema dice 0 y la
-    vendedora tiene el producto en la mano, el que está mal es el sistema, y
-    frenar la venta significaría no vender algo que está sobre el mostrador.
+    `permitir_faltante` deja que el stock quede en negativo. Lo usan la
+    confirmación de una venta y la de un cambio (el producto nuevo que se
+    lleva el cliente), y la recepción de un remito con unidades de más.
+    Cuando el sistema dice 0 y la vendedora tiene el producto en la mano, el
+    que está mal es el sistema, y frenar la venta o el cambio significaría
+    no entregar algo que está sobre el mostrador.
     El negativo que queda no es un error tolerado: es la señal visible de
     que ese artículo necesita una auditoría de inventario. Para cualquier
     otro tipo de movimiento el faltante sigue cortando la operación, que es

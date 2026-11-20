@@ -10,6 +10,8 @@ Reglas globales:
   Todos del mismo tipo de cambio y de compras del mismo cliente.
 - Si pasaron 30 días desde la venta: aviso pero NO bloqueo.
 - Si el producto ya fue cambiado antes: aviso con contador pero NO bloqueo.
+- Si el producto nuevo no tiene stock en el local: aviso pero NO bloqueo,
+  igual que en una venta (el stock queda en negativo para auditarlo).
 - La diferencia a favor del cliente NO se devuelve en dinero.
 - Todo el efecto (stock, puntos, nuevo código) va en una sola transacción.
 """
@@ -748,13 +750,30 @@ def agregar_item_nuevo(
     db: Session,
     cambio: Cambio,
     variante_id: int,
-) -> CambioItemNuevo:
-    """Agrega un producto nuevo que el cliente se lleva."""
+) -> tuple[CambioItemNuevo, str | None]:
+    """
+    Agrega un producto nuevo que el cliente se lleva. Devuelve el ítem y un
+    aviso si no hay stock en el local: el mismo de la venta, que no bloquea.
+    """
     if cambio.estado != EstadoCambio.PENDIENTE:
         raise ReglaDeNegocio("Solo se pueden agregar ítems a un cambio pendiente")
 
     variante = _variante(db, variante_id)
     material = _material_de_variante(db, variante)
+    # Se calcula antes de sumar el ítem: las unidades que ya están en el
+    # cambio cuentan, la que se está agregando todavía no. Se cuentan con
+    # una consulta y no con `cambio.items_nuevos`: leer la relación acá la
+    # dejaría cargada sin el ítem nuevo, y `confirmar_cambio` vería la
+    # lista vieja.
+    ya_agregadas = db.execute(
+        select(func.count()).select_from(CambioItemNuevo).where(
+            CambioItemNuevo.cambio_id == cambio.id,
+            CambioItemNuevo.variante_id == variante_id,
+        )
+    ).scalar_one()
+    aviso = servicio_stock.aviso_sin_stock(
+        db, variante, cambio.punto_de_venta_id, ya_agregadas=ya_agregadas
+    )
 
     precio_actual = Decimal(variante.precio_venta_efectivo)
 
@@ -766,7 +785,7 @@ def agregar_item_nuevo(
     )
     db.add(item)
     db.flush()
-    return item
+    return item, aviso
 
 
 def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
@@ -896,6 +915,10 @@ def confirmar_cambio(
         )
 
     # ── Stock: descontar ítems nuevos que se lleva el cliente ───────────────
+    # Con `permitir_faltante`, igual que la venta: si la vendedora tiene el
+    # producto en la mano y el sistema dice 0, el que está mal es el
+    # sistema. El negativo queda como señal para auditar ese artículo; la
+    # pantalla ya avisó y pidió confirmación al agregarlo.
     conteo_nuevos: dict[int, int] = {}
     for item in cambio.items_nuevos:
         conteo_nuevos[item.variante_id] = conteo_nuevos.get(item.variante_id, 0) + 1
@@ -909,6 +932,7 @@ def confirmar_cambio(
             cantidad=cantidad,
             punto_venta_origen_id=cambio.punto_de_venta_id,
             referencia_venta_id=None,
+            permitir_faltante=True,
             notas=f"Cambio #{cambio.id}: productos nuevos",
             ip_origen=ip_origen,
         )

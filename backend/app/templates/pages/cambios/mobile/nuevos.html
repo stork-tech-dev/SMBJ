@@ -4,6 +4,7 @@
 {% from "components/icons.html" import icono %}
 {% from "components/boton_escanear.html" import boton_escanear %}
 {% from "pages/cambios/mobile/_diferencia.html" import resumen_diferencia %}
+{% from "components/modal_confirmacion.html" import modal_confirmacion %}
 
 {% block contenido_mobile %}
 <div x-data="cambioNuevos()" x-init="init()">
@@ -36,7 +37,7 @@
     <ul x-show="scan.resultados.length" x-cloak class="mt-3 divide-y divide-borde">
         <template x-for="r in scan.resultados" :key="r.id">
             <li>
-                <button type="button" @click="agregar(r)" :disabled="enviando"
+                <button type="button" @click="agregarConControl(r)" :disabled="enviando"
                         class="w-full py-3 flex items-center justify-between gap-3 text-left
                                min-h-toque disabled:opacity-60">
                     <span class="min-w-0 flex-1">
@@ -94,6 +95,11 @@
             </button>
         </div>
     </template>
+
+    {# Agregar un producto sin stock en el local: pide controlar el código,
+       igual que el carrito de la venta. #}
+    {{ modal_confirmacion(advertencia='confirmacion.advertencia',
+                          etiqueta_confirmar="'Agregar igual'", tono='primario') }}
 </div>
 {% endblock %}
 

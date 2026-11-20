@@ -411,17 +411,12 @@ def agregar_item(
     variante = _variante_vendible(db, codigo, variante_id)
     producto = variante.producto
 
-    aviso = None
-    if not producto.stock_infinito:
-        disponible = servicio_stock.cantidad_en(db, variante.id, venta.punto_de_venta_id)
-        # Los que ya están en el carrito también cuentan: si hay 1 y es el
-        # segundo que se escanea, el aviso corresponde igual.
-        ya_en_carrito = sum(1 for i in venta.items if i.variante_id == variante.id)
-        if disponible <= ya_en_carrito:
-            aviso = (
-                f"Sin stock de '{producto.descripcion}' en este local: controlá bien "
-                "el código antes de continuar."
-            )
+    # Los que ya están en el carrito también cuentan: si hay 1 y es el
+    # segundo que se escanea, el aviso corresponde igual.
+    aviso = servicio_stock.aviso_sin_stock(
+        db, variante, venta.punto_de_venta_id,
+        ya_agregadas=sum(1 for i in venta.items if i.variante_id == variante.id),
+    )
 
     precio_lista = Decimal(variante.precio_venta_efectivo)
     redondeo = _redondeo(db)

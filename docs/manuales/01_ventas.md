@@ -197,6 +197,7 @@ Permite que un cliente devuelva uno o varios productos y se lleve otros distinto
    Si es por falla: elegí de la lista quién **autoriza** el cambio (ver más abajo quién puede aparecer ahí).
 3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre. En el celular también podés leer la etiqueta con el **ícono de la cámara**.
 4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma.
+   - Si un producto no tiene stock en el local, el sistema pregunta **"¿Agregar sin stock?"** y te pide que controles que el código sea el del producto que tenés en la mano, igual que en una venta. Si es correcto, tocá **"Agregar igual"**: el cambio se puede confirmar y el stock de ese producto queda en negativo, para que se revise en una auditoría.
 5. El sistema muestra la **diferencia**:
    - Si el cliente se lleva algo más caro, paga la diferencia con el medio de pago que elijas.
    - Si se lleva algo más barato, la diferencia queda **a favor del cliente pero no se le devuelve en dinero** — puede usarla para llevarse más productos en el momento, o la pierde.

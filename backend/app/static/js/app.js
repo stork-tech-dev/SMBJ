@@ -292,6 +292,38 @@ window.pedir = async function (url, opciones = {}) {
 };
 
 /**
+ * Lo que se le pide a la vendedora antes de agregar algo sin stock en el
+ * local, en una venta o en un cambio. Se puede —si lo tiene en la mano, el
+ * que está mal es el sistema, y el stock queda en negativo para auditarlo—,
+ * pero lo más común es un código mal escaneado.
+ */
+window.AVISO_SIN_STOCK = 'No hay stock de este producto en el local. Controlá que el '
+    + 'código sea el del producto que tenés en la mano antes de agregarlo.';
+
+/**
+ * Estado del `modal_confirmacion` "¿Agregar sin stock?": lo abren el
+ * carrito de la venta y las dos pantallas de cambios. `accion` es lo que
+ * hace "Agregar igual"; quien llama cierra el modal dentro de ella.
+ */
+window.confirmacionSinStock = (mensaje, accion) => ({
+    abierta: true,
+    titulo: '¿Agregar sin stock?',
+    mensaje,
+    advertencia: window.AVISO_SIN_STOCK,
+    accion,
+});
+
+/**
+ * ¿El producto nuevo de un cambio está sin stock en el local del cambio?
+ * Se pregunta ANTES de agregarlo, para pedir confirmación como en la venta.
+ * El stock infinito nunca cuenta como faltante.
+ */
+window.sinStockEnCambio = async (cambioId, varianteId) => {
+    const s = await window.pedir(`/api/v1/cambios/${cambioId}/stock/${varianteId}`);
+    return !s.stock_infinito && s.stock <= 0;
+};
+
+/**
  * Texto comparable: sin mayúsculas y sin acentos.
  *
  * Se descompone en NFD para separar la letra de su tilde y se borran los

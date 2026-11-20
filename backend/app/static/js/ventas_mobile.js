@@ -24,12 +24,6 @@ const API_STOCK = '/api/v1/stock';
 // consulta de stock (con un filtro aplicado). Más que eso ya no es "estos
 // que encontré", es agregar a ciegas.
 const MAX_AGREGAR_JUNTOS = 4;
-// Lo que se le pide a la vendedora antes de agregar algo sin stock en el
-// local. Se puede vender —si lo tiene en la mano, el que está mal es el
-// sistema, y el stock queda en negativo para auditarlo—, pero lo más común
-// es un código mal escaneado. Lo usan el carrito y la consulta de stock.
-const AVISO_SIN_STOCK = 'No hay stock de este producto en el local. Controlá que el '
-    + 'código sea el del producto que tenés en la mano antes de agregarlo.';
 const API_TURNOS = '/api/v1/turnos';
 
 // Implementación compartida en app.js (Principio 2): la usa también
@@ -214,16 +208,15 @@ function carritoVenta(puedeDescontar = false) {
                 this.agregar();
                 return;
             }
-            this.confirmacion = {
-                abierta: true,
-                titulo: '¿Agregar sin stock?',
-                mensaje: `${this.producto.codigo} ${this.producto.descripcion}\n${this.pesos(this.producto.precio)}`,
-                advertencia: AVISO_SIN_STOCK,
-                accion: () => {
+            // `AVISO_SIN_STOCK` y el armado del modal viven en app.js: los
+            // comparte con las pantallas de cambios.
+            this.confirmacion = window.confirmacionSinStock(
+                `${this.producto.codigo} ${this.producto.descripcion}\n${this.pesos(this.producto.precio)}`,
+                () => {
                     this.confirmacion.abierta = false;
                     this.agregar();
                 },
-            };
+            );
         },
 
         async agregar() {
@@ -923,7 +916,7 @@ function consultaStockMobile(puntoDeVentaId, puedeVender = false) {
                 abierta: true,
                 titulo: sinStock ? '¿Agregar sin stock?' : '¿Agregar al carrito?',
                 mensaje: `${this.nombreFila(f)}\n${this.pesos(f.precio_con_descuento)}`,
-                advertencia: sinStock ? AVISO_SIN_STOCK : '',
+                advertencia: sinStock ? window.AVISO_SIN_STOCK : '',
                 accion: () => {
                     this.confirmacion.abierta = false;
                     this.agregarFilas([f]);

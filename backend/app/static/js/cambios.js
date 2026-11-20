@@ -123,6 +123,9 @@ function nuevoCambio(codigoInicial = '') {
         itemsNuevos:    [],
         diferencia:     {},
         confirmacion:   { medio_pago_id: null, notas: '' },
+        // Modal "¿Agregar sin stock?" (`window.confirmacionSinStock`). No se
+        // llama `confirmacion` porque ese nombre ya es el del medio de pago.
+        sinStock:       { abierta: false, titulo: '', mensaje: '', advertencia: '', accion: () => {} },
         resultado:      {},
 
         medios: [],
@@ -292,6 +295,36 @@ function nuevoCambio(codigoInicial = '') {
 
         // ── Paso 2: agregar ítem nuevo ──────────────────────────────────────
 
+        /* Igual que el carrito de la venta: con stock agrega directo; sin
+           stock en el local, primero pide controlar el código. */
+        async agregarNuevoConControl(variante) {
+            if (!this.cambioId) return;
+            this.enviando = true;
+            let faltante;
+            try {
+                faltante = await window.sinStockEnCambio(this.cambioId, variante.id);
+            } catch (e) {
+                window.toast(e.message, 'error');
+                this.enviando = false;
+                return;
+            }
+            if (!faltante) {
+                await this.agregarNuevo(variante);
+                return;
+            }
+            this.enviando = false;
+            const descripcion = variante.descripcion
+                + (variante.descripcion_sufijo ? ' · ' + variante.descripcion_sufijo : '');
+            this.sinStock = window.confirmacionSinStock(
+                `${variante.codigo_completo} ${descripcion}\n`
+                    + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
+                () => {
+                    this.sinStock.abierta = false;
+                    this.agregarNuevo(variante);
+                },
+            );
+        },
+
         async agregarNuevo(variante) {
             if (!this.cambioId) return;
             this.enviando = true;
@@ -309,6 +342,9 @@ function nuevoCambio(codigoInicial = '') {
                 }
                 const item = await resp.json();
                 this.itemsNuevos.push(item);
+                // El aviso del backend cuenta las unidades que ya están en el
+                // cambio: con 1 en stock, la segunda también avisa.
+                if (item.aviso) window.toast(item.aviso, 'error');
                 this.scan = { codigo: '', resultados: [], sinResultados: false };
                 this.$nextTick(() => this.$refs.inputNuevo?.focus());
             } catch (e) {

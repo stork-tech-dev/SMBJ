@@ -93,6 +93,16 @@ class ItemNuevoResponse(BaseModel):
     material_id: int | None
     material_nombre: str | None
     foto_url: str | None
+    # Solo al agregarlo: "sin stock en este local". No bloquea.
+    aviso: str | None = None
+
+
+class StockEnCambioResponse(BaseModel):
+    """Stock de una variante en el local del cambio."""
+
+    variante_id: int
+    stock: int
+    stock_infinito: bool
 
 
 class OrigenCambioResponse(BaseModel):
