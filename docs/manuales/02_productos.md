@@ -112,6 +112,7 @@ Las etiquetas se imprimen en las impresoras **Zebra** desde la pantalla **Imprim
 
 ### Llegar a la pantalla de impresión
 
+- **Desde el listado de productos:** el botón con la **impresora** (a la derecha de "Producto") en la fila de la variante.
 - **Desde un producto:** abrí la variante en el listado y hacé clic en **"Imprimir etiqueta"**, a la derecha del código cuadrado. Llega con esa variante cargada y tantas copias como su stock.
 - **Desde una compra:** en una compra cerrada, **"Imprimir etiquetas"** (ver el manual de Compras).
 - **Desde la misma pantalla:** escribí en el buscador al menos 2 caracteres del código, el SKU o la descripción y elegí de la lista (cada opción con su foto), o escaneá el código con el lector: con **Enter** se agrega solo.
