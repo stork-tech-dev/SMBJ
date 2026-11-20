@@ -44,14 +44,16 @@
         'borrar':  {'clases': 'text-danger hover:opacity-70',
                     'icono': 'papelera',  'texto': None},
         'activar': {'clases': 'text-success hover:opacity-70',
-                    'icono': 'check',     'texto': None}
+                    'icono': 'check',     'texto': None},
+        'imprimir': {'clases': 'text-primary hover:opacity-70',
+                    'icono': 'imprimir',  'texto': None}
     }.get(variante, {'clases': '', 'icono': None, 'texto': None}) -%}
 
     {%- set etiqueta = texto if texto is not none else config.texto -%}
     {%- set simbolo = icono_nombre or config.icono -%}
 
-    {# Borrar y activar no llevan fondo: son íconos, con texto opcional. #}
-    {%- set sin_fondo = variante in ('borrar', 'activar') -%}
+    {# Borrar, activar e imprimir no llevan fondo: son íconos, con texto opcional. #}
+    {%- set sin_fondo = variante in ('borrar', 'activar', 'imprimir') -%}
     {# Los de solo ícono medían ~30px (p-1 sobre un ícono de 22px): el área
        de toque más chica del sistema y a la vez la más usada, porque son
        los Ver / Editar / Borrar de cada fila. `min-*-toque` los lleva a

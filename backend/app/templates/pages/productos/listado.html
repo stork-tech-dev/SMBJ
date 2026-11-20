@@ -265,6 +265,13 @@
                                     {{ accion('editar', texto='Producto',
                                               atributos='@click="abrirProducto(v.producto_id,
                                                                   { editar: true })"') }}
+                                    {# Atajo a la pantalla de impresión con esta
+                                       variante cargada: el mismo destino que el
+                                       botón "Imprimir etiqueta" del panel. #}
+                                    {{ accion('imprimir', enlace=true,
+                                              atributos=':href="\'/etiquetas?variante_id=\' + v.id + \'&copias=\' + (v.stock_total || 1)"
+                                                         title="Imprimir etiqueta"
+                                                         aria-label="Imprimir etiqueta"') }}
                                     {{ accion('borrar',
                                               atributos='x-show="v.producto.activo"
                                                          @click="confirmarEstado(v.producto)"
