@@ -101,17 +101,23 @@
                                                text-left min-h-toque enabled:hover:bg-surface-alt
                                                disabled:cursor-default">
                                     <div class="min-w-0 flex-1">
-                                        <p class="text-base text-texto break-words" x-text="m.detalle"></p>
+                                        <p class="text-base break-words"
+                                           :class="m.anulada ? 'text-danger' : 'text-texto'"
+                                           x-text="m.detalle"></p>
                                         <p class="text-xs text-texto-muted"
                                            x-text="hora(m.timestamp) + (m.medio_de_pago ? ' · ' + m.medio_de_pago : '')"></p>
                                     </div>
                                     {# Pago con seña: en gris y sin signo, no suma
-                                       (la plata entró cuando se dejó la seña). #}
+                                       (la plata entró cuando se dejó la seña).
+                                       Venta anulada: en rojo y tachada, tampoco suma. #}
                                     <div class="shrink-0 text-right">
                                         <template x-if="!esCero(m.informativo)">
-                                            <p class="text-base font-medium tabular-nums text-texto-disabled">
-                                                <span x-text="pesos(m.informativo)"></span>
-                                                <span class="block text-[0.625rem] font-normal">no suma</span>
+                                            <p class="text-base font-medium tabular-nums"
+                                               :class="m.anulada ? 'text-danger' : 'text-texto-disabled'">
+                                                <span :class="m.anulada && 'line-through'"
+                                                      x-text="pesos(m.informativo)"></span>
+                                                <span class="block text-[0.625rem] font-normal"
+                                                      x-text="m.anulada ? 'anulada · no suma' : 'no suma'"></span>
                                             </p>
                                         </template>
                                         <template x-if="esCero(m.informativo)">

@@ -96,10 +96,14 @@ class MovimientoCaja(BaseModel):
     ingreso: Decimal
     egreso: Decimal
     # Se muestra pero no suma: la parte de una venta pagada con seña (la
-    # plata entró a la caja cuando se dejó la seña).
+    # plata entró a la caja cuando se dejó la seña) o el pago de una venta
+    # anulada.
     informativo: Decimal = Decimal("0")
     # Solo en los movimientos de tipo `venta`: para abrir su detalle.
     venta_id: int | None = None
+    # Pago de una venta anulada: se muestra (en rojo) con el importe en
+    # `informativo`, porque no suma a la caja.
+    anulada: bool = False
 
 
 class IngresoPorMedio(BaseModel):

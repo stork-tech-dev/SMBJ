@@ -56,15 +56,18 @@
             </td>
         </tr>
         <template x-for="(m, i) in t.movimientos" :key="i">
-            <tr x-show="abierto" class="{{ c.fila }}">
+            {# Venta anulada: la fila entera en rojo; el importe, tachado y sin sumar. #}
+            <tr x-show="abierto" class="{{ c.fila }}" :class="m.anulada && 'text-danger'">
                 <td class="{{ c.td }} pl-8 whitespace-nowrap" x-text="hora(m.timestamp)"></td>
                 <td class="{{ c.td }}" x-text="m.detalle"></td>
                 <td class="{{ c.td }} text-sm" x-text="m.medio_de_pago || '—'"></td>
                 {# Pago con seña: se ve el importe, pero en gris y sin sumar —la
                    plata entró a la caja cuando se dejó la seña—. #}
                 <td class="{{ c.td_monto }}"
-                    :class="esCero(m.informativo) ? 'text-success' : 'text-texto-disabled'"
-                    :title="esCero(m.informativo) ? '' : 'No suma: la seña ingresó a la caja cuando se dejó'"
+                    :class="m.anulada ? 'text-danger line-through'
+                            : (esCero(m.informativo) ? 'text-success' : 'text-texto-disabled')"
+                    :title="m.anulada ? 'Anulada: no suma a la caja'
+                            : (esCero(m.informativo) ? '' : 'No suma: la seña ingresó a la caja cuando se dejó')"
                     x-text="esCero(m.informativo) ? (esCero(m.ingreso) ? '' : pesos(m.ingreso)) : pesos(m.informativo)"></td>
                 <td class="{{ c.td_monto }} pr-8 text-danger"
                     x-text="esCero(m.egreso) ? '' : pesos(m.egreso)"></td>

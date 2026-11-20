@@ -112,7 +112,7 @@ El **turno en curso** se ve siempre completo. Los **turnos cerrados** aparecen *
 Cada turno aparece como una tarjeta con su horario y tres secciones bien separadas:
 
 - **Saldo inicial**: el efectivo con el que se abrió la caja, con la hora de apertura. Va aparte y en negro (no en verde) porque no es una venta ni plata que entró durante el turno: es con lo que se arrancó.
-- **Ventas y movimientos**: cada venta, seña, cobro de joyero, novedad y retiro de efectivo, en orden de hora, con su medio de pago. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña.
+- **Ventas y movimientos**: cada venta, seña, cobro de joyero, novedad y retiro de efectivo, en orden de hora, con su medio de pago. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña. Las **ventas anuladas** siguen apareciendo, en **rojo** y con el importe tachado y la leyenda *"anulada · no suma"*: así se ve que la venta existió y se anuló, pero esa plata no cuenta en la caja.
 - **Totales**: lo que entró y salió durante el turno, **sin el saldo inicial**:
   - Una **barra de colores** que muestra qué parte de los ingresos entró por cada medio de pago.
   - Debajo, la lista de **ingresos por medio de pago** (efectivo, tarjetas, transferencias, etc.), de mayor a menor, cada uno con su color. Cada medio tiene siempre el mismo color, en cualquier turno o día.
@@ -142,6 +142,7 @@ En **Reportes → Reportes de Caja → Movimientos de caja por turno** se ve lo 
 
 - **Arriba, el total del día por medio de pago**: lo que entró por cada medio (efectivo, tarjetas, transferencias, etc.) sumando **todos los turnos** del día, con la misma barra de colores del celular y, al pie, los **ingresos del día**. No incluye los saldos iniciales de los turnos.
 - **Debajo, cada turno colapsado**: se ve el turno (local y horario), cuántos movimientos tiene y sus totales —ingresos, egresos y efectivo esperado en caja—. Para ver los movimientos uno por uno, hacé clic en la **flecha** al lado del turno; otro clic los oculta.
+- **Ventas anuladas**: se listan en rojo, con el importe tachado, y no suman en los totales (igual que en el celular).
 
 **"Exportar a Excel"** baja el reporte completo, con el total del día por medio de pago en las primeras filas.
 

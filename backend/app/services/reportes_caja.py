@@ -261,11 +261,15 @@ def arqueos(db: Session, fecha: date, punto_de_venta_id: int | None = None) -> d
 
 def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
                 ingreso: Decimal = CERO, egreso: Decimal = CERO,
-                informativo: Decimal = CERO, venta_id: int | None = None) -> dict:
+                informativo: Decimal = CERO, venta_id: int | None = None,
+                anulada: bool = False) -> dict:
     """
     `informativo` es un importe que se muestra pero no suma a la caja: el
-    pago con seña de una venta, cuya plata entró cuando se dejó la seña.
+    pago con seña de una venta, cuya plata entró cuando se dejó la seña, o
+    el pago de una venta anulada.
     `venta_id` va en los pagos de venta, para poder abrir su detalle.
+    `anulada` marca los pagos de una venta anulada, que la pantalla pinta
+    en rojo.
     """
     return {
         "timestamp": timestamp,
@@ -276,25 +280,30 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
         "egreso": egreso,
         "informativo": informativo,
         "venta_id": venta_id,
+        "anulada": anulada,
     }
 
 
 def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     """
-    Un movimiento por pago de venta confirmada del turno. Mismo criterio que
-    el arqueo (`arqueo._pagos_del_turno`): ventas del local entre la apertura
-    y el cierre (o hasta ahora si sigue abierto).
+    Un movimiento por pago de venta confirmada o anulada del turno. Mismo
+    criterio que el arqueo (`arqueo._pagos_del_turno`): ventas del local
+    entre la apertura y el cierre (o hasta ahora si sigue abierto).
+
+    Las anuladas aparecen, pero sin sumar: la anulación no borra la venta, y
+    si desapareciera de la lista nadie podría ver en la caja que existió y
+    se anuló. El arqueo tampoco la cuenta, así que los totales cuadran igual.
     """
     condicion = and_(
         Venta.punto_de_venta_id == turno.punto_de_venta_id,
-        Venta.estado == EstadoVenta.CONFIRMADA,
+        Venta.estado.in_([EstadoVenta.CONFIRMADA, EstadoVenta.ANULADA]),
         Venta.created_at >= turno.fecha_apertura,
     )
     if turno.fecha_cierre is not None:
         condicion = and_(condicion, Venta.created_at <= turno.fecha_cierre)
     filas = db.execute(
-        select(Venta.id, Venta.created_at, Venta.numero, MedioDePago.nombre, VentaPago.monto_total,
-               VentaPago.sena_id, Cliente)
+        select(Venta.id, Venta.created_at, Venta.numero, Venta.estado, MedioDePago.nombre,
+               VentaPago.monto_total, VentaPago.sena_id, Cliente)
         .join(VentaPago, VentaPago.venta_id == Venta.id)
         .join(MedioDePago, MedioDePago.id == VentaPago.medio_de_pago_id)
         .outerjoin(Sena, Sena.id == VentaPago.sena_id)
@@ -304,8 +313,15 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     ).all()
 
     movimientos = []
-    for venta_id, creada, numero, medio, monto, sena_id, cliente in filas:
-        if sena_id is None:
+    for venta_id, creada, numero, estado, medio, monto, sena_id, cliente in filas:
+        if estado == EstadoVenta.ANULADA:
+            detalle = f"Venta {numero}" + (
+                f" (seña de {cliente.nombre_completo})" if sena_id is not None else ""
+            )
+            movimientos.append(_movimiento(creada, "venta", f"{detalle} — anulada", medio,
+                                           informativo=monto, venta_id=venta_id,
+                                           anulada=True))
+        elif sena_id is None:
             movimientos.append(_movimiento(creada, "venta", f"Venta {numero}", medio,
                                            ingreso=monto, venta_id=venta_id))
         else:

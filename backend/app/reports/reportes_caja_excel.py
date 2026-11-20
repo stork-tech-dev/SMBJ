@@ -94,8 +94,14 @@ def xls_movimientos(datos: dict) -> bytes:
                negrita=True)
     for turno in datos["turnos"]:
         for m in turno["movimientos"]:
-            # Pago con seña: no suma (la plata entró cuando se dejó la seña).
-            detalle = m["detalle"] + (" — no suma" if m.get("informativo") else "")
+            # Pago con seña (la plata entró cuando se dejó la seña) o de una
+            # venta anulada: se lista pero no suma.
+            if m.get("anulada"):
+                detalle = m["detalle"] + ", no suma"
+            elif m.get("informativo"):
+                detalle = m["detalle"] + " — no suma"
+            else:
+                detalle = m["detalle"]
             t.fila([_turno(turno), _hora(m["timestamp"]), detalle,
                     m["medio_de_pago"] or "", m["ingreso"] or "", m["egreso"] or ""])
         t.fila([_turno(turno), "", "Totales del turno", "",

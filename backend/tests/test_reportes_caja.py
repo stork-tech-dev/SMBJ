@@ -584,3 +584,50 @@ def test_sena_de_otro_dia_solo_suma_lo_cobrado_aparte(db, autor, local, turno, v
 
     grupo = servicio.movimientos(db, _hoy(), local.id)["turnos"][0]
     assert grupo["total_ingresos"] == Decimal("1000") + Decimal("7500")
+
+
+def _venta_en_efectivo(db, autor, local, variante):
+    """Venta confirmada de una unidad, cobrada entera en efectivo."""
+    from app.core.device_scope import DeviceScope
+    from app.models.dispositivo import Dispositivo
+    from app.services import ventas as servicio_ventas
+
+    equipo = Dispositivo(punto_de_venta_id=local.id, activo=True, descripcion="Celu")
+    db.add(equipo)
+    db.flush()
+    venta = servicio_ventas.iniciar_venta(db, autor, equipo, DeviceScope(restringido=False))
+    servicio_ventas.agregar_item(db, autor, venta, variante_id=variante.id)
+    a_cobrar = sum((Decimal(i.precio_final) for i in venta.items), Decimal("0"))
+    servicio_ventas.registrar_pagos(db, autor, venta, [
+        {"medio_de_pago_id": _medio(db, "Efectivo").id, "monto": a_cobrar},
+    ])
+    servicio_ventas.confirmar_venta(db, autor, venta, DeviceScope(restringido=False))
+    return venta, a_cobrar
+
+
+def test_la_venta_anulada_aparece_en_movimientos_pero_no_suma(db, autor, local, turno, variante):
+    """
+    Anular una venta no la borra: tiene que seguir viéndose en la caja,
+    marcada como anulada, con su importe a la vista pero sin sumar. Los
+    totales siguen cuadrando con el arqueo, que tampoco la cuenta.
+    """
+    from app.services import ventas as servicio_ventas
+
+    vigente, monto_vigente = _venta_en_efectivo(db, autor, local, variante)
+    anulada, monto_anulada = _venta_en_efectivo(db, autor, local, variante)
+    servicio_ventas.anular_venta(db, autor, anulada, motivo="Error de carga")
+
+    grupo = servicio.movimientos(db, _hoy(), local.id)["turnos"][0]
+    por_venta = {m["venta_id"]: m for m in grupo["movimientos"] if m["tipo"] == "venta"}
+
+    m = por_venta[anulada.id]
+    assert m["anulada"] is True
+    assert m["detalle"] == f"Venta {anulada.numero} — anulada"
+    assert (m["ingreso"], m["informativo"]) == (Decimal("0"), monto_anulada)
+    assert por_venta[vigente.id]["anulada"] is False
+
+    # Apertura 1000 + solo la venta vigente.
+    assert grupo["total_ingresos"] == Decimal("1000") + monto_vigente
+    assert sum(f["total"] for f in grupo["ingresos_por_medio"]) == monto_vigente
+    assert grupo["efectivo_esperado"] == servicio_arqueo.efectivo_esperado(turno.id, db)
+    assert grupo["efectivo_esperado"] == Decimal("1000") + monto_vigente
