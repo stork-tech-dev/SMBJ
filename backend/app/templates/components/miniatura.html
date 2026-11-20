@@ -5,6 +5,11 @@
    versión ampliada usando posición fija para evitar recortes por
    overflow-hidden de contenedores padre.
 
+   La ampliada se acomoda dentro de la pantalla: si la miniatura está
+   pegada al borde derecho (ej. la consulta de stock del celular) se corre
+   a la izquierda, si no entra abajo se abre arriba, y nunca es más ancha
+   que la pantalla.
+
    Parámetros:
      src        expresión Alpine con la URL de la imagen (ej. "v.foto_url")
      tamano     clase Tailwind del thumbnail: "w-8 h-8" (default) o "w-10 h-10"
@@ -17,11 +22,23 @@
 
 {% macro miniatura(src, tamano='w-8 h-8') %}
 <div class="inline-block" x-show="{{ src }}"
-     x-data="{ hover: false, pos: { top: 0, left: 0 } }"
+     x-data="{ hover: false, pos: { top: 0, left: 0, lado: 0 } }"
      @mouseenter="
         const r = $el.getBoundingClientRect();
-        pos.top = r.bottom + 4;
-        pos.left = r.left;
+        const margen = 8;
+        const anchoVista = document.documentElement.clientWidth;
+        const altoVista = window.innerHeight;
+        {# 12rem (el tamaño de siempre), achicado si la pantalla no da. #}
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const lado = Math.min(12 * rem, anchoVista - 2 * margen, altoVista - 2 * margen);
+        {# Horizontal: alineada con la miniatura, pero sin pasarse del borde derecho. #}
+        const left = Math.min(r.left, anchoVista - lado - margen);
+        {# Vertical: abajo; si no entra, arriba; y si tampoco, pegada al margen. #}
+        let top = r.bottom + 4;
+        if (top + lado > altoVista - margen) top = r.top - 4 - lado;
+        pos.top = Math.max(margen, Math.min(top, altoVista - lado - margen));
+        pos.left = Math.max(margen, left);
+        pos.lado = lado;
         hover = true;
      "
      @mouseleave="hover = false">
@@ -29,9 +46,9 @@
          class="{{ tamano }} rounded object-contain bg-surface-alt cursor-pointer flex-shrink-0">
     <template x-teleport="body">
         <img x-show="hover" x-cloak :src="{{ src }}" alt=""
-             class="fixed z-[100] w-48 h-48 rounded-lg object-contain bg-surface
+             class="fixed z-[100] rounded-lg object-contain bg-surface
                     shadow-xl border-2 border-surface pointer-events-none"
-             :style="`top:${pos.top}px; left:${pos.left}px`">
+             :style="`top:${pos.top}px; left:${pos.left}px; width:${pos.lado}px; height:${pos.lado}px`">
     </template>
 </div>
 {% endmacro %}
