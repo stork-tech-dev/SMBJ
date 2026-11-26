@@ -43,7 +43,7 @@ from app.services import clientes as servicio_clientes
 from app.services import configuracion as servicio_configuracion
 from app.services import stock as servicio_stock
 from app.services.roles import NoEncontrado, ReglaDeNegocio
-from app.services.ventas import generar_codigo_cambio
+from app.services.ventas import bloquear_ventas, generar_codigo_cambio
 
 
 # ── Utilidades ──────────────────────────────────────────────────────────────
@@ -883,6 +883,8 @@ def confirmar_cambio(
         raise ReglaDeNegocio("El cambio debe tener al menos un ítem nuevo")
     # Un pendiente no reserva nada: su venta pudo anularse mientras tanto, y
     # la anulación ya devolvió todo al stock. Confirmarlo lo devolvería otra vez.
+    # Con el lock de esas ventas, una anulación simultánea espera a que esto termine.
+    bloquear_ventas(db, [v.id for v in cambio.ventas_origen])
     for venta in cambio.ventas_origen:
         if venta.estado != EstadoVenta.CONFIRMADA:
             raise ReglaDeNegocio(

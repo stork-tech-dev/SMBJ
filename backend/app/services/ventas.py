@@ -1248,18 +1248,39 @@ def _unidades_por_variante(venta: Venta) -> dict[int, int]:
     return conteo
 
 
+def bloquear_ventas(db: Session, ids: list[int]) -> None:
+    """
+    Toma el lock de fila de estas ventas (SELECT ... FOR UPDATE) hasta el
+    fin de la transacción y les relee el estado. La anulación y la
+    confirmación de un cambio controlan el estado de la venta antes de
+    mover stock: sin el lock, las dos podrían ver "confirmada" a la vez y
+    devolver el mismo producto dos veces. Ordenadas por id, para que dos
+    transacciones nunca se esperen en cruz.
+    """
+    if not ids:
+        return
+    db.execute(
+        select(Venta)
+        .where(Venta.id.in_(ids))
+        .order_by(Venta.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalars().all()
+
+
 def _cambios_confirmados_de(db: Session, venta: Venta) -> list:
     """
-    Los cambios confirmados en los que el cliente devolvió algo de esta
-    venta, con sus ítems y sus tickets de origen.
+    Los cambios confirmados que usaron esta venta como ticket, con sus ítems
+    y sus tickets de origen. Por el ticket y no por lo devuelto: un cambio
+    que juntó varios tickets pudo devolver solo ítems del otro y aun así
+    referir a esta venta los puntos de lo nuevo.
     """
-    from app.models.cambio import Cambio, CambioItemDevuelto, EstadoCambio
+    from app.models.cambio import Cambio, CambioOrigen, EstadoCambio
 
     return list(db.execute(
         select(Cambio)
-        .join(CambioItemDevuelto, CambioItemDevuelto.cambio_id == Cambio.id)
-        .join(VentaItem, VentaItem.id == CambioItemDevuelto.venta_item_id)
-        .where(VentaItem.venta_id == venta.id, Cambio.estado == EstadoCambio.CONFIRMADO)
+        .join(CambioOrigen, CambioOrigen.cambio_id == Cambio.id)
+        .where(CambioOrigen.venta_id == venta.id, Cambio.estado == EstadoCambio.CONFIRMADO)
         .options(
             selectinload(Cambio.items_devueltos),
             selectinload(Cambio.items_nuevos),
@@ -1343,6 +1364,7 @@ def anular_venta(
     otro ticket en un cambio no se anula: lo nuevo se pagó también con ese
     otro ticket y no hay forma de partirlo.
     """
+    bloquear_ventas(db, [venta.id])
     if venta.estado == EstadoVenta.ANULADA:
         raise ReglaDeNegocio(f"La venta {venta.numero} ya está anulada")
     if venta.estado != EstadoVenta.CONFIRMADA:

@@ -696,6 +696,27 @@ def test_no_se_anula_una_venta_que_se_junto_con_otro_ticket_en_un_cambio(
             servicio_ventas.anular_venta(db, autor, venta)
 
 
+def test_no_se_anula_un_ticket_juntado_aunque_no_se_haya_devuelto_nada_de_el(
+    db, autor, local, hacer_venta, crear_variante, con_stock
+):
+    """El cambio refiere los puntos de lo nuevo al primer ticket: también cuenta."""
+    t1 = hacer_venta("Anillo", "1000")
+    t2 = hacer_venta("Aro", "500")
+    collar = crear_variante("Collar", "500")
+    con_stock(collar, 3)
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[t1.codigo_cambio, t2.codigo_cambio],
+    )
+    _devolver_todo(db, cambio, t2)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+
+    with pytest.raises(ReglaDeNegocio, match="se juntó con otro ticket"):
+        servicio_ventas.anular_venta(db, autor, t1)
+
+
 def test_un_cambio_pendiente_no_se_confirma_si_su_venta_se_anulo(
     db, autor, local, venta, crear_variante, con_stock
 ):
