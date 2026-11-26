@@ -258,3 +258,15 @@ def test_el_codigo_se_muestra_con_su_digito_verificador(client, db, historia):
     assert client.get(f"{url}/{producto.id}").json()["ficha"]["codigo"] == codigo
     pdf = client.get(f"{url}/{producto.id}/pdf")
     assert f'historial-{codigo}.pdf' in pdf.headers["content-disposition"]
+
+
+
+def test_los_remitos_se_nombran_solo_envio_o_devolucion():
+    """
+    El tipo de un remito no repite de dónde a dónde fue: eso está en la
+    columna Origen → destino.
+    """
+    from app.reports.historial_producto_pdf import TIPOS_MOVIMIENTO
+
+    assert TIPOS_MOVIMIENTO["envio_cd_local"] == "Envío"
+    assert TIPOS_MOVIMIENTO["devolucion_local_cd"] == "Devolución"

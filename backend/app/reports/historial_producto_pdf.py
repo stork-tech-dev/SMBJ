@@ -17,8 +17,11 @@ from app.services import configuracion as servicio_configuracion
 # al JS), así un nombre se corrige en un solo lugar (Principio 2).
 TIPOS_MOVIMIENTO = {
     "ingreso_proveedor": "Ingreso de proveedor",
-    "envio_cd_local": "Envío CD → local",
-    "devolucion_local_cd": "Devolución local → CD",
+    # Los dos de remito, sin "CD → local": de dónde a dónde fue ya lo dice
+    # la columna Origen → destino, y el nombre fijo mentía cuando el remito
+    # iba a la tienda online, a una Ubicación Especial o entre locales.
+    "envio_cd_local": "Envío",
+    "devolucion_local_cd": "Devolución",
     "venta": "Venta",
     "devolucion_venta": "Devolución de venta",
     "baja": "Baja",
