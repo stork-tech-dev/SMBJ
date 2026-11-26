@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.auditoria import registrar_auditoria, snapshot
 from app.core.codigos import (
@@ -668,7 +668,10 @@ def buscar_similares(
     if len(texto) < MINIMO_CARACTERES_SIMILARES:
         return []
 
-    consulta = select(Producto)
+    # Las variantes vienen en la misma ida: la respuesta muestra el código
+    # de la etiqueta (`codigo_etiqueta`, de la variante base) y sin esto
+    # serían una consulta más por producto en cada tecleo.
+    consulta = select(Producto).options(selectinload(Producto.variantes))
 
     # Las dos caras de la comparación se limpian igual: la columna con
     # `translate()` en SQL y el texto tipeado en Python. Así "cafe"

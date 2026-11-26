@@ -42,7 +42,7 @@
                                min-h-toque disabled:opacity-60">
                     <span class="min-w-0 flex-1">
                         <span class="block text-base font-medium truncate" x-text="r.descripcion"></span>
-                        <span class="block text-sm text-texto-muted" x-text="r.codigo_completo"></span>
+                        <span class="block text-sm text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></span>
                     </span>
                     <span class="shrink-0 text-sm text-primary tabular-nums"
                           x-text="pesos(r.precio_venta_efectivo || r.precio_venta)"></span>

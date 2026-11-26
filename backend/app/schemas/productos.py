@@ -179,6 +179,10 @@ class ProductoResponse(BaseModel):
 
     id: int
     sku: str
+    # El código de la etiqueta de la variante base, con su dígito verificador
+    # ("AAA01"): lo que se muestra como código del producto. `sku` solo
+    # ("AAA0") parece cortado. None si el producto ya tiene variantes.
+    codigo_etiqueta: str | None = None
     sku_proveedor: str | None
     descripcion: str
     categoria_id: int
@@ -216,6 +220,10 @@ class ProductoSimilar(BaseModel):
 
     id: int
     sku: str
+    # El código de la etiqueta de la variante base, con su dígito verificador
+    # ("AAA01"): lo que se muestra como código del producto. `sku` solo
+    # ("AAA0") parece cortado. None si el producto ya tiene variantes.
+    codigo_etiqueta: str | None = None
     descripcion: str
     # Un producto inactivo sigue siendo un duplicado. La pantalla lo marca
     # para que se entienda por qué aparece.

@@ -373,7 +373,7 @@ function cambioNuevos() {
             }
             this.enviando = false;
             this.confirmacion = window.confirmacionSinStock(
-                `${variante.codigo_completo} ${variante.descripcion}\n`
+                `${variante.codigo_completo}${variante.verificador || ''} ${variante.descripcion}\n`
                     + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
                 () => {
                     this.confirmacion.abierta = false;

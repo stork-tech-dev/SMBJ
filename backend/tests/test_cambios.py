@@ -490,6 +490,8 @@ def test_api_stock_del_producto_nuevo_y_aviso_al_agregarlo(
                        json={"variante_id": sin_stock.id})
     assert resp.status_code == 201, resp.text
     assert "Sin stock de 'Pulsera'" in resp.json()["aviso"]
+    # El código del ítem es el de la etiqueta, con el dígito verificador.
+    assert resp.json()["variante_sku"] == sin_stock.codigo_completo + sin_stock.verificador
     resp = client.post(f"/api/v1/cambios/{cambio.id}/items-nuevos",
                        json={"variante_id": con_dos.id})
     assert resp.json()["aviso"] is None

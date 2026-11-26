@@ -316,7 +316,7 @@ function nuevoCambio(codigoInicial = '') {
             const descripcion = variante.descripcion
                 + (variante.descripcion_sufijo ? ' · ' + variante.descripcion_sufijo : '');
             this.sinStock = window.confirmacionSinStock(
-                `${variante.codigo_completo} ${descripcion}\n`
+                `${variante.codigo_completo}${variante.verificador || ''} ${descripcion}\n`
                     + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
                 () => {
                     this.sinStock.abierta = false;

@@ -39,7 +39,7 @@
                 <h2 id="titulo-form-producto" class="text-lg font-black text-welcome"
                     x-text="form.id ? 'Editar producto' : 'Nuevo producto'"></h2>
                 <p x-show="form.id" x-cloak class="mt-1 text-sm text-texto-muted font-mono"
-                   x-text="form.sku"></p>
+                   x-text="form.codigo"></p>
             </div>
             <button type="button" @click="form.abierto = false" aria-label="Cerrar"
                     class="text-texto-muted hover:text-texto -mt-2">
@@ -177,7 +177,7 @@
                                     :class="indice === similares.resaltado
                                             ? 'bg-primary/10 text-texto' : 'text-texto'">
                                     <span class="font-mono text-sm text-texto-muted"
-                                          x-text="p.sku"></span>
+                                          x-text="p.codigo_etiqueta || p.sku"></span>
                                     <span x-text="p.descripcion"></span>
                                     <span x-show="!p.activo" x-cloak
                                           class="text-xs font-medium text-danger">Inactivo</span>
@@ -192,7 +192,7 @@
                         <p class="text-xs text-danger">
                             Ese nombre ya lo tiene
                             <span class="font-mono font-medium"
-                                  x-text="duplicadoExacto().sku"></span>
+                                  x-text="duplicadoExacto().codigo_etiqueta ?? duplicadoExacto().sku"></span>
                             en esta categoría y proveedor. Si es el mismo artículo en
                             otro color o talle, agregale una variante desde su ficha.
                         </p>

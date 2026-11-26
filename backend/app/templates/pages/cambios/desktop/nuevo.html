@@ -184,7 +184,7 @@
                             class="w-full text-left rounded-input border border-borde px-3 py-2
                                    hover:border-primary hover:bg-primary/5 transition-colors">
                         <p class="text-sm font-medium" x-text="r.descripcion + (r.descripcion_sufijo ? ' · ' + r.descripcion_sufijo : '')"></p>
-                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo"></p>
+                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></p>
                     </button>
                 </template>
             </div>
@@ -264,7 +264,7 @@
                             class="w-full text-left rounded-input border border-borde px-3 py-2
                                    hover:border-primary hover:bg-primary/5 transition-colors">
                         <p class="text-sm font-medium" x-text="r.descripcion + (r.descripcion_sufijo ? ' · ' + r.descripcion_sufijo : '')"></p>
-                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo"></p>
+                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></p>
                         <p class="text-xs text-primary tabular-nums" x-text="pesos(r.precio_venta_efectivo || r.precio_venta)"></p>
                     </button>
                 </template>

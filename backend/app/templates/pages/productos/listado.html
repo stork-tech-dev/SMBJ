@@ -309,9 +309,9 @@
             <div class="flex items-start justify-between px-6 sm:px-10 pt-8 pb-2">
                 <div>
                     <h2 class="text-lg font-black text-welcome"
-                        x-text="detalle.producto?.descripcion || detalle.producto?.sku"></h2>
+                        x-text="detalle.producto?.descripcion || detalle.producto?.codigo_etiqueta || detalle.producto?.sku"></h2>
                     <p class="mt-1 text-sm text-texto-muted font-mono"
-                       x-text="detalle.producto?.sku"></p>
+                       x-text="detalle.producto?.codigo_etiqueta || detalle.producto?.sku"></p>
                 </div>
                 <button type="button" @click="detalle.abierto = false" aria-label="Cerrar"
                         class="text-texto-muted hover:text-texto -mt-2">
@@ -522,7 +522,7 @@
                         Agregar variante
                     </h2>
                     <p class="mt-1 text-sm text-texto-muted font-mono"
-                       x-text="detalle.producto?.sku"></p>
+                       x-text="detalle.producto?.codigo_etiqueta || detalle.producto?.sku"></p>
                 </div>
                 <button type="button" @click="variante.abierto = false" aria-label="Cerrar"
                         class="text-texto-muted hover:text-texto -mt-2">
@@ -539,8 +539,7 @@
                           text-sm text-texto-muted">
                     Al crear la primera variante, el código
                     <span class="font-mono font-medium text-texto"
-                          x-text="(detalle.producto?.variantes || [])
-                                  .find(v => v.es_base)?.codigo_completo"></span>
+                          x-text="detalle.producto?.codigo_etiqueta"></span>
                     deja de existir y se reemplaza por uno por variante.
                     <strong class="font-semibold text-texto">Si ya imprimiste esa
                     etiqueta, va a quedar sin producto.</strong>

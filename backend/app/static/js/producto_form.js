@@ -43,7 +43,7 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
         /* --- Estado del formulario --- */
 
         form: {
-            abierto: false, guardando: false, id: null, sku: '',
+            abierto: false, guardando: false, id: null, sku: '', codigo: '',
             descripcion: '', categoria_id: '', proveedor_id: '',
             precio_usd: '', sku_proveedor: '', descuento_producto: '',
             peso_gramos: '', temporada: 'atemporal', stock_infinito: false,
@@ -277,7 +277,7 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
             this.cerrarSimilares();
             this.errores = {};
             this.form = {
-                abierto: true, guardando: false, id: null, sku: '',
+                abierto: true, guardando: false, id: null, sku: '', codigo: '',
                 descripcion: '', categoria_id: '',
                 proveedor_id: this.proveedorFijo ? String(this.proveedorFijo) : '',
                 precio_usd: '', sku_proveedor: '', descuento_producto: '',
@@ -294,6 +294,8 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
             this.errores = {};
             this.form = {
                 abierto: true, guardando: false, id: p.id, sku: p.sku,
+                // El que se muestra: el de la etiqueta, con dígito verificador.
+                codigo: p.codigo_etiqueta || p.sku,
                 descripcion: p.descripcion || '',
                 categoria_id: p.categoria_id,
                 categoriaRuta: this.rutaDeIds(p.categoria_id),
@@ -366,7 +368,7 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
                 this.form.abierto = false;
                 window.toast(
                     alta
-                        ? `Producto creado con SKU ${guardado.sku}`
+                        ? `Producto creado con código ${guardado.codigo_etiqueta || guardado.sku}`
                           + (habiaFoto && fotoOk ? ' y su foto' : '')
                         : 'Producto actualizado',
                     'exito'

@@ -244,7 +244,7 @@
                                     <p class="text-base truncate"
                                        x-text="i.variante?.producto?.descripcion || '—'"></p>
                                     <p class="text-xs text-texto-muted">
-                                        <span x-text="i.variante?.codigo_completo"></span>
+                                        <span x-text="(i.variante?.codigo_completo || '') + (i.variante?.verificador || '')"></span>
                                         <span x-show="i.en_promocion" class="text-success font-medium">
                                             · en promoción
                                         </span>

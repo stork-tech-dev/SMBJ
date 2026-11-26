@@ -333,7 +333,7 @@ def buscar_para_cambio(
                 "id": i.id,
                 "variante_id": i.variante_id,
                 "variante_descripcion": _desc_variante(i.variante),
-                "variante_sku": i.variante.codigo_completo,
+                "variante_sku": i.variante.codigo_con_verificador,
                 "precio_lista": str(i.precio_lista),
                 "precio_final": str(i.precio_final),
                 "en_promocion": i.en_promocion,

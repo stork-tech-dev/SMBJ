@@ -1370,7 +1370,7 @@ def test_los_parecidos_por_la_api_no_se_confunden_con_un_id(
     FastAPI lee "similares" como un id y devuelve 422.
     """
     headers = login("admin")
-    _crear(db, autor, categoria, proveedor, "Zapatilla running negra")
+    producto = _crear(db, autor, categoria, proveedor, "Zapatilla running negra")
     db.flush()
 
     resp = client.get(
@@ -1382,7 +1382,14 @@ def test_los_parecidos_por_la_api_no_se_confunden_con_un_id(
     assert resp.status_code == 200, resp.text
     assert [p["descripcion"] for p in resp.json()] == ["Zapatilla running negra"]
     # Lo mínimo para reconocerlo: sin variantes, fotos ni precios.
-    assert set(resp.json()[0]) == {"id", "sku", "descripcion", "activo"}
+    assert set(resp.json()[0]) == {"id", "sku", "codigo_etiqueta", "descripcion", "activo"}
+    # El código que se muestra es el de la etiqueta: con el dígito verificador.
+    base = next(v for v in producto.variantes if v.es_base)
+    assert resp.json()[0]["codigo_etiqueta"] == base.codigo_completo + base.verificador
+    assert resp.json()[0]["codigo_etiqueta"] != resp.json()[0]["sku"]
+
+    detalle = client.get(f"/api/v1/productos/{producto.id}", headers=headers).json()
+    assert detalle["codigo_etiqueta"] == base.codigo_completo + base.verificador
 
 
 # ============================================================================

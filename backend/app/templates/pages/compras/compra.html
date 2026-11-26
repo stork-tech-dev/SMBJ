@@ -393,7 +393,7 @@
                         Agregar variante
                     </h2>
                     <p class="mt-1 text-sm text-texto-muted font-mono"
-                       x-text="productoParaVariantes?.sku"></p>
+                       x-text="productoParaVariantes?.codigo_etiqueta || productoParaVariantes?.sku"></p>
                     <p class="text-sm text-texto-muted"
                        x-text="productoParaVariantes?.descripcion"></p>
                 </div>
@@ -411,8 +411,7 @@
                           text-sm text-texto-muted">
                     Al crear la primera variante, el código
                     <span class="font-mono font-medium text-texto"
-                          x-text="(productoParaVariantes?.variantes || [])
-                                  .find(v => v.es_base)?.codigo_completo"></span>
+                          x-text="productoParaVariantes?.codigo_etiqueta"></span>
                     deja de existir y se reemplaza por uno por variante.
                 </p>
 

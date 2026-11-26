@@ -246,7 +246,7 @@ function abmPromociones() {
                     const datos = await resp.json();
                     this.busqueda.opciones = datos.resultados.map((p) => ({
                         id: p.id,
-                        nombre: `${p.sku} · ${p.descripcion}`,
+                        nombre: `${p.codigo_etiqueta || p.sku} · ${p.descripcion}`,
                     }));
                 }
             } catch (e) {

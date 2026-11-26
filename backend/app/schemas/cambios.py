@@ -73,6 +73,7 @@ class ItemDevueltoResponse(BaseModel):
     id: int
     variante_id: int
     variante_descripcion: str
+    # El código de la etiqueta, con dígito verificador ("AAA01").
     variante_sku: str
     precio_reconocido: Decimal
     en_promocion: bool
@@ -88,6 +89,7 @@ class ItemNuevoResponse(BaseModel):
     id: int
     variante_id: int
     variante_descripcion: str
+    # El código de la etiqueta, con dígito verificador ("AAA01").
     variante_sku: str
     precio_actual: Decimal
     material_id: int | None
