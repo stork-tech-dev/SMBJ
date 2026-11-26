@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from app.models.medio_pago import MedioDePago, PlanCuotas
     from app.models.producto import Variante
     from app.models.punto_de_venta import PuntoDeVenta
+    from app.models.turno import Turno
     from app.models.usuario import Usuario
     from app.models.venta import Venta, VentaItem
 
@@ -117,6 +118,15 @@ class Cambio(Base):
         ForeignKey("planes_cuotas.id", ondelete="RESTRICT"),
         nullable=True,
     )
+    # Turno en cuya caja entró la diferencia cobrada: el abierto del local al
+    # confirmar. Solo si diferencia > 0 (la diferencia a favor no se devuelve
+    # en dinero y no mueve la caja). Lo suman el arqueo y Movimientos de caja.
+    turno_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("turnos.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
 
     # Código generado para los productos nuevos que se lleva el cliente
     codigo_cambio_nuevo: Mapped[str | None] = mapped_column(
@@ -150,6 +160,7 @@ class Cambio(Base):
     plan_cuotas_diferencia: Mapped["PlanCuotas | None"] = relationship(
         foreign_keys=[plan_cuotas_diferencia_id]
     )
+    turno: Mapped["Turno | None"] = relationship()
 
     items_devueltos: Mapped[list["CambioItemDevuelto"]] = relationship(
         back_populates="cambio", cascade="all, delete-orphan"

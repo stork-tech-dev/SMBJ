@@ -112,7 +112,7 @@ El **turno en curso** se ve siempre completo. Los **turnos cerrados** aparecen *
 Cada turno aparece como una tarjeta con su horario y tres secciones bien separadas:
 
 - **Saldo inicial**: el efectivo con el que se abrió la caja, con la hora de apertura. Va aparte y en negro (no en verde) porque no es una venta ni plata que entró durante el turno: es con lo que se arrancó.
-- **Ventas y movimientos**: cada venta, seña, cobro de joyero, novedad y retiro de efectivo, en orden de hora, con su medio de pago. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña. Las **ventas anuladas** siguen apareciendo, en **rojo** y con el importe tachado y la leyenda *"anulada · no suma"*: así se ve que la venta existió y se anuló, pero esa plata no cuenta en la caja.
+- **Ventas y movimientos**: cada venta, seña, cobro de joyero, diferencia cobrada en un cambio (*"Cambio #N — diferencia"*), novedad y retiro de efectivo, en orden de hora, con su medio de pago. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña. Las **ventas anuladas** siguen apareciendo, en **rojo** y con el importe tachado y la leyenda *"anulada · no suma"*: así se ve que la venta existió y se anuló, pero esa plata no cuenta en la caja.
 - **Totales**: lo que entró y salió durante el turno, **sin el saldo inicial**:
   - Una **barra de colores** que muestra qué parte de los ingresos entró por cada medio de pago.
   - Debajo, la lista de **ingresos por medio de pago** (efectivo, tarjetas, transferencias, etc.), de mayor a menor, cada uno con su color. Cada medio tiene siempre el mismo color, en cualquier turno o día.
@@ -156,7 +156,7 @@ El cierre del turno incluye un **arqueo de caja**: comparación entre lo que el 
 
 1. En la pantalla de inicio, tocá **"Cerrar turno"** (o el área del turno).
 2. Se abre la pantalla de arqueo.
-3. El sistema muestra el **monto esperado** por cada medio de pago, calculado a partir de las ventas del turno.
+3. El sistema muestra el **monto esperado** por cada medio de pago, calculado a partir de las ventas del turno, las señas y cobros de joyero recibidos y las **diferencias que pagaron los clientes en los cambios** (cada una en el medio con que se pagó).
 4. Para cada medio, ingresá el **monto que contás físicamente**:
    - Efectivo: contá los billetes.
    - Tarjetas / transferencias: el sistema muestra el total esperado como referencia (son informativos, no se ingresan manualmente).

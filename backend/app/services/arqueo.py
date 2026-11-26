@@ -10,6 +10,8 @@ Reglas:
   - Las novedades de caja suman (entrada) o restan (salida) al efectivo.
   - Los cobros de joyero suman al medio con que pagó el cliente (no son venta).
   - Las señas que se DEJAN en el turno suman al medio con que pagó el cliente.
+  - La diferencia que el cliente paga en un cambio suma al medio con que la
+    pagó. La diferencia a su favor no se devuelve en dinero: no resta nada.
   - Los retiros de mercadería de empleadas NO afectan el arqueo.
   - Las ventas anuladas no cuentan: solo se suman las confirmadas.
   - Los medios agrupados (agrupa_en_terminal=TRUE) se suman por grupo.
@@ -108,6 +110,27 @@ def _senas_del_turno(turno_id: int, db: Session) -> dict[int, Decimal]:
     return {medio_id: monto or Decimal("0") for medio_id, monto in filas}
 
 
+def _diferencias_cambio_del_turno(turno_id: int, db: Session) -> dict[int, Decimal]:
+    """
+    Diferencias cobradas en cambios confirmados del turno, por medio de pago:
+    {medio_de_pago_id: monto}. La diferencia a favor del cliente no está: no
+    se devuelve en dinero, así que no tiene turno ni mueve la caja.
+    """
+    from app.models.cambio import Cambio, EstadoCambio
+
+    filas = db.execute(
+        select(Cambio.medio_pago_diferencia_id, func.sum(Cambio.diferencia))
+        .where(
+            Cambio.turno_id == turno_id,
+            Cambio.estado == EstadoCambio.CONFIRMADO,
+            Cambio.diferencia > 0,
+            Cambio.medio_pago_diferencia_id.is_not(None),
+        )
+        .group_by(Cambio.medio_pago_diferencia_id)
+    ).all()
+    return {medio_id: monto or Decimal("0") for medio_id, monto in filas}
+
+
 def _novedades_del_turno(turno_id: int, db: Session) -> Decimal:
     """Neto de las novedades de caja del turno: entradas menos salidas."""
     from app.models.operaciones_caja import NovedadCaja, TipoNovedad
@@ -187,9 +210,13 @@ def calcular_esperado(turno_id: int, db: Session) -> dict:
     }
 
     # Pagos del turno por medio: ventas confirmadas + cobros de joyero +
-    # señas recibidas.
+    # señas recibidas + diferencias cobradas en cambios.
     pagos = _pagos_del_turno(turno, db)
-    for entradas in (_cobros_joyero_del_turno(turno_id, db), _senas_del_turno(turno_id, db)):
+    for entradas in (
+        _cobros_joyero_del_turno(turno_id, db),
+        _senas_del_turno(turno_id, db),
+        _diferencias_cambio_del_turno(turno_id, db),
+    ):
         for medio_id, monto in entradas.items():
             pagos[medio_id] = pagos.get(medio_id, Decimal("0")) + monto
 

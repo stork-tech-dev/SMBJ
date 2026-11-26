@@ -21,6 +21,7 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.utils import ahora_db
+from app.models.cambio import Cambio, EstadoCambio
 from app.models.cliente import Cliente
 from app.models.medio_pago import MedioDePago
 from app.models.operaciones_caja import CobroJoyero, NovedadCaja, TipoNovedad
@@ -382,8 +383,9 @@ def movimientos(
 ) -> dict:
     """
     Todos los ingresos y egresos de cada turno, en orden cronológico:
-    apertura, pagos de ventas, cobros de joyero, señas recibidas, novedades y
-    retiros de efectivo. Los retiros de mercadería no mueven la caja y no aparecen.
+    apertura, pagos de ventas, cobros de joyero, señas recibidas, diferencias
+    cobradas en cambios, novedades y retiros de efectivo. Los retiros de
+    mercadería no mueven la caja y no aparecen.
 
     Cada turno trae además `efectivo_esperado` —la misma cuenta que el
     arqueo—, para controlar el recorrido contra lo que había que contar.
@@ -424,6 +426,23 @@ def movimientos(
         ).unique().scalars():
             lista.append(_movimiento(sena.created_at, "sena", f"Seña — {sena.cliente.nombre_completo}",
                                      sena.medio_de_pago.nombre, ingreso=sena.monto))
+
+        # Diferencias cobradas en cambios: mismo criterio que el arqueo
+        # (`arqueo._diferencias_cambio_del_turno`). Un cambio confirmado no
+        # se vuelve a tocar, así que `updated_at` es la hora en que se cobró.
+        for cambio in db.execute(
+            select(Cambio).options(joinedload(Cambio.medio_pago_diferencia))
+            .where(
+                Cambio.turno_id == turno.id,
+                Cambio.estado == EstadoCambio.CONFIRMADO,
+                Cambio.diferencia > 0,
+                Cambio.medio_pago_diferencia_id.is_not(None),
+            )
+        ).unique().scalars():
+            detalle = f"Cambio #{cambio.id} — diferencia"
+            lista.append(_movimiento(cambio.updated_at, "cambio", detalle,
+                                     cambio.medio_pago_diferencia.nombre,
+                                     ingreso=cambio.diferencia))
 
         for n in db.execute(
             select(NovedadCaja).options(joinedload(NovedadCaja.concepto))

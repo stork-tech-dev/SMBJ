@@ -891,6 +891,22 @@ def confirmar_cambio(
             f"La diferencia es ${diferencia:.2f}. Indicá el medio de pago."
         )
 
+    # La diferencia cobrada entra a la caja del turno abierto del local, por
+    # su medio de pago: la suman el arqueo y Movimientos de caja. Sin turno
+    # no hay caja donde registrarla, igual que una seña o un cobro de
+    # joyero. Sin diferencia a cobrar no se exige turno: no entra plata.
+    turno = None
+    if diferencia > 0:
+        from app.services import medios_pago as servicio_medios
+        from app.services.turnos import turno_para_operar
+
+        medio = servicio_medios.obtener_medio(db, medio_pago_diferencia_id)
+        if not medio.activo:
+            raise ReglaDeNegocio(f"El medio de pago '{medio.nombre}' está inactivo")
+        if medio.es_sena:
+            raise ReglaDeNegocio("La diferencia de un cambio no se puede pagar con una seña")
+        turno = turno_para_operar(cambio.punto_de_venta_id, db)
+
     antes = snapshot(cambio)
 
     # ── Stock: devolver ítems entregados por el cliente ─────────────────────
@@ -1005,6 +1021,7 @@ def confirmar_cambio(
     cambio.diferencia = diferencia
     cambio.medio_pago_diferencia_id = medio_pago_diferencia_id if diferencia > 0 else None
     cambio.plan_cuotas_diferencia_id = plan_cuotas_diferencia_id if diferencia > 0 else None
+    cambio.turno_id = turno.id if turno else None
     cambio.codigo_cambio_nuevo = codigo_nuevo
     cambio.notas = notas
     cambio.estado = EstadoCambio.CONFIRMADO

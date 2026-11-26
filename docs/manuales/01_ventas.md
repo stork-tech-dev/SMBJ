@@ -216,8 +216,8 @@ Permite que un cliente devuelva uno o varios productos y se lleve otros distinto
 4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma.
    - Si un producto no tiene stock en el local, el sistema pregunta **"¿Agregar sin stock?"** y te pide que controles que el código sea el del producto que tenés en la mano, igual que en una venta. Si es correcto, tocá **"Agregar igual"**: el cambio se puede confirmar y el stock de ese producto queda en negativo, para que se revise en una auditoría.
 5. El sistema muestra la **diferencia**:
-   - Si el cliente se lleva algo más caro, paga la diferencia con el medio de pago que elijas.
-   - Si se lleva algo más barato, la diferencia queda **a favor del cliente pero no se le devuelve en dinero** — puede usarla para llevarse más productos en el momento, o la pierde.
+   - Si el cliente se lleva algo más caro, paga la diferencia con el medio de pago que elijas. Esa plata **entra a la caja del turno** por ese medio: aparece en Movimientos de caja y la cuenta el arqueo del cierre. Por eso, para cobrar una diferencia **tiene que haber un turno abierto** en el local.
+   - Si se lleva algo más barato, la diferencia queda **a favor del cliente pero no se le devuelve en dinero** — puede usarla para llevarse más productos en el momento, o la pierde. No mueve la caja.
 6. Confirmá. El sistema entrega un **código de cambio nuevo** para los productos que se lleva, por si en el futuro los quiere cambiar también.
 
 #### Si el cliente trae más de un ticket

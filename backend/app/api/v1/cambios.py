@@ -438,6 +438,10 @@ def confirmar(
             notas=datos.notas,
             ip_origen=ip_de_request(request),
         )
+    except NoEncontrado as exc:
+        # El medio de pago de la diferencia no existe.
+        db.rollback()
+        raise _404(exc) from exc
     except ReglaDeNegocio as exc:
         db.rollback()
         raise _409(exc) from exc

@@ -495,3 +495,118 @@ def test_api_stock_del_producto_nuevo_y_aviso_al_agregarlo(
     resp = client.post(f"/api/v1/cambios/{cambio.id}/items-nuevos",
                        json={"variante_id": con_dos.id})
     assert resp.json()["aviso"] is None
+
+
+# ── La diferencia del cambio en la caja del turno ───────────────────────────
+
+
+def _esperado_por_medio(db, turno_id, medio_id):
+    from app.services import arqueo as servicio_arqueo
+
+    items = servicio_arqueo.calcular_esperado(turno_id, db)["items"]
+    return next(i["monto_esperado"] for i in items if i["medio_de_pago_id"] == medio_id)
+
+
+def test_la_diferencia_cobrada_suma_a_la_caja_del_turno_por_su_medio(
+    db, autor, local, venta, crear_variante, con_stock, asegurar_turno
+):
+    """
+    Devuelve el Anillo ($1000) y se lleva un Collar de $1500: los $500 que
+    paga entran a la caja del turno por su medio, en el arqueo y en
+    Movimientos de caja.
+    """
+    from app.services import reportes_caja
+
+    turno = asegurar_turno(local.id, autor.id)
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+    antes = _esperado_por_medio(db, turno.id, efectivo.id)
+
+    collar = crear_variante("Collar", "1500")
+    con_stock(collar, 2)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    servicio_cambios.confirmar_cambio(db, autor, cambio, medio_pago_diferencia_id=efectivo.id)
+    db.flush()
+
+    assert cambio.turno_id == turno.id
+    assert _esperado_por_medio(db, turno.id, efectivo.id) == antes + Decimal("500")
+
+    datos = reportes_caja.movimientos(db, turno.fecha_apertura.date(), local.id)
+    grupo = next(g for g in datos["turnos"] if g["turno_id"] == turno.id)
+    filas = [m for m in grupo["movimientos"] if m["tipo"] == "cambio"]
+    assert [(m["detalle"], m["medio_de_pago"], m["ingreso"]) for m in filas] == [
+        (f"Cambio #{cambio.id} — diferencia", "Efectivo", Decimal("500")),
+    ]
+    assert grupo["efectivo_esperado"] == antes + Decimal("500")
+
+
+def test_la_diferencia_a_favor_del_cliente_no_mueve_la_caja(
+    db, autor, local, venta, crear_variante, con_stock, asegurar_turno
+):
+    """Se lleva algo de $300 por el Anillo de $1000: no se devuelve plata."""
+    from app.services import reportes_caja
+
+    turno = asegurar_turno(local.id, autor.id)
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+    antes = _esperado_por_medio(db, turno.id, efectivo.id)
+
+    barato = crear_variante("Dije", "300")
+    con_stock(barato, 2)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, barato.id)
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+
+    assert cambio.diferencia == Decimal("-700")
+    assert cambio.turno_id is None
+    assert _esperado_por_medio(db, turno.id, efectivo.id) == antes
+    datos = reportes_caja.movimientos(db, turno.fecha_apertura.date(), local.id)
+    assert not [m for g in datos["turnos"] for m in g["movimientos"] if m["tipo"] == "cambio"]
+
+
+def test_sin_turno_abierto_no_se_cobra_la_diferencia(
+    db, autor, local, venta, crear_variante, con_stock, asegurar_turno
+):
+    """
+    Sin turno no hay caja donde entre la plata: con diferencia a cobrar el
+    cambio no se confirma. Sin diferencia a cobrar, sí.
+    """
+    from app.core.utils import ahora_db
+    from app.models.turno import EstadoTurno
+
+    turno = asegurar_turno(local.id, autor.id)
+    turno.estado = EstadoTurno.CERRADO
+    turno.fecha_cierre = ahora_db()
+    db.flush()
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+
+    collar = crear_variante("Collar", "1500")
+    con_stock(collar, 2)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    with pytest.raises(ReglaDeNegocio, match="No hay un turno abierto"):
+        servicio_cambios.confirmar_cambio(
+            db, autor, cambio, medio_pago_diferencia_id=efectivo.id
+        )
+
+    # Los pendientes no reservan: otro cambio puede tomar el mismo Anillo.
+    barato = crear_variante("Dije", "300")
+    con_stock(barato, 2)
+    a_favor = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, a_favor, barato.id)
+    servicio_cambios.confirmar_cambio(db, autor, a_favor)
+    assert a_favor.turno_id is None
+
+
+def test_la_diferencia_no_se_paga_con_una_sena(
+    db, autor, local, venta, crear_variante, con_stock
+):
+    """La seña es saldo del cliente para compras, no un medio para la diferencia."""
+    sena = next(m for m in servicio_medios.listar_medios(db) if m.es_sena)
+
+    collar = crear_variante("Collar", "1500")
+    con_stock(collar, 2)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    with pytest.raises(ReglaDeNegocio, match="seña"):
+        servicio_cambios.confirmar_cambio(db, autor, cambio, medio_pago_diferencia_id=sena.id)
