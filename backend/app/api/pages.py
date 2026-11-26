@@ -192,12 +192,13 @@ CONFIGURACION_SECCIONES = [
 SECCIONES_VENTAS = [
     {
         "nombre": "Resumen de Ventas Netas",
-        "descripcion": "Ventas del período con subtotal, descuento, total y medio de pago",
+        "descripcion": "Ventas del período con descuento, recargo, importe final y medio de pago",
         "url": "/ventas/resumen-ventas",
         "modulo": Modulo.VENTAS,
         "title": (
-            "Listado de ventas del período filtrado, con subtotal, descuento, "
-            "total y el medio de pago con que se cobró cada una. Incluye las "
+            "Listado de ventas del período filtrado, con total de lista, "
+            "descuento, subtotal, recargo por cuotas, importe final y el medio "
+            "de pago con que se cobró cada una. Incluye las "
             "anuladas (se muestran tachadas, no se excluyen del listado)."
         ),
     },

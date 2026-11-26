@@ -34,8 +34,9 @@
 
     {# Explicación breve de qué incluye el reporte, pedida explícitamente. #}
     <p class="mt-4 max-w-3xl text-sm text-texto-muted">
-        Ventas del período filtrado, con subtotal, descuento, total y el
-        medio de pago con que se cobró cada una. Incluye las ventas
+        Ventas del período filtrado, con el total a precios de lista, el
+        descuento, el subtotal con descuento, el recargo por cuotas y el
+        importe final, más el medio de pago con que se cobró cada una. Incluye las ventas
         anuladas — se muestran tachadas, pero no se excluyen del listado —
         y las que quedaron en curso sin confirmar.
     </p>
@@ -119,13 +120,15 @@
                         <th class="px-8 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Número</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Fecha</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Local</th>
-                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Subtotal</th>
-                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Descuento</th>
                         <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Total</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Descuento</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Subtotal</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Recargo</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Importe final</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Medio de pago</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Cambio</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Estado</th>
-                        <th class="px-8 pt-8 pb-4 text-right"><span class="sr-only">Acciones</span></th>
+                        <th class="px-8 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -144,6 +147,12 @@
                                 x-text="pesos(v.subtotal)"></td>
                             <td class="px-4 py-3 align-middle text-right tabular-nums"
                                 x-text="Number(v.descuento_total) > 0 ? pesos(v.descuento_total) : '—'"></td>
+                            {# Subtotal = total de lista menos descuento; el
+                               importe final le suma el recargo por cuotas. #}
+                            <td class="px-4 py-3 align-middle text-right tabular-nums"
+                                x-text="pesos(v.subtotal_con_descuento)"></td>
+                            <td class="px-4 py-3 align-middle text-right tabular-nums"
+                                x-text="Number(v.recargo_total) > 0 ? pesos(v.recargo_total) : '—'"></td>
                             <td class="px-4 py-3 align-middle text-right tabular-nums font-medium"
                                 x-text="pesos(v.total)"></td>
                             <td class="px-4 py-3 align-middle text-sm"
@@ -157,20 +166,19 @@
                                       x-text="etiquetaEstado(v.estado)"></span>
                             </td>
                             <td class="px-8 py-3 align-middle text-right whitespace-nowrap">
+                                {# Solo íconos, con el nombre al pasar el mouse:
+                                   con cinco columnas de importes, tres botones
+                                   con texto se comían el ancho de la tabla. #}
                                 {% call acciones() %}
-                                    {{ accion('ver', atributos='@click="abrirDetalle(v)"') }}
+                                    {{ accion('ver', solo_icono=true, atributos='@click="abrirDetalle(v)"') }}
                                     {# Cambio disponible para ventas confirmadas con código activo #}
-                                    <a x-show="v.estado === 'confirmada' && v.codigo_cambio_activo"
-                                       :href="'/cambios/nuevo?codigo=' + v.codigo_cambio"
-                                       class="inline-flex items-center gap-1 px-2 py-1 text-xs
-                                              font-medium rounded border border-borde hover:border-primary
-                                              hover:text-primary text-texto-muted">
-                                        Cambio
-                                    </a>
+                                    {{ accion('cambio', solo_icono=true, enlace=true,
+                                              atributos='x-show="v.estado === \'confirmada\' && v.codigo_cambio_activo"
+                                                         :href="\'/cambios/nuevo?codigo=\' + v.codigo_cambio"') }}
                                     {% if puede_anular %}
                                     {# Solo las confirmadas se anulan: una en
                                        curso se descarta y una anulada ya lo está. #}
-                                    {{ accion('borrar', texto='Anular',
+                                    {{ accion('borrar', texto='Anular', solo_icono=true,
                                               atributos='x-show="v.estado === \'confirmada\'"
                                                          @click="pedirAnulacion(v)"') }}
                                     {% endif %}
@@ -180,7 +188,7 @@
                     </template>
 
                     <tr x-show="!ventas.length && !cargando">
-                        <td colspan="10" class="px-8 py-16 text-center text-texto-muted">
+                        <td colspan="12" class="px-8 py-16 text-center text-texto-muted">
                             Sin resultados.
                         </td>
                     </tr>

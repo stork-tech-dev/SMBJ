@@ -140,6 +140,24 @@ Accedé desde el sidebar: **Ventas**.
 
 La tabla muestra todas las ventas con sus columnas principales: número, fecha, local, vendedora, total y estado.
 
+Los importes de cada venta se leen de izquierda a derecha:
+
+| Columna | Qué es |
+|---|---|
+| Total | La suma a precios de lista |
+| Descuento | Descuentos y promociones aplicados (— si no hubo) |
+| Subtotal | Total menos descuento: lo vendido antes de financiar |
+| Recargo | El recargo por pagar en cuotas (— si no hubo) |
+| Importe final | Subtotal más recargo: lo que pagó el cliente |
+
+La última columna, **Acciones**, tiene tres íconos; al pasar el mouse sobre cada uno se ve qué hace:
+
+| Ícono | Acción |
+|---|---|
+| Ojo | **Ver** el detalle de la venta |
+| Flechas | **Cambio**: inicia un cambio con el código de esa venta (solo si está confirmada y el código sigue activo) |
+| Papelera roja | **Anular** la venta (solo confirmadas, y si tenés permiso) |
+
 #### Filtros disponibles
 
 | Filtro | Cómo funciona |
@@ -164,10 +182,9 @@ Hacé clic en el ícono de ojo (👁) en la fila. Se abre un panel lateral con:
 
 Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños pueden anular **cualquier** venta, sin límite de fecha ni de turno — a diferencia de las vendedoras, que desde el celular solo anulan ventas del turno actual (ver "Anular una venta desde el celular" más arriba).
 
-1. Abrí el detalle de la venta.
-2. Hacé clic en **"Anular"**.
-3. Seleccioná el motivo.
-4. Confirmá.
+1. En la fila de la venta, hacé clic en el ícono de papelera roja (al pasar el mouse dice **"Anular"**).
+2. Escribí el motivo y marcá que entendiste el aviso sobre la devolución de dinero.
+3. Confirmá.
 
 > La anulación **devuelve el stock** al local. No modifica el turno de caja.
 

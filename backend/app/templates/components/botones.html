@@ -31,11 +31,17 @@
                atributos=':href="\'/roles/\' + r.id + \'/permisos\'"') }}
 
    `atributos` se inyecta tal cual (para @click, :disabled, x-show…).
+
+   `solo_icono=true` deja solo el ícono, sin fondo, y el texto pasa a
+   `title` (se lee al pasar el mouse) y a `aria-label`. Es para las tablas
+   anchas donde la columna de acciones no puede ocupar lo de tres botones:
+
+     {{ accion('ver', solo_icono=true, atributos='@click="abrir(v)"') }}
    =========================================================================== #}
 
 {% from "components/icons.html" import icono %}
 
-{% macro accion(variante, texto=None, href=None, atributos='', icono_nombre=None, enlace=false) %}
+{% macro accion(variante, texto=None, href=None, atributos='', icono_nombre=None, enlace=false, solo_icono=false) %}
     {%- set config = {
         'ver':     {'clases': 'bg-accent text-white hover:opacity-90',
                     'icono': 'ojo',       'texto': 'Ver'},
@@ -46,14 +52,25 @@
         'activar': {'clases': 'text-success hover:opacity-70',
                     'icono': 'check',     'texto': None},
         'imprimir': {'clases': 'text-primary hover:opacity-70',
-                    'icono': 'imprimir',  'texto': None}
+                    'icono': 'imprimir',  'texto': None},
+        'cambio':  {'clases': 'text-primary hover:opacity-70',
+                    'icono': 'cambio',    'texto': 'Cambio'}
     }.get(variante, {'clases': '', 'icono': None, 'texto': None}) -%}
 
-    {%- set etiqueta = texto if texto is not none else config.texto -%}
+    {%- set nombre = texto if texto is not none else config.texto -%}
     {%- set simbolo = icono_nombre or config.icono -%}
 
+    {# Solo ícono: el nombre no se pinta, queda como tooltip. Ver y Editar
+       pierden el fondo y conservan su color en el trazo, para que se sigan
+       distinguiendo entre sí. #}
+    {%- set etiqueta = none if solo_icono else nombre -%}
+    {%- set tooltip = (nombre or variante|capitalize) if solo_icono else none -%}
+    {%- set clases = {'ver': 'text-accent hover:opacity-70',
+                      'editar': 'text-primary hover:opacity-70'}.get(variante, config.clases)
+                     if solo_icono else config.clases -%}
+
     {# Borrar, activar e imprimir no llevan fondo: son íconos, con texto opcional. #}
-    {%- set sin_fondo = variante in ('borrar', 'activar', 'imprimir') -%}
+    {%- set sin_fondo = solo_icono or variante in ('borrar', 'activar', 'imprimir', 'cambio') -%}
     {# Los de solo ícono medían ~30px (p-1 sobre un ícono de 22px): el área
        de toque más chica del sistema y a la vez la más usada, porque son
        los Ver / Editar / Borrar de cada fila. `min-*-toque` los lleva a
@@ -66,15 +83,17 @@
     {%- if href or enlace -%}
         <a {% if href %}href="{{ href }}"{% endif %}
            class="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap
-                  {{ forma }} {{ config.clases }}"
+                  {{ forma }} {{ clases }}"
+           {% if tooltip %}title="{{ tooltip }}" aria-label="{{ tooltip }}"{% endif %}
            {{ atributos|safe }}>
             {{ icono(simbolo, clases='w-[22px] h-[22px]') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
         </a>
     {%- else -%}
         <button type="button"
                 class="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap
-                       {{ forma }} {{ config.clases }}"
-                {% if not etiqueta %}aria-label="{{ variante|capitalize }}"{% endif %}
+                       {{ forma }} {{ clases }}"
+                {% if tooltip %}title="{{ tooltip }}" aria-label="{{ tooltip }}"
+                {% elif not etiqueta %}aria-label="{{ variante|capitalize }}"{% endif %}
                 {{ atributos|safe }}>
             {{ icono(simbolo, clases='w-[22px] h-[22px]') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
         </button>

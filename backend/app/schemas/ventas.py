@@ -9,7 +9,7 @@ separadores de miles y el redondeo de pantalla los pone el frontend
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from app.models.venta import EstadoVenta
 from app.schemas.clientes import ClienteAltaRapida, ClienteResumen
@@ -318,6 +318,17 @@ class VentaResumen(BaseModel):
     # Nombres de los medios con los que se cobró (ver `Venta.medios_pago`).
     # Vacío en una venta `en_curso`, que todavía no cobró nada.
     medios_pago: list[str]
+
+    @computed_field
+    @property
+    def subtotal_con_descuento(self) -> Decimal:
+        """
+        Lo que se cobra antes del recargo por cuotas: precios de lista menos
+        descuentos. Es `total - recargo_total` y no se guarda en la base
+        (Principio 4: es calculable); viaja en la respuesta para que ningún
+        cliente tenga que rehacer la cuenta.
+        """
+        return self.subtotal - self.descuento_total
 
 
 class CumpleanosCambiar(BaseModel):

@@ -515,6 +515,34 @@ def test_recargo_solo_sobre_la_parte_financiada(
     assert Decimal(venta.total) == Decimal("11000")
 
 
+def test_el_resumen_trae_el_subtotal_con_descuento_sin_el_recargo(
+    db, autor, venta, crear_variante, con_stock, efectivo
+):
+    """
+    La fila del Resumen de Ventas Netas separa lo vendido (lista menos
+    descuento) del recargo por cuotas: subtotal + recargo = importe final.
+    """
+    from app.schemas.ventas import VentaResumen
+
+    tarjeta = servicio_medios.crear_medio(db, autor, nombre="Visa", soporta_cuotas=True)
+    plan = servicio_medios.crear_plan(
+        db, autor, tarjeta.id,
+        cuotas=6, recargo_cliente=Decimal("20"), costo_medio=Decimal("0"),
+    )
+    variante = crear_variante("Anillo", "10000")
+    con_stock(variante, 5)
+    servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+    servicio.registrar_pagos(db, autor, venta, [
+        {"medio_de_pago_id": tarjeta.id, "monto": Decimal("10000"),
+         "plan_cuotas_id": plan.id},
+    ])
+
+    fila = VentaResumen.model_validate(venta).model_dump()
+    assert fila["subtotal_con_descuento"] == Decimal("10000")
+    assert fila["recargo_total"] == Decimal("2000")
+    assert fila["total"] == fila["subtotal_con_descuento"] + fila["recargo_total"]
+
+
 def test_costo_medio_no_toca_lo_que_paga_el_cliente(
     db, autor, venta, crear_variante, efectivo
 ):
