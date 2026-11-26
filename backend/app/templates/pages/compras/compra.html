@@ -125,7 +125,8 @@
                                         border-b border-borde last:border-b-0"
                                  @click="agregarDesdeResultado(v)">
                                 {{ miniatura('v.foto_url') }}
-                                <span class="font-mono text-sm" x-text="v.codigo_completo"></span>
+                                {# El código como está en la etiqueta: con el dígito verificador. #}
+                                <span class="font-mono text-sm" x-text="v.codigo_completo + v.verificador"></span>
                                 <span class="flex-1 text-sm" x-text="v.producto?.descripcion + (v.descripcion_sufijo ? ' — ' + v.descripcion_sufijo : '')"></span>
                                 <span class="text-sm text-texto-muted" x-text="'$' + v.producto?.precio_usd + ' USD'"></span>
                             </div>
@@ -149,7 +150,7 @@
                                     flex flex-wrap items-center gap-x-4 gap-y-2">
                             {{ miniatura('item.variante?.foto_url', tamano='w-10 h-10') }}
                             <span class="font-mono text-sm font-semibold"
-                                  x-text="item.variante?.codigo_completo"></span>
+                                  x-text="(item.variante?.codigo_completo || '') + (item.variante?.verificador || '')"></span>
                             <span class="flex-1 text-sm min-w-0 truncate"
                                   x-text="item.variante?.producto?.descripcion + (item.variante?.descripcion_sufijo ? ' — ' + item.variante.descripcion_sufijo : '')"></span>
                             <template x-if="item.es_producto_nuevo">
