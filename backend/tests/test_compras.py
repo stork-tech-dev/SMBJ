@@ -3,7 +3,7 @@ Tests del módulo de compras a proveedores.
 
 Cubre el flujo completo: iniciar borrador → agregar ítems → cerrar (con
 actualización de stock y precios), detección del cambio de precio >30%,
-y las restricciones de un solo borrador por usuario.
+y los borradores: varios por usuario, cada uno atado a su proveedor.
 """
 
 from decimal import Decimal
@@ -91,14 +91,76 @@ def test_iniciar_compra_crea_borrador(db, autor, proveedor, cd, config):
     assert compra.punto_de_venta_id == cd.id
 
 
-def test_iniciar_compra_retoma_borrador(db, autor, proveedor, cd, config):
+@pytest.fixture
+def otro_proveedor(db, autor):
+    return servicio_proveedores.crear_proveedor(
+        db, autor, nombre="Otro Proveedor", dolar_actual=Decimal("1000"),
+    )
+
+
+def test_iniciar_compra_crea_otro_borrador(db, autor, proveedor, otro_proveedor, cd, config):
+    """
+    "Nuevo ingreso" siempre empieza una compra de cero: aunque ya haya un
+    borrador, se crea otro, con el proveedor que se eligió ahora.
+    """
     primera = servicio.iniciar_compra(
         db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id,
     )
     segunda = servicio.iniciar_compra(
-        db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id,
+        db, autor, proveedor_id=otro_proveedor.id, punto_de_venta_id=cd.id,
     )
-    assert primera.id == segunda.id
+    assert primera.id != segunda.id
+    assert (primera.proveedor_id, segunda.proveedor_id) == (proveedor.id, otro_proveedor.id)
+    assert primera.estado == segunda.estado == EstadoCompra.BORRADOR
+
+
+def test_listar_borradores_trae_solo_los_del_usuario_sin_cerrar(
+    db, autor, otro_usuario, proveedor, otro_proveedor, cd, variante, config
+):
+    """Los borradores del usuario, el más reciente primero; ni los de otro ni las cerradas."""
+    from datetime import timedelta
+
+    from app.core.utils import ahora_db
+
+    vieja = servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    vieja.fecha_carga = ahora_db() - timedelta(hours=2)
+    nueva = servicio.iniciar_compra(db, autor, proveedor_id=otro_proveedor.id, punto_de_venta_id=cd.id)
+    cerrada = servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    servicio.agregar_item(
+        db, autor, compra_id=cerrada.id, variante_id=variante.id,
+        cantidad=1, precio_usd=Decimal("10"),
+    )
+    servicio.cerrar_compra(db, autor, compra_id=cerrada.id)
+    servicio.iniciar_compra(db, otro_usuario, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    db.flush()
+
+    assert [c.id for c in servicio.listar_borradores(db, autor.id)] == [nueva.id, vieja.id]
+
+
+def test_no_se_carga_un_producto_de_otro_proveedor(
+    db, autor, otro_proveedor, cd, variante, config
+):
+    """La compra es a un proveedor: un producto de otro se rechaza, aunque llegue por la API."""
+    compra = servicio.iniciar_compra(
+        db, autor, proveedor_id=otro_proveedor.id, punto_de_venta_id=cd.id,
+    )
+    with pytest.raises(ReglaDeNegocio, match="otro proveedor: la compra es a Otro Proveedor"):
+        servicio.agregar_item(
+            db, autor, compra_id=compra.id, variante_id=variante.id,
+            cantidad=1, precio_usd=Decimal("10"),
+        )
+
+
+def test_api_borradores_devuelve_la_lista(client, db, autor, proveedor, otro_proveedor, cd, config):
+    servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    servicio.iniciar_compra(db, autor, proveedor_id=otro_proveedor.id, punto_de_venta_id=cd.id)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.get("/api/v1/compras/borradores")
+    assert resp.status_code == 200, resp.text
+    assert sorted(c["proveedor"]["nombre"] for c in resp.json()) == ["Otro Proveedor", "Proveedor Test"]
+    assert all(c["total_items"] == 0 for c in resp.json())
 
 
 def test_otro_usuario_puede_tener_su_borrador(

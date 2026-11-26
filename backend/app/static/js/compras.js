@@ -1,5 +1,6 @@
 /**
- * Listado de compras cerradas + banner de borrador activo.
+ * Listado de compras cerradas + las compras sin cerrar (borradores) del
+ * usuario, que pueden ser varias: cada una se retoma con "Continuar compra".
  */
 function abmCompras() {
     return {
@@ -8,7 +9,7 @@ function abmCompras() {
         pagina: 1,
         tamano: 10,
         cargando: false,
-        borrador: null,
+        borradores: [],
         proveedores: [],
 
         filtros: {
@@ -18,13 +19,9 @@ function abmCompras() {
         async cargar() {
             this.cargando = true;
             try {
-                // Borrador del usuario actual.
-                const rb = await fetch('/api/v1/compras/borrador', { credentials: 'same-origin' });
-                if (rb.ok) {
-                    this.borrador = await rb.json();
-                } else {
-                    this.borrador = null;
-                }
+                // Compras sin cerrar del usuario actual.
+                const rb = await fetch('/api/v1/compras/borradores', { credentials: 'same-origin' });
+                this.borradores = rb.ok ? await rb.json() : [];
 
                 // Listado de cerradas.
                 const params = new URLSearchParams();
@@ -65,13 +62,13 @@ function abmCompras() {
             accion() { if (this._cb) this._cb(); this.abierta = false; },
         },
 
-        eliminarBorrador() {
-            if (!this.borrador) return;
+        eliminarBorrador(borrador) {
             this.confirmacion.titulo = 'Eliminar borrador';
-            this.confirmacion.mensaje = '¿Eliminar el borrador? Esta acción no se puede deshacer.';
+            this.confirmacion.mensaje = `¿Eliminar la compra sin cerrar a ${borrador.proveedor?.nombre || 'este proveedor'}? `
+                + 'Esta acción no se puede deshacer.';
             this.confirmacion._cb = async () => {
                 try {
-                    const resp = await fetch(`/api/v1/compras/${this.borrador.id}`, {
+                    const resp = await fetch(`/api/v1/compras/${borrador.id}`, {
                         method: 'DELETE',
                         credentials: 'same-origin',
                     });
@@ -80,7 +77,7 @@ function abmCompras() {
                         throw new Error(err.detail || 'No se pudo eliminar');
                     }
                     window.toast('Borrador eliminado', 'exito');
-                    this.borrador = null;
+                    this.borradores = this.borradores.filter((b) => b.id !== borrador.id);
                 } catch (e) {
                     window.toast(e.message, 'error');
                 }

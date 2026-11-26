@@ -71,21 +71,21 @@ def listar(
 
 
 @router.get(
-    "/borrador",
-    response_model=CompraResponse | None,
-    summary="Borrador activo del usuario",
+    "/borradores",
+    response_model=list[CompraResponse],
+    summary="Compras en borrador del usuario",
 )
-def borrador_activo(
+def borradores(
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.COMPRAS, "ver")),
 ):
-    """Devuelve la compra en borrador del usuario actual, o null."""
-    compra = servicio.obtener_borrador_activo(db, autor.id)
-    if compra is None:
-        return None
-    resp = CompraResponse.model_validate(compra)
-    resp.total_items = len(compra.items)
-    return resp
+    """Las compras sin cerrar del usuario actual, la más reciente primero."""
+    respuesta = []
+    for compra in servicio.listar_borradores(db, autor.id):
+        resp = CompraResponse.model_validate(compra)
+        resp.total_items = len(compra.items)
+        respuesta.append(resp)
+    return respuesta
 
 
 @router.get(
@@ -115,7 +115,7 @@ def detalle(
     "",
     response_model=CompraResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Iniciar compra o retomar borrador",
+    summary="Iniciar compra (siempre un borrador nuevo)",
 )
 def iniciar(
     datos: CompraIniciar,

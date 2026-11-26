@@ -5,8 +5,10 @@ El flujo es: iniciar borrador → agregar ítems → cerrar. Al cerrar se
 actualizan el stock (vía `aplicar_movimiento`) y, opcionalmente, los precios
 de las variantes cuyo precio cambió.
 
-Solo puede haber UNA compra en borrador por usuario a la vez. Si el operador
-ya tiene una, `iniciar_compra` la devuelve para retomar.
+Un usuario puede tener varias compras en borrador: `iniciar_compra` siempre
+arranca una nueva, y un borrador se retoma por su id ("Continuar compra"). Cada
+compra queda atada al proveedor y al punto de venta con los que se inició, y
+solo admite productos de ese proveedor.
 """
 
 from datetime import date, datetime
@@ -65,9 +67,9 @@ def _requiere_confirmacion(anterior: Decimal | None, nuevo: Decimal) -> bool:
 # Consultas
 # ---------------------------------------------------------------------------
 
-def obtener_borrador_activo(db: Session, usuario_id: int) -> Compra | None:
-    """Devuelve la compra en borrador del usuario, o None."""
-    return db.execute(
+def listar_borradores(db: Session, usuario_id: int) -> list[Compra]:
+    """Las compras en borrador del usuario, la más reciente primero."""
+    return list(db.execute(
         select(Compra)
         .options(
             joinedload(Compra.proveedor),
@@ -76,7 +78,8 @@ def obtener_borrador_activo(db: Session, usuario_id: int) -> Compra | None:
         )
         .where(Compra.usuario_carga_id == usuario_id)
         .where(Compra.estado == EstadoCompra.BORRADOR)
-    ).unique().scalars().first()
+        .order_by(Compra.fecha_carga.desc(), Compra.id.desc())
+    ).unique().scalars())
 
 
 def obtener_compra_completa(db: Session, compra_id: int) -> Compra:
@@ -156,14 +159,13 @@ def iniciar_compra(
     ip_origen: str | None = None,
 ) -> Compra:
     """
-    Crea una compra en borrador, o devuelve la existente si ya hay una.
+    Crea una compra en borrador, nueva siempre.
 
-    Solo puede haber UNA compra en borrador por usuario a la vez.
+    Antes devolvía el borrador que el usuario ya tuviera, aunque se hubiera
+    elegido otro proveedor: "Nuevo ingreso" terminaba en una compra vieja de
+    otro proveedor. Ahora puede haber varios borradores, y uno existente se
+    retoma por su id.
     """
-    existente = obtener_borrador_activo(db, autor.id)
-    if existente is not None:
-        return existente
-
     proveedor = db.get(Proveedor, proveedor_id)
     if proveedor is None:
         raise NoEncontrado("Proveedor inexistente")
@@ -226,6 +228,13 @@ def agregar_item(
     variante = db.get(Variante, variante_id)
     if variante is None:
         raise NoEncontrado("Variante inexistente")
+
+    # La compra es a UN proveedor: la búsqueda de la pantalla ya filtra por
+    # él, pero la regla tiene que valer para cualquiera que llame a la API.
+    if variante.producto.proveedor_id != compra.proveedor_id:
+        raise ReglaDeNegocio(
+            f"Este producto es de otro proveedor: la compra es a {compra.proveedor.nombre}"
+        )
 
     # Antes se le sumaba la cantidad a la línea existente, en silencio y
     # pisando el precio USD que se hubiera cargado a mano con el de lista:

@@ -1,4 +1,4 @@
-{# Carga de Compras: listado de compras cerradas + banner de borrador activo.
+{# Carga de Compras: listado de compras cerradas + las compras sin cerrar del usuario.
    Los datos salen de /api/v1/compras (Principio 1). #}
 {% extends "base.html" %}
 
@@ -24,32 +24,40 @@
         {% endif %}
     {% endcall %}
 
-    {# ---------- Banner de borrador activo ---------- #}
-    <template x-if="borrador">
-        <div class="mt-6 rounded-[10px] border-2 border-warning bg-warning/5 p-5
-                    flex flex-col sm:flex-row sm:items-center gap-4">
-            <div class="flex-1">
-                <p class="text-base font-semibold text-texto">
-                    {{ icono('alerta', clases='w-5 h-5 inline -mt-0.5 text-warning') }}
-                    Tenés una compra sin cerrar
-                </p>
-                <p class="mt-1 text-sm text-texto-muted">
-                    Proveedor: <span x-text="borrador.proveedor?.nombre" class="font-semibold"></span>
-                    &mdash; Iniciada: <span x-text="new Date(borrador.fecha_carga).toLocaleString('es-AR')" class="font-semibold"></span>
-                </p>
-            </div>
-            <div class="flex gap-3">
-                <button type="button" @click="eliminarBorrador()"
-                        class="h-boton px-5 rounded-input border border-danger text-danger text-sm
-                               font-semibold hover:bg-danger hover:text-white">
-                    Eliminar borrador
-                </button>
-                <a :href="'/compras/' + borrador.id"
-                   class="h-boton px-6 inline-flex items-center rounded-input bg-primary text-white
-                          text-sm font-semibold hover:opacity-90">
-                    Continuar compra
-                </a>
-            </div>
+    {# ---------- Compras sin cerrar (borradores) ----------
+       Puede haber varias: "Nuevo ingreso" siempre empieza una compra nueva,
+       y cada borrador se retoma solo desde su "Continuar compra". #}
+    <template x-if="borradores.length">
+        <div class="mt-6 rounded-[10px] border-2 border-warning bg-warning/5 p-5">
+            <p class="text-base font-semibold text-texto">
+                {{ icono('alerta', clases='w-5 h-5 inline -mt-0.5 text-warning') }}
+                <span x-text="borradores.length === 1
+                              ? 'Tenés una compra sin cerrar'
+                              : 'Tenés ' + borradores.length + ' compras sin cerrar'"></span>
+            </p>
+            <ul class="mt-3 divide-y divide-borde">
+                <template x-for="b in borradores" :key="b.id">
+                    <li class="py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                        <p class="flex-1 text-sm text-texto-muted">
+                            Proveedor: <span x-text="b.proveedor?.nombre" class="font-semibold text-texto"></span>
+                            &mdash; Iniciada: <span x-text="new Date(b.fecha_carga).toLocaleString('es-AR')" class="font-semibold"></span>
+                            &mdash; <span x-text="b.total_items === 1 ? '1 producto' : b.total_items + ' productos'"></span>
+                        </p>
+                        <div class="flex gap-3">
+                            <button type="button" @click="eliminarBorrador(b)"
+                                    class="h-boton px-5 rounded-input border border-danger text-danger text-sm
+                                           font-semibold hover:bg-danger hover:text-white">
+                                Eliminar borrador
+                            </button>
+                            <a :href="'/compras/' + b.id"
+                               class="h-boton px-6 inline-flex items-center rounded-input bg-primary text-white
+                                      text-sm font-semibold hover:opacity-90">
+                                Continuar compra
+                            </a>
+                        </div>
+                    </li>
+                </template>
+            </ul>
         </div>
     </template>
 
@@ -136,5 +144,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/compras.js"></script>
+<script src="{{ estatico('/js/compras.js') }}"></script>
 {% endblock %}

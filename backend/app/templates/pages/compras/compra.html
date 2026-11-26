@@ -21,10 +21,21 @@
 
     {# ---------- Cabecera: proveedor, punto de venta, fecha ---------- #}
     {# En borrador: campos editables. Cerrada: solo texto.
+       Proveedor y punto de venta se eligen SOLO antes de iniciar: la compra
+       queda atada a ellos (el backend no los cambia después, y un producto de
+       otro proveedor se rechaza). Iniciada, se muestran como texto.
        Se usa x-show (no x-if) porque los comboboxes tienen x-data propio
        y destruirlos/recrearlos con x-if rompe la inicialización. #}
     <div x-show="estado === 'borrador'" class="mt-6 grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
+        <div x-show="compraIniciada" class="flex flex-col gap-1">
+            <span class="text-sm font-semibold text-texto-header">Proveedor</span>
+            <span class="text-base" x-text="nombreProveedor()"></span>
+        </div>
+        <div x-show="compraIniciada" class="flex flex-col gap-1">
+            <span class="text-sm font-semibold text-texto-header">Punto de venta</span>
+            <span class="text-base" x-text="nombrePunto()"></span>
+        </div>
+        <div x-show="!compraIniciada">
             {{ combobox('c-proveedor', 'proveedores', 'o.nombre',
                         'proveedor_id',
                         etiqueta='Proveedor', obligatorio=true,
@@ -34,7 +45,7 @@
                                 border-texto-disabled rounded-input
                                 focus:outline-none focus:border-primary') }}
         </div>
-        <div>
+        <div x-show="!compraIniciada">
             {{ combobox('c-punto', 'puntos', 'o.nombre',
                         'punto_de_venta_id',
                         etiqueta='Punto de venta', obligatorio=true,

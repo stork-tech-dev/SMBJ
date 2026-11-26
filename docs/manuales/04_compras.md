@@ -35,8 +35,8 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 
 ## Crear una nueva compra
 
-1. Hacé clic en **"+ Nueva compra"** o accedé a **/compras/nueva**.
-2. Seleccioná el **proveedor**.
+1. Hacé clic en **"+ Nuevo ingreso"**. Siempre empieza una compra **nueva**, aunque tengas otras sin cerrar (esas se retoman con "Continuar compra", ver más abajo).
+2. Seleccioná el **proveedor** y el **punto de venta**, y tocá **"Registro de compra"**. Desde ese momento la compra queda atada a ese proveedor y a ese punto de venta: ya no se pueden cambiar, y solo se pueden cargar productos de ese proveedor (uno de otro se rechaza con el aviso *"Este producto es de otro proveedor"*). Si te equivocaste, eliminá la compra sin cerrar y empezá otra.
 3. Completá los datos de cabecera:
    - Número de orden / referencia del proveedor (opcional).
    - Fecha esperada de entrega (opcional).
@@ -52,9 +52,12 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 
 > Si el código no existe, podés dar de alta el producto directamente desde esta pantalla con el botón **"Nuevo producto"**.
 
-### Guardar como borrador
+### Compras sin cerrar (borradores)
 
-Hacé clic en **"Guardar borrador"** para guardar sin enviar. Podés volver a editarlo.
+Los productos que cargás se guardan solos. Si salís sin cerrar la compra, queda como **compra sin cerrar** y aparece arriba del listado de **Carga de Compras**, con su proveedor, cuándo se inició y cuántos productos tiene. Puede haber **varias** a la vez.
+
+- **"Continuar compra"** abre esa compra para seguir cargándola. Es la única forma de retomarla: "+ Nuevo ingreso" no la toma.
+- **"Eliminar borrador"** la borra (pide confirmación y no se puede deshacer).
 
 ### Enviar la compra
 
