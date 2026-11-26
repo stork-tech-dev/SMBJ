@@ -55,6 +55,9 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
             accion() { if (this._cb) this._cb(); this.abierta = false; },
         },
 
+        /* --- Aviso "Este producto ya está cargado" (`_avisarYaCargado`) --- */
+        yaCargado: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
+
         /* --- Trigger para el form compartido de producto nuevo --- */
         abrirFormProducto: false,
 
@@ -220,6 +223,15 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
         async agregarDesdeResultado(variante) {
             this.busqueda.resultados = [];
             this.busqueda.texto = '';
+
+            // Ya está en la compra: un aviso bien visible y, al cerrarlo, el
+            // cursor en la cantidad de esa línea, por si hay que cambiarla.
+            // El backend también lo rechaza; esto es para no ir a buscarlo.
+            const existente = this.items.find((i) => i.variante?.id === variante.id);
+            if (existente) {
+                this._avisarYaCargado(existente);
+                return;
+            }
 
             try {
                 const precioUsd = variante.producto?.precio_usd || variante.precio_usd || '0';
@@ -524,6 +536,27 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
         /* ================================================================
            Internos
            ================================================================ */
+
+        _avisarYaCargado(item) {
+            this.yaCargado = {
+                abierta: true,
+                titulo: 'Este producto ya está cargado en la compra',
+                mensaje: (item.variante?.codigo_completo || '') + (item.variante?.verificador || '')
+                    + ' ' + (item.variante?.producto?.descripcion || '')
+                    + '\nSi necesitás más unidades, cambiá la cantidad en su línea.',
+                accion: () => {
+                    this.yaCargado.abierta = false;
+                    // Después de que el modal se oculte, o el foco vuelve a él.
+                    this.$nextTick(() => {
+                        const campo = document.getElementById(`cantidad-item-${item.id}`);
+                        if (!campo) return;
+                        campo.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        campo.focus({ preventScroll: true });
+                        campo.select();
+                    });
+                },
+            };
+        },
 
         _actualizarOAgregarItem(item) {
             const idx = this.items.findIndex((i) => i.id === item.id);

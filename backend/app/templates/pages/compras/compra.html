@@ -172,8 +172,11 @@
                             </div>
                             <div class="flex items-center gap-1 text-sm">
                                 <span class="text-texto-muted">Cant:</span>
+                                {# El id es para volver a este campo cuando se
+                                   intenta cargar el mismo producto otra vez. #}
                                 <input type="number" min="1" step="1"
                                        inputmode="numeric"
+                                       :id="'cantidad-item-' + item.id"
                                        x-model="item.cantidad"
                                        @keydown="['.', ',', 'e', 'E', '+', '-'].includes($event.key) && $event.preventDefault()"
                                        @input="item.cantidad = $el.value === '' ? '' : Math.trunc(+$el.value)"
@@ -476,6 +479,12 @@
 
     {# ---------- Modal: confirmación genérica (quitar item, eliminar borrador) ---------- #}
     {{ modal_confirmacion() }}
+
+    {# ---------- Aviso: el producto ya está en la compra ----------
+       Centrado y con un solo botón, para que no pase desapercibido. Al
+       cerrarlo, el cursor queda en la cantidad de esa línea. #}
+    {{ modal_confirmacion(estado='yaCargado', etiqueta_confirmar="'Aceptar'",
+                          tono='primario', cancelar=false) }}
 
 </div>
 

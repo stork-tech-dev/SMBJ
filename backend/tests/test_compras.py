@@ -132,23 +132,29 @@ def test_agregar_item(db, autor, proveedor, cd, variante, config):
     assert not requiere
 
 
-def test_agregar_misma_variante_suma_cantidad(
+def test_agregar_una_variante_ya_cargada_se_rechaza(
     db, autor, proveedor, cd, variante, config
 ):
+    """
+    Una variante va una sola vez en la compra: la segunda se rechaza con un
+    mensaje, y la línea que ya estaba queda como estaba (cantidad y precio).
+    """
     compra = servicio.iniciar_compra(
         db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id,
-    )
-    servicio.agregar_item(
-        db, autor,
-        compra_id=compra.id, variante_id=variante.id,
-        cantidad=3, precio_usd=Decimal("10"),
     )
     item, _ = servicio.agregar_item(
         db, autor,
         compra_id=compra.id, variante_id=variante.id,
-        cantidad=2, precio_usd=Decimal("10"),
+        cantidad=3, precio_usd=Decimal("12"),
     )
-    assert item.cantidad == 5
+    with pytest.raises(ReglaDeNegocio, match="Este producto ya está cargado en la compra"):
+        servicio.agregar_item(
+            db, autor,
+            compra_id=compra.id, variante_id=variante.id,
+            cantidad=1, precio_usd=Decimal("10"),
+        )
+    db.refresh(item)
+    assert (item.cantidad, item.precio_usd_nuevo) == (3, Decimal("12"))
 
 
 def test_detecta_cambio_precio_mayor_30(

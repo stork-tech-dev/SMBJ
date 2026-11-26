@@ -213,7 +213,8 @@ def agregar_item(
     ip_origen: str | None = None,
 ) -> tuple[CompraItem, bool]:
     """
-    Agrega un ítem a la compra, o suma cantidad si la variante ya existe.
+    Agrega un ítem a la compra. Una variante va una sola vez: si ya está
+    cargada, se rechaza (la cantidad se cambia en su línea).
 
     Retorna (ítem, requiere_confirmacion). Si el cambio de precio supera
     el 30%, `requiere_confirmacion=True` y `precio_actualizado` queda en
@@ -226,29 +227,20 @@ def agregar_item(
     if variante is None:
         raise NoEncontrado("Variante inexistente")
 
-    anterior = _precio_anterior(variante)
-    confirmacion = _requiere_confirmacion(anterior, precio_usd)
-
-    # Si la variante ya está en la compra, sumar cantidad.
-    existente = db.execute(
-        select(CompraItem)
+    # Antes se le sumaba la cantidad a la línea existente, en silencio y
+    # pisando el precio USD que se hubiera cargado a mano con el de lista:
+    # en pantalla parecía que no pasaba nada. Ahora se avisa, y la cantidad
+    # se ajusta en la línea que ya está.
+    ya_cargada = db.execute(
+        select(CompraItem.id)
         .where(CompraItem.compra_id == compra_id)
         .where(CompraItem.variante_id == variante_id)
-    ).scalars().first()
+    ).first()
+    if ya_cargada is not None:
+        raise ReglaDeNegocio("Este producto ya está cargado en la compra")
 
-    if existente is not None:
-        existente.cantidad += cantidad
-        existente.precio_usd_nuevo = precio_usd
-        existente.precio_usd_anterior = anterior
-        if not confirmacion:
-            existente.precio_actualizado = (
-                anterior is not None and precio_usd != anterior
-            )
-        else:
-            existente.precio_actualizado = False
-        compra.updated_at = ahora_db()
-        db.flush()
-        return existente, confirmacion
+    anterior = _precio_anterior(variante)
+    confirmacion = _requiere_confirmacion(anterior, precio_usd)
 
     item = CompraItem(
         compra_id=compra_id,

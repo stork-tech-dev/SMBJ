@@ -46,7 +46,7 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 
 1. En el campo **"Código"**, escaneá el código de la etiqueta o escribí el SKU del artículo.
 2. El sistema busca la variante y la agrega a la lista.
-3. Ajustá la **cantidad** pedida.
+3. Ajustá la **cantidad** pedida. Cada producto va **una sola vez** en la compra: si lo buscás de nuevo, aparece en el centro de la pantalla el aviso *"Este producto ya está cargado en la compra"* y no se agrega. Al tocar **"Aceptar"** (o apretar Enter o Escape), el cursor queda en la **cantidad** de ese producto en **"Productos cargados"**, para que la cambies si necesitás más unidades.
 4. El **precio USD** se pre-carga con el precio actual del producto; modificalo si el proveedor ofrece un precio distinto para esta compra.
 5. Repetí para cada artículo.
 

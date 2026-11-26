@@ -21,6 +21,9 @@
                 baja; 'primario' para lo que aplica o guarda. Pintar de rojo
                 un botón de guardar dice "cuidado, esto rompe algo", que no
                 es lo que pasa.
+     cancelar   false para un aviso que no pregunta nada: un solo botón (el
+                de confirmar), y Escape hace lo mismo que él. Sirve cuando
+                al cerrar hay que hacer algo, como llevar el cursor a un campo.
 
    Uso:
      {% from "components/modal_confirmacion.html" import modal_confirmacion %}
@@ -28,7 +31,7 @@
    =========================================================================== #}
 
 {% macro modal_confirmacion(estado='confirmacion', accion=None, advertencia='',
-                            etiqueta_confirmar="'Confirmar'", tono='peligro') %}
+                            etiqueta_confirmar="'Confirmar'", tono='peligro', cancelar=true) %}
 {% set clase_boton = 'bg-danger' if tono == 'peligro' else 'bg-primary hover:bg-primary-hover' %}
 {% set accion = accion or estado ~ '.accion()' %}
 <div x-show="{{ estado }}.abierta" x-cloak
@@ -40,7 +43,11 @@
         propósito. Vale para todos los modales del sistema, no solo para este.
         Escape cancela: es lo que espera cualquiera frente a un diálogo, y
         cancelar nunca destruye nada. #}
+     {% if cancelar %}
      @keydown.escape.window="{{ estado }}.abierta = false"
+     {% else %}
+     @keydown.escape.window="{{ estado }}.abierta && {{ accion }}"
+     {% endif %}
      role="dialog" aria-modal="true" aria-labelledby="titulo-{{ estado }}">
 
     <div class="w-full max-w-md bg-surface rounded-[20px] shadow-xl p-6 sm:p-8">
@@ -59,10 +66,15 @@
         {% endif %}
 
         <div class="flex justify-end gap-3 mt-6">
+            {% if cancelar %}
             <button type="button" @click="{{ estado }}.abierta = false"
                     class="h-boton px-5 rounded-input border border-borde
                            hover:border-primary hover:text-primary">Cancelar</button>
+            {% endif %}
+            {# x-effect: sin Cancelar, el único botón toma el foco al abrir,
+               así Enter también lo cierra. #}
             <button type="button" @click="{{ accion }}"
+                    {% if not cancelar %}x-effect="{{ estado }}.abierta && $nextTick(() => $el.focus())"{% endif %}
                     class="h-boton px-5 rounded-input {{ clase_boton }} text-white
                            font-medium hover:opacity-90"
                     x-text="{{ etiqueta_confirmar }}"></button>
