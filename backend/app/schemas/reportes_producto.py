@@ -18,6 +18,9 @@ class ProductoEncontrado(BaseModel):
 
     id: int
     sku: str
+    # El código de la etiqueta (variante base, con dígito verificador): es lo
+    # que se muestra, porque es lo que se tipeó.
+    codigo: str | None = Field(default=None, validation_alias="codigo_etiqueta")
     descripcion: str
     activo: bool
     # La foto principal (o la primera), para reconocerlo en el buscador.
@@ -27,6 +30,8 @@ class ProductoEncontrado(BaseModel):
 class Ficha(BaseModel):
     producto_id: int
     sku: str
+    # Código de la etiqueta de la variante base, con dígito verificador.
+    codigo: str | None
     descripcion: str
     categoria: str
     proveedor: str

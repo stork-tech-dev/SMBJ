@@ -179,7 +179,7 @@ Muestra toda la vida de un producto en un solo informe. Está en **Reportes → 
 
 ### Buscar el producto
 
-Escribí al menos 2 caracteres del **SKU**, de la **descripción** o del **código de etiqueta**. A medida que escribís aparecen los productos que coinciden, cada uno con su foto. Tocá el que quieras para ver su historial.
+Escribí al menos 2 caracteres del **SKU**, de la **descripción** o del **código de etiqueta**. A medida que escribís aparecen los productos que coinciden, cada uno con su foto y su **código de etiqueta** completo (con el último dígito, por ejemplo `AAA01`). Tocá el que quieras para ver su historial.
 
 El producto elegido queda en la dirección de la página: podés guardar el link o compartirlo para volver directo a ese producto.
 

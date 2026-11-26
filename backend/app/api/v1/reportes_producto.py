@@ -74,6 +74,6 @@ def historial_pdf(
         media_type="application/pdf",
         headers={
             "Content-Disposition":
-                f'attachment; filename="historial-{datos["ficha"]["sku"]}.pdf"'
+                f'attachment; filename="historial-{datos["ficha"]["codigo"] or datos["ficha"]["sku"]}.pdf"'
         },
     )

@@ -67,7 +67,7 @@
                         <span class="min-w-0">
                             <span class="block text-base" x-text="p.descripcion"></span>
                             <span class="block text-xs text-texto-muted"
-                                  x-text="'SKU ' + p.sku + (p.activo ? '' : ' · inactivo')"></span>
+                                  x-text="'Código ' + (p.codigo || p.sku) + (p.activo ? '' : ' · inactivo')"></span>
                         </span>
                     </button>
                 </li>
@@ -92,7 +92,7 @@
                     <p class="text-xs uppercase tracking-wide text-texto-header">Producto</p>
                     <p class="text-lg font-semibold" x-text="datos.ficha.descripcion"></p>
                     <p class="text-sm text-texto-muted"
-                       x-text="'SKU ' + datos.ficha.sku + ' · ' + datos.ficha.categoria + ' · ' + datos.ficha.proveedor"></p>
+                       x-text="'Código ' + (datos.ficha.codigo || datos.ficha.sku) + ' · ' + datos.ficha.categoria + ' · ' + datos.ficha.proveedor"></p>
                 </div>
                 <div>
                     <p class="text-xs uppercase tracking-wide text-texto-header">Precio de venta</p>

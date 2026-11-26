@@ -236,3 +236,25 @@ def test_sin_permiso_de_reportes_no_se_ve(client, db, crear_usuario):
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
 
     assert client.get("/api/v1/reportes/historial-producto/buscar?busqueda=a").status_code == 403
+
+
+def test_el_codigo_se_muestra_con_su_digito_verificador(client, db, historia):
+    """
+    El buscador y la ficha traen el código de la etiqueta de la variante
+    base ("AAA01"), no el SKU a secas ("AAA0"), que parece cortado.
+    """
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    producto = historia["producto"]
+    base = next(v for v in producto.variantes if v.es_base)
+    codigo = base.codigo_completo + base.verificador
+    url = "/api/v1/reportes/historial-producto"
+
+    encontrado = next(
+        p for p in client.get(f"{url}/buscar", params={"busqueda": codigo}).json()
+        if p["id"] == producto.id
+    )
+    assert encontrado["codigo"] == codigo
+    assert client.get(f"{url}/{producto.id}").json()["ficha"]["codigo"] == codigo
+    pdf = client.get(f"{url}/{producto.id}/pdf")
+    assert f'historial-{codigo}.pdf' in pdf.headers["content-disposition"]

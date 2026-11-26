@@ -86,7 +86,7 @@ def buscar_productos(db: Session, texto: str, limite: int = 10) -> list[Producto
             condicion_descripcion_por_palabras(limpio),
             Producto.id.in_(por_codigo),
         ))
-        .options(selectinload(Producto.fotos))
+        .options(selectinload(Producto.fotos), selectinload(Producto.variantes))
         .order_by(func.lower(Producto.descripcion))
         .limit(limite)
     )
@@ -326,6 +326,7 @@ def historial_producto(db: Session, producto_id: int) -> dict:
         "ficha": {
             "producto_id": producto.id,
             "sku": producto.sku,
+            "codigo": producto.codigo_etiqueta,
             "descripcion": producto.descripcion,
             "categoria": producto.categoria.nombre,
             "proveedor": producto.proveedor.nombre,

@@ -16,8 +16,8 @@
 <html lang="es" data-empresa="{{ letra_empresa }}">
 <head>
     <meta charset="utf-8">
-    <title>Historial {{ h.ficha.sku }}</title>
-    {{ estilos_documento('Historial ' ~ h.ficha.sku) }}
+    <title>Historial {{ h.ficha.codigo or h.ficha.sku }}</title>
+    {{ estilos_documento('Historial ' ~ (h.ficha.codigo or h.ficha.sku)) }}
     <style>
         .logo svg { height: 12mm; width: auto; }
         h2 {
@@ -38,7 +38,7 @@
             <div class="rotulo">Historial del producto</div>
         </div>
         <div>
-            <div class="numero">{{ h.ficha.sku }}</div>
+            <div class="numero">{{ h.ficha.codigo or h.ficha.sku }}</div>
             <div class="estado">Emitido el {{ emitido | fecha(con_hora=True) }}</div>
         </div>
     </div>

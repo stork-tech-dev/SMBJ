@@ -167,6 +167,16 @@ class Producto(Base):
                 return f.url
         return self.fotos[0].url if self.fotos else None
 
+    @property
+    def codigo_etiqueta(self) -> str | None:
+        """
+        El código de la etiqueta de la variante BASE, con su dígito
+        verificador ("AAA01"). Es el que se tipea y se escanea: el `sku` a
+        secas ("AAA0") no lleva el dígito, y mostrado solo parece cortado.
+        """
+        base = next((v for v in self.variantes if v.es_base), None)
+        return base.codigo_con_verificador if base else None
+
     def __repr__(self) -> str:  # pragma: no cover - solo debug
         return f"<Producto {self.id} {self.sku}>"
 
