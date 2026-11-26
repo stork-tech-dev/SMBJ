@@ -881,6 +881,14 @@ def confirmar_cambio(
         raise ReglaDeNegocio("El cambio debe tener al menos un ítem devuelto")
     if not cambio.items_nuevos:
         raise ReglaDeNegocio("El cambio debe tener al menos un ítem nuevo")
+    # Un pendiente no reserva nada: su venta pudo anularse mientras tanto, y
+    # la anulación ya devolvió todo al stock. Confirmarlo lo devolvería otra vez.
+    for venta in cambio.ventas_origen:
+        if venta.estado != EstadoVenta.CONFIRMADA:
+            raise ReglaDeNegocio(
+                f"La venta {venta.numero} del ticket fue anulada: el cambio no se "
+                "puede confirmar"
+            )
     _controlar_que_no_se_devolvio_antes(db, cambio)
 
     calculo = calcular_diferencia(db, cambio)

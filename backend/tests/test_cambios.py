@@ -610,3 +610,103 @@ def test_la_diferencia_no_se_paga_con_una_sena(
     servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
     with pytest.raises(ReglaDeNegocio, match="seña"):
         servicio_cambios.confirmar_cambio(db, autor, cambio, medio_pago_diferencia_id=sena.id)
+
+
+# ── Anular una venta que ya tuvo un cambio ──────────────────────────────────
+
+
+def test_anular_despues_de_un_cambio_devuelve_lo_que_tiene_el_cliente(
+    db, autor, local, venta, crear_variante, con_stock
+):
+    """
+    Compró Anillo y Aro, cambió el Anillo por un Collar. Al anular vuelven el
+    Aro y el Collar, que es lo que tiene: el Anillo ya volvió con el cambio.
+    """
+    from app.services import stock as servicio_stock
+
+    anillo, aro = (i.variante_id for i in sorted(venta.items, key=lambda i: i.id))
+    collar = crear_variante("Collar", "500")
+    con_stock(collar, 3)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+
+    antes = {v: servicio_stock.cantidad_en(db, v, local.id) for v in (anillo, aro, collar.id)}
+    servicio_ventas.anular_venta(db, autor, venta)
+    db.flush()
+
+    despues = {v: servicio_stock.cantidad_en(db, v, local.id) for v in (anillo, aro, collar.id)}
+    assert despues[anillo] == antes[anillo]
+    assert despues[aro] == antes[aro] + 1
+    assert despues[collar.id] == antes[collar.id] + 1
+
+
+def test_anular_despues_de_un_cambio_deja_los_puntos_de_esa_venta_en_cero(
+    db, autor, local, hacer_venta, crear_variante, con_stock
+):
+    """
+    El cambio ya le sacó los puntos del Anillo y le sumó los del Collar: la
+    anulación saca el neto, no otra vez los del Anillo.
+    """
+    from app.services import clientes as servicio_clientes
+
+    ana = _cliente(db, autor, "Gómez", "30111222")
+    venta = hacer_venta("Anillo", "10000", cliente=ana)
+    assert servicio_clientes.saldo_puntos(db, ana.id) > 0
+
+    collar = crear_variante("Collar", "15000")
+    con_stock(collar, 3)
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    _devolver_todo(db, cambio, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+    servicio_cambios.confirmar_cambio(db, autor, cambio, medio_pago_diferencia_id=efectivo.id)
+    db.flush()
+
+    servicio_ventas.anular_venta(db, autor, venta)
+    db.flush()
+
+    assert servicio_clientes.saldo_puntos(db, ana.id) == 0
+
+
+def test_no_se_anula_una_venta_que_se_junto_con_otro_ticket_en_un_cambio(
+    db, autor, local, hacer_venta, crear_variante, con_stock
+):
+    """Lo nuevo se pagó con los dos tickets: no hay forma de partirlo."""
+    t1 = hacer_venta("Anillo", "1000")
+    t2 = hacer_venta("Aro", "500")
+    collar = crear_variante("Collar", "1500")
+    con_stock(collar, 3)
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[t1.codigo_cambio, t2.codigo_cambio],
+    )
+    _devolver_todo(db, cambio, t1)
+    _devolver_todo(db, cambio, t2)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+
+    for venta in (t1, t2):
+        with pytest.raises(ReglaDeNegocio, match="se juntó con otro ticket"):
+            servicio_ventas.anular_venta(db, autor, venta)
+
+
+def test_un_cambio_pendiente_no_se_confirma_si_su_venta_se_anulo(
+    db, autor, local, venta, crear_variante, con_stock
+):
+    """La anulación ya devolvió todo: confirmar el cambio lo devolvería otra vez."""
+    collar = crear_variante("Collar", "500")
+    con_stock(collar, 3)
+    cambio = _cambio_por(db, autor, local, venta)
+    servicio_cambios.agregar_item_nuevo(db, cambio, collar.id)
+
+    servicio_ventas.anular_venta(db, autor, venta)
+    db.flush()
+
+    with pytest.raises(ReglaDeNegocio, match="fue anulada"):
+        servicio_cambios.confirmar_cambio(db, autor, cambio)

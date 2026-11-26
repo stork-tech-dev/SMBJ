@@ -1248,6 +1248,68 @@ def _unidades_por_variante(venta: Venta) -> dict[int, int]:
     return conteo
 
 
+def _cambios_confirmados_de(db: Session, venta: Venta) -> list:
+    """
+    Los cambios confirmados en los que el cliente devolvió algo de esta
+    venta, con sus ítems y sus tickets de origen.
+    """
+    from app.models.cambio import Cambio, CambioItemDevuelto, EstadoCambio
+
+    return list(db.execute(
+        select(Cambio)
+        .join(CambioItemDevuelto, CambioItemDevuelto.cambio_id == Cambio.id)
+        .join(VentaItem, VentaItem.id == CambioItemDevuelto.venta_item_id)
+        .where(VentaItem.venta_id == venta.id, Cambio.estado == EstadoCambio.CONFIRMADO)
+        .options(
+            selectinload(Cambio.items_devueltos),
+            selectinload(Cambio.items_nuevos),
+            selectinload(Cambio.origenes),
+        )
+        .order_by(Cambio.id)
+    ).unique().scalars())
+
+
+def _unidades_en_poder_del_cliente(venta: Venta, cambios: list) -> dict[int, int]:
+    """
+    Lo que el cliente tiene hoy de esta venta, por variante: los ítems que no
+    devolvió en ningún cambio, más lo que se llevó en esos cambios. Es lo que
+    vuelve al stock al anular. Lo devuelto en un cambio ya volvió al stock
+    en ese momento: contarlo de nuevo lo duplicaría.
+
+    No hay cadenas que seguir: el código de cambio de lo nuevo
+    (`codigo_cambio_nuevo`) no sirve de ticket para otro cambio, así que lo
+    que se llevó en un cambio no pudo haberse devuelto después.
+    """
+    devueltos = {
+        item.venta_item_id for cambio in cambios for item in cambio.items_devueltos
+    }
+    conteo: dict[int, int] = {}
+    for item in venta.items:
+        if item.id not in devueltos:
+            conteo[item.variante_id] = conteo.get(item.variante_id, 0) + 1
+    for cambio in cambios:
+        for item in cambio.items_nuevos:
+            conteo[item.variante_id] = conteo.get(item.variante_id, 0) + 1
+    return conteo
+
+
+def _puntos_netos_de(db: Session, venta: Venta) -> int:
+    """
+    Los puntos que esta venta le dejó al cliente: lo que sumó la compra,
+    menos lo que le sacó un cambio por lo devuelto, más lo que le sumó por
+    lo nuevo (los dos movimientos del cambio van referidos a esta venta).
+    Los canjes no entran: son puntos que el cliente gastó, no que ganó.
+    """
+    from app.models.cliente import PuntoCliente
+
+    return int(db.execute(
+        select(func.coalesce(func.sum(PuntoCliente.cantidad), 0)).where(
+            PuntoCliente.venta_id == venta.id,
+            PuntoCliente.tipo.in_([TipoPunto.ACUMULACION, TipoPunto.AJUSTE]),
+        )
+    ).scalar_one())
+
+
 def anular_venta(
     db: Session,
     autor: Usuario,
@@ -1273,6 +1335,13 @@ def anular_venta(
     Supervisor anula cualquier venta, sin límite; Vendedor solo las del
     turno abierto actual de ese local — ni de un turno anterior, ni de un
     local sin turno abierto.
+
+    Si la venta ya tuvo cambios, vuelve al stock lo que el cliente tiene en
+    su poder (`_unidades_en_poder_del_cliente`): lo que no cambió y lo que se
+    llevó en el cambio, no lo que ya devolvió. Los puntos se sacan por el
+    neto de la venta, que el cambio ya ajustó. Una venta que se juntó con
+    otro ticket en un cambio no se anula: lo nuevo se pagó también con ese
+    otro ticket y no hay forma de partirlo.
     """
     if venta.estado == EstadoVenta.ANULADA:
         raise ReglaDeNegocio(f"La venta {venta.numero} ya está anulada")
@@ -1290,10 +1359,25 @@ def anular_venta(
                 "local: un Vendedor solo puede anular ventas del turno activo."
             )
 
+    cambios = _cambios_confirmados_de(db, venta)
+    for cambio in cambios:
+        if len(cambio.origenes) > 1:
+            raise ReglaDeNegocio(
+                f"La venta {venta.numero} se juntó con otro ticket en el cambio "
+                f"#{cambio.id}: no se puede anular, porque lo que se llevó el "
+                "cliente se pagó también con ese otro ticket"
+            )
+
     antes = snapshot(venta)
 
     # ---- Stock de vuelta al local ---------------------------------------
-    for variante_id, cantidad in _unidades_por_variante(venta).items():
+    # Lo que el cliente tiene hoy, no lo que compró: lo devuelto en un cambio
+    # ya volvió al stock con ese cambio.
+    notas = f"Anulación de la venta {venta.numero}"
+    if cambios:
+        numeros = ", ".join(f"#{c.id}" for c in cambios)
+        notas += f" (incluye lo que se llevó en el cambio {numeros})"
+    for variante_id, cantidad in _unidades_en_poder_del_cliente(venta, cambios).items():
         servicio_stock.aplicar_movimiento(
             db,
             autor,
@@ -1302,7 +1386,7 @@ def anular_venta(
             cantidad=cantidad,
             punto_venta_destino_id=venta.punto_de_venta_id,
             referencia_venta_id=venta.id,
-            notas=f"Anulación de la venta {venta.numero}",
+            notas=notas,
             ip_origen=ip_origen,
         )
 
@@ -1321,14 +1405,16 @@ def anular_venta(
     # Con un ajuste de signo contrario y no borrando la acumulación:
     # `puntos_cliente` es de solo inserción y la base lo hace cumplir con un
     # trigger. El historial tiene que mostrar que se sumaron y que se
-    # sacaron, no que nunca se sumaron.
-    if venta.cliente_id is not None and venta.puntos_acumulados > 0:
+    # sacaron, no que nunca se sumaron. Por el neto de la venta y no por
+    # `puntos_acumulados`: si hubo un cambio, ya ajustó una parte.
+    puntos = _puntos_netos_de(db, venta) if venta.cliente_id is not None else 0
+    if puntos > 0:
         servicio_clientes.registrar_movimiento_puntos(
             db,
             autor,
             cliente_id=venta.cliente_id,
             tipo=TipoPunto.AJUSTE,
-            cantidad=-venta.puntos_acumulados,
+            cantidad=-puntos,
             venta_id=venta.id,
             descripcion=f"Anulación de la venta {venta.numero}"
             + (f": {motivo}" if motivo else ""),

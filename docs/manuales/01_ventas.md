@@ -114,6 +114,10 @@ Si tenés permiso, en la pantalla de inicio aparece la tarjeta **"Anulaciones"**
 
 > **Importante:** Desde el celular solo se pueden anular ventas del **turno que está abierto ahora mismo**. Si la venta es de un turno ya cerrado, el sistema la rechaza — pedile a una supervisora o al dueño que la anule desde la computadora, donde no tienen ese límite.
 
+> **Si la venta ya tuvo un cambio**, vuelve al stock lo que el cliente tiene ahora: los productos que no cambió y los que se llevó en el cambio. Lo que devolvió en el cambio no vuelve otra vez, porque ya volvió al stock con el cambio. Los puntos del cliente se ajustan igual: se le saca lo que esa compra le dejó después del cambio.
+>
+> Una venta que **se juntó con otro ticket en un mismo cambio** no se puede anular: lo que se llevó el cliente se pagó también con ese otro ticket. Y si una venta se anula mientras tiene un cambio sin terminar, ese cambio ya no se puede confirmar.
+
 ---
 
 ### Dejar una seña
@@ -187,6 +191,8 @@ Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños 
 3. Confirmá.
 
 > La anulación **devuelve el stock** al local. No modifica el turno de caja.
+>
+> Si la venta ya tuvo un cambio, vuelve lo que el cliente tiene ahora, no lo que compró (ver "Anular una venta desde el celular").
 
 ---
 
