@@ -122,6 +122,24 @@ Las promociones no se borran: las ventas ya confirmadas guardan la referencia a 
 
 ---
 
+## Proveedores: valor del dólar
+
+El precio de venta de cada producto sale de su precio en dólares por el **dólar de su proveedor**. Cuando cambia el dólar de un proveedor, el sistema recalcula solo los precios de todos sus productos.
+
+### Historial del dólar de un proveedor
+
+Al **editar** un proveedor, abajo se ve el **Historial del dólar**: cada cambio con su **fecha**, el valor **anterior** y el **nuevo**, el **origen** (manual, masivo o importación de Excel) y el **usuario** que lo hizo.
+
+### Cambio masivo del dólar
+
+Desde **Proveedores → Cambio masivo** se cambia el dólar de varios proveedores a la vez, con un **valor fijo** (el mismo para todos) o un **porcentaje** (sobre el dólar actual de cada uno). Antes de aplicar se ve una vista previa. También se puede importar desde una planilla de Excel.
+
+Al pie de esa pantalla está el **Historial de cambios masivos**: cada cambio una sola vez, con su **fecha**, si fue **valor fijo o porcentaje** y cuánto, **quién lo hizo** y **a qué proveedores se aplicó** (con el dólar anterior y el nuevo de cada uno). Los proveedores que ya tenían ese valor no figuran, porque no cambiaron.
+
+> Los cambios masivos hechos antes del 26/11/2026 se armaron a partir del historial de cada proveedor y figuran como **"reconstruido"**: el porcentaje se calculó con los valores anterior y nuevo, así que puede estar redondeado.
+
+---
+
 ## Preguntas frecuentes
 
 **¿Puedo borrar un medio de pago que creé por error?**

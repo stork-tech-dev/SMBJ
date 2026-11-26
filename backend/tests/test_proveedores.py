@@ -617,3 +617,82 @@ def test_el_import_informa_cuantas_filas_salteo(db, autor, proveedor):
     assert resultado["errores"] == []
     assert resultado["aplicados"] == 1
     assert resultado["sin_cambios"] == 1
+
+
+# ============================================================================
+# Historial: quién cambió el dólar, y la tabla de cambios masivos
+# ============================================================================
+
+
+def test_el_historial_del_dolar_trae_quien_hizo_el_cambio(client, db, autor, proveedor):
+    servicio.cambiar_dolar(db, autor, proveedor.id, Decimal("1200"))
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.get(f"/api/v1/proveedores/{proveedor.id}/dolar/historial")
+    assert resp.status_code == 200, resp.text
+    assert {h["usuario_nombre"] for h in resp.json()} == {autor.nombre}
+
+
+def test_el_masivo_registra_la_operacion_y_a_quienes_se_aplico(db, autor):
+    """
+    Una fila por operación, con su modalidad, valor y usuario, y los
+    proveedores que cambiaron. El que ya tenía ese valor no figura.
+    """
+    a = servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
+    b = servicio.crear_proveedor(db, autor, nombre="B", dolar_actual=Decimal("1500"))
+    servicio.crear_proveedor(db, autor, nombre="C", dolar_actual=Decimal("2000"))
+
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"))
+    servicio.cambio_masivo(db, autor, [a.id], "porcentaje", Decimal("10"))
+    db.flush()
+
+    filas, total = servicio.listar_cambios_masivos(db)
+    assert total == 2
+    porcentaje, valor = filas  # el más reciente primero
+    assert (porcentaje.modalidad, porcentaje.valor) == ("porcentaje", Decimal("10.00"))
+    assert [(i.historial.proveedor_id, i.historial.valor_nuevo) for i in porcentaje.items] == [
+        (a.id, Decimal("2200.00"))
+    ]
+    assert (valor.modalidad, valor.valor, valor.usuario_id) == ("valor", Decimal("2000.00"), autor.id)
+    assert sorted(i.historial.proveedor_id for i in valor.items) == sorted([a.id, b.id])
+    assert valor.reconstruido is False
+
+
+def test_un_masivo_que_no_cambia_nada_no_queda_registrado(db, autor):
+    servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
+
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("1000"))
+    db.flush()
+
+    assert servicio.listar_cambios_masivos(db)[1] == 0
+
+
+def test_los_cambios_masivos_son_de_solo_insercion(db, autor):
+    servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("1500"))
+    db.flush()
+
+    with pytest.raises(Exception, match="solo inserción"):
+        with db.begin_nested():
+            db.execute(text("UPDATE cambios_masivos_dolar SET valor = 1"))
+
+
+def test_api_historial_de_cambios_masivos(client, db, autor):
+    servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
+    servicio.cambio_masivo(db, autor, None, "porcentaje", Decimal("10"))
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.get("/api/v1/proveedores/dolar/masivo/historial")
+    assert resp.status_code == 200, resp.text
+    datos = resp.json()
+    assert datos["total"] == 1
+    cambio = datos["resultados"][0]
+    assert (cambio["modalidad"], cambio["valor"], cambio["usuario_nombre"]) == (
+        "porcentaje", "10.00", autor.nombre
+    )
+    assert cambio["proveedores"] == [
+        {"proveedor_id": cambio["proveedores"][0]["proveedor_id"], "nombre": "A",
+         "valor_anterior": "1000.00", "valor_nuevo": "1100.00"}
+    ]

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -148,3 +149,66 @@ class ProveedorDolarHistorial(Base):
             f"<ProveedorDolarHistorial {self.id} prov={self.proveedor_id} "
             f"{self.valor_anterior}->{self.valor_nuevo}>"
         )
+
+
+class CambioMasivoDolar(Base):
+    """
+    Una operación de cambio masivo del dólar: cuándo, quién, con qué
+    modalidad y valor. A qué proveedores se aplicó está en `items`, cada uno
+    apuntando a su fila de `proveedor_dolar_historial` (que sigue siendo la
+    serie de valores por proveedor).
+
+    Existe porque el historial guarda una fila por proveedor y no el valor
+    ni el porcentaje que se aplicó: sin esta tabla no se puede contestar
+    "¿qué masivo se hizo el martes, y a quiénes?".
+
+    Append-only, igual que el historial: la migración instala el trigger.
+    """
+
+    __tablename__ = "cambios_masivos_dolar"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=False
+    )
+    # 'valor' (el mismo dólar para todos) o 'porcentaje' (sobre el de cada uno).
+    modalidad: Mapped[str] = mapped_column(String(10), nullable=False)
+    valor: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # True en los masivos anteriores a esta tabla, que la migración armó
+    # agrupando el historial: el porcentaje sale de anterior → nuevo, así
+    # que puede no ser exactamente el que se tipeó.
+    reconstruido: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), nullable=False, server_default=func.now(), index=True
+    )
+
+    usuario: Mapped["Usuario"] = relationship()
+    items: Mapped[list["CambioMasivoDolarItem"]] = relationship(
+        back_populates="cambio_masivo", order_by="CambioMasivoDolarItem.id"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "modalidad IN ('valor', 'porcentaje')", name="ck_cambios_masivos_dolar_modalidad"
+        ),
+    )
+
+
+class CambioMasivoDolarItem(Base):
+    """Un proveedor al que se aplicó un cambio masivo: su fila del historial."""
+
+    __tablename__ = "cambio_masivo_dolar_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    cambio_masivo_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("cambios_masivos_dolar.id", ondelete="RESTRICT"),
+        nullable=False, index=True,
+    )
+    # Una fila del historial es de UN masivo como mucho.
+    historial_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("proveedor_dolar_historial.id", ondelete="RESTRICT"),
+        nullable=False, unique=True,
+    )
+
+    cambio_masivo: Mapped["CambioMasivoDolar"] = relationship(back_populates="items")
+    historial: Mapped["ProveedorDolarHistorial"] = relationship()

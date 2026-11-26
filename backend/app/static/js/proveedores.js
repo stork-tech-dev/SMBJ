@@ -37,13 +37,8 @@ function abmProveedores() {
         // pantalla, y las dos copias tenían que cambiar juntas.
         formatearDolar: window.formatearDolar,
 
-        formatearFecha(iso) {
-            if (!iso) return '—';
-            return new Date(iso).toLocaleString('es-AR', {
-                day: '2-digit', month: '2-digit', year: '2-digit',
-                hour: '2-digit', minute: '2-digit', hour12: false,
-            });
-        },
+        // El historial del dólar muestra solo el día, sin la hora.
+        fechaDia: (iso) => window.fechaDia(iso),
 
         etiquetaEstado(e) {
             return { activo: 'Activo', desactivado: 'Desactivado', inhabilitado: 'Inhabilitado' }[e] || e;

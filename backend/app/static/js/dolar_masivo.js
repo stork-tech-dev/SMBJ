@@ -21,13 +21,41 @@ function dolarMasivo() {
         errores: [],
         importando: false,
 
+        // Historial de cambios masivos (al pie), paginado en el backend.
+        historial: [],
+        pagina: 1,
+        total: 0,
+        tamano: 10,
+
         // Delega en el helper global: estaba copiado acá y en la otra
         // pantalla, y las dos copias tenían que cambiar juntas.
         formatearDolar: window.formatearDolar,
+        fechaDia: (iso) => window.fechaDia(iso),
 
         async cargar() {
-            const resp = await fetch('/api/v1/proveedores?estado=activo', { credentials: 'same-origin' });
+            const [resp] = await Promise.all([
+                fetch('/api/v1/proveedores?estado=activo', { credentials: 'same-origin' }),
+                this.cargarHistorial(),
+            ]);
             if (resp.ok) this.proveedores = await resp.json();
+        },
+
+        async cargarHistorial() {
+            const params = new URLSearchParams({ pagina: this.pagina, tamano: this.tamano });
+            const resp = await fetch(`/api/v1/proveedores/dolar/masivo/historial?${params}`, {
+                credentials: 'same-origin',
+            });
+            if (!resp.ok) return;
+            const datos = await resp.json();
+            this.historial = datos.resultados;
+            this.total = datos.total;
+        },
+
+        // "Valor fijo $ 1.500,00" o "Porcentaje +10%": lo que se aplicó.
+        textoCambio(c) {
+            if (c.modalidad === 'valor') return 'Valor fijo $ ' + this.formatearDolar(c.valor);
+            const n = Number(c.valor);
+            return 'Porcentaje ' + (n > 0 ? '+' : '') + n.toLocaleString('es-AR') + '%';
         },
 
         // ids seleccionados, o null si es "todos".
@@ -90,6 +118,8 @@ function dolarMasivo() {
                 window.toast(`Dólar actualizado en ${r.length} proveedor(es)`, 'exito');
                 this.valor = '';
                 this.preview = [];
+                // A la primera página: ahí aparece el cambio recién hecho.
+                this.pagina = 1;
                 this.cargar();
             } catch (e) {
                 window.toast(e.message, 'error');

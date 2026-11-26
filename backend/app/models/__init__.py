@@ -55,6 +55,8 @@ from app.models.promocion import (
 )
 from app.models.punto_de_venta import PuntoDeVenta, TipoPuntoVenta
 from app.models.proveedor import (
+    CambioMasivoDolar,
+    CambioMasivoDolarItem,
     EstadoProveedor,
     OrigenCambioDolar,
     Proveedor,
@@ -118,6 +120,8 @@ __all__ = [
     "Sesion",
     "Proveedor",
     "ProveedorDolarHistorial",
+    "CambioMasivoDolar",
+    "CambioMasivoDolarItem",
     "EstadoProveedor",
     "OrigenCambioDolar",
     "PuntoDeVenta",

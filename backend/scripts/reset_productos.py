@@ -46,7 +46,7 @@ TABLAS_A_VACIAR = (
 
 # `promocion_alcance` se conserva salvo los alcances por producto (ver `vaciar`).
 TABLAS_A_CONSERVAR = (
-    "alembic_version", "categorias", "categorias_fidelizacion", "cliente_promociones",
+    "alembic_version", "cambio_masivo_dolar_items", "cambios_masivos_dolar", "categorias", "categorias_fidelizacion", "cliente_promociones",
     "clientes", "conceptos_novedad", "configuracion_sistema", "dispositivos",
     "etiqueta_disenos", "etiqueta_disenos_versiones", "etiqueta_formatos",
     "etiqueta_impresoras", "historial_accesos", "medios_de_pago",

@@ -126,22 +126,25 @@
                                 <th class="px-4 py-2 text-right font-semibold text-texto-header">Anterior</th>
                                 <th class="px-4 py-2 text-right font-semibold text-texto-header">Nuevo</th>
                                 <th class="px-4 py-2 text-left font-semibold text-texto-header">Origen</th>
+                                <th class="px-4 py-2 text-left font-semibold text-texto-header">Usuario</th>
                             </tr>
                         </thead>
                         <tbody>
                             <template x-for="h in form.historial" :key="h.id">
                                 <tr class="border-t border-borde">
-                                    <td class="px-4 py-2" x-text="formatearFecha(h.timestamp)"></td>
+                                    <td class="px-4 py-2 whitespace-nowrap" x-text="fechaDia(h.timestamp)"></td>
                                     <td class="px-4 py-2 text-right"
                                         x-text="'$ ' + formatearDolar(h.valor_anterior)"></td>
                                     <td class="px-4 py-2 text-right font-medium"
                                         x-text="'$ ' + formatearDolar(h.valor_nuevo)"></td>
                                     <td class="px-4 py-2 text-texto-muted"
                                         x-text="etiquetaOrigen(h.origen)"></td>
+                                    <td class="px-4 py-2 text-texto-muted"
+                                        x-text="h.usuario_nombre || '—'"></td>
                                 </tr>
                             </template>
                             <tr x-show="!form.historial.length">
-                                <td colspan="4" class="px-4 py-6 text-center text-texto-muted">
+                                <td colspan="5" class="px-4 py-6 text-center text-texto-muted">
                                     Sin cambios registrados.
                                 </td>
                             </tr>

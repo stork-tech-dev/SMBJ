@@ -5,6 +5,7 @@
 {% from "components/icons.html" import icono %}
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
+{% from "components/paginacion.html" import paginacion %}
 
 {% block contenido %}
 <div x-data="dolarMasivo()" x-init="cargar()">
@@ -171,6 +172,66 @@
             </div>
         </section>
     </div>
+
+    {# ================= HISTORIAL DE CAMBIOS MASIVOS =================
+       Cada operación una sola vez, con a qué proveedores se aplicó. La
+       paginación llama a `cargar()`, que trae también los proveedores. #}
+    <section class="mt-8 bg-surface rounded-[20px] tarjeta p-6 sm:p-8">
+        <div class="flex items-baseline justify-between gap-4">
+            <h2 class="text-lg font-semibold">Historial de cambios masivos</h2>
+            <span x-show="total" x-cloak class="text-sm text-texto-muted"
+                  x-text="total === 1 ? '1 cambio' : total + ' cambios'"></span>
+        </div>
+
+        {# Sin ancho mínimo: en el celular las celdas pasan a varias líneas
+           (y si algo no entrara, se desliza dentro de la caja, no la página). #}
+        <div class="mt-4 border border-borde rounded-input overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+                <thead class="bg-surface-alt">
+                    <tr>
+                        <th class="px-4 py-2 text-left font-semibold text-texto-header">Fecha</th>
+                        <th class="px-4 py-2 text-left font-semibold text-texto-header">Cambio</th>
+                        <th class="px-4 py-2 text-left font-semibold text-texto-header">Usuario</th>
+                        <th class="px-4 py-2 text-left font-semibold text-texto-header">Aplicado a</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <template x-for="c in historial" :key="c.id">
+                        <tr class="border-t border-borde align-top">
+                            <td class="px-4 py-3 whitespace-nowrap" x-text="fechaDia(c.timestamp)"></td>
+                            <td class="px-4 py-3">
+                                <span class="font-medium" x-text="textoCambio(c)"></span>
+                                {# Los masivos anteriores a este registro se
+                                   armaron desde el historial: el porcentaje
+                                   sale de anterior → nuevo. #}
+                                <span x-show="c.reconstruido" x-cloak
+                                      title="Cambio anterior a este registro: armado desde el historial de cada proveedor. El porcentaje puede estar redondeado."
+                                      class="block text-xs text-texto-muted">reconstruido</span>
+                            </td>
+                            <td class="px-4 py-3 text-texto-muted" x-text="c.usuario_nombre"></td>
+                            <td class="px-4 py-3">
+                                <ul class="space-y-0.5">
+                                    <template x-for="p in c.proveedores" :key="p.proveedor_id">
+                                        <li>
+                                            <span x-text="p.nombre"></span>
+                                            <span class="text-texto-muted tabular-nums"
+                                                  x-text="'$ ' + formatearDolar(p.valor_anterior) + ' → $ ' + formatearDolar(p.valor_nuevo)"></span>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </td>
+                        </tr>
+                    </template>
+                    <tr x-show="!historial.length">
+                        <td colspan="4" class="px-4 py-6 text-center text-texto-muted">
+                            Todavía no se hicieron cambios masivos.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        {{ paginacion() }}
+    </section>
 
     {{ modal_confirmacion(tono='primario') }}
 </div>

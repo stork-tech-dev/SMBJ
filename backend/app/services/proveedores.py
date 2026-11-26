@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
 from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_DUENO
@@ -22,6 +22,8 @@ from app.core.utils import (
     sin_tildes_sql,
 )
 from app.models.proveedor import (
+    CambioMasivoDolar,
+    CambioMasivoDolarItem,
     EstadoProveedor,
     OrigenCambioDolar,
     Proveedor,
@@ -98,6 +100,7 @@ def historial_dolar(db: Session, proveedor_id: int) -> list[ProveedorDolarHistor
     return list(
         db.execute(
             select(ProveedorDolarHistorial)
+            .options(joinedload(ProveedorDolarHistorial.usuario))
             .where(ProveedorDolarHistorial.proveedor_id == proveedor_id)
             .order_by(ProveedorDolarHistorial.timestamp.desc(), ProveedorDolarHistorial.id.desc())
         )
@@ -462,7 +465,13 @@ def cambio_masivo(
 ) -> list[dict]:
     """
     Aplica el cambio masivo. Genera un registro de historial y una entrada
-    de auditoría por CADA proveedor afectado, no uno global.
+    de auditoría por CADA proveedor afectado, y además UNA fila en
+    `cambios_masivos_dolar` con la operación (modalidad, valor, quién) y
+    sus proveedores, para el historial de la pantalla del masivo.
+
+    Los proveedores que ya tenían ese valor no cambian (ver
+    `_aplicar_cambio_dolar`) y no figuran entre los afectados. Si no cambió
+    ninguno, no queda registro de la operación: no pasó nada.
     """
     if modalidad not in ("valor", "porcentaje"):
         raise ReglaDeNegocio("Modalidad inválida: usar 'valor' o 'porcentaje'")
@@ -479,10 +488,22 @@ def cambio_masivo(
     if not proveedores:
         raise ReglaDeNegocio("No hay proveedores activos que coincidan con la selección")
 
+    operacion: CambioMasivoDolar | None = None
     resultado = []
     for proveedor in proveedores:
         valor_nuevo = _calcular_masivo(proveedor, modalidad, valor)
-        _aplicar_cambio_dolar(db, proveedor, valor_nuevo, autor, origen, ip_origen)
+        registro = _aplicar_cambio_dolar(db, proveedor, valor_nuevo, autor, origen, ip_origen)
+        if registro is not None:
+            # La operación nace con el primer proveedor que cambia: la
+            # tabla es de solo inserción, no se puede crear y borrar después.
+            if operacion is None:
+                operacion = CambioMasivoDolar(
+                    usuario_id=autor.id, modalidad=modalidad, valor=redondear(valor),
+                    timestamp=ahora_db(),
+                )
+                db.add(operacion)
+                db.flush()
+            db.add(CambioMasivoDolarItem(cambio_masivo_id=operacion.id, historial_id=registro.id))
         resultado.append(
             {
                 "proveedor_id": proveedor.id,
@@ -490,7 +511,42 @@ def cambio_masivo(
                 "valor_nuevo": valor_nuevo,
             }
         )
+    if operacion is not None:
+        db.flush()
+        registrar_auditoria(
+            db,
+            usuario_id=autor.id,
+            accion="dolar.cambio_masivo",
+            entidad="cambios_masivos_dolar",
+            entidad_id=operacion.id,
+            estado_nuevo={
+                "modalidad": modalidad,
+                "valor": str(operacion.valor),
+                "proveedores": [i.historial.proveedor_id for i in operacion.items],
+            },
+            ip_origen=ip_origen,
+        )
     return resultado
+
+
+def listar_cambios_masivos(
+    db: Session, pagina: int = 1, tamano: int = 20
+) -> tuple[list[CambioMasivoDolar], int]:
+    """Las operaciones de cambio masivo, la más reciente primero, con sus proveedores."""
+    total = db.execute(select(func.count()).select_from(CambioMasivoDolar)).scalar_one()
+    filas = db.execute(
+        select(CambioMasivoDolar)
+        .options(
+            joinedload(CambioMasivoDolar.usuario),
+            joinedload(CambioMasivoDolar.items)
+            .joinedload(CambioMasivoDolarItem.historial)
+            .joinedload(ProveedorDolarHistorial.proveedor),
+        )
+        .order_by(CambioMasivoDolar.timestamp.desc(), CambioMasivoDolar.id.desc())
+        .offset((pagina - 1) * tamano)
+        .limit(tamano)
+    ).unique().scalars().all()
+    return list(filas), total
 
 
 # ============================================================================

@@ -27,9 +27,10 @@ from app.core.database import get_db
 from app.core.permisos import Modulo, Recurso, requiere_permiso
 from app.core.utils import ip_de_request
 from app.models.proveedor import EstadoProveedor
-from app.schemas.comunes import MensajeResponse
+from app.schemas.comunes import MensajeResponse, RespuestaPaginada
 from app.schemas.proveedores import (
     CambioDolarRequest,
+    CambioMasivoHistorialResponse,
     CambioMasivoPreviewItem,
     CambioMasivoRequest,
     CambioMasivoResultItem,
@@ -102,6 +103,45 @@ def cambio_masivo(
 
     db.commit()
     return resultado
+
+
+@router.get(
+    "/dolar/masivo/historial",
+    response_model=RespuestaPaginada[CambioMasivoHistorialResponse],
+    summary="Historial de cambios masivos del dólar",
+)
+def historial_masivo(
+    pagina: int = Query(default=1, ge=1),
+    tamano: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _=Depends(requiere_permiso(Modulo.PROVEEDORES, "ver")),
+):
+    """Cada operación con su modalidad, valor, quién la hizo y a qué proveedores se aplicó."""
+    filas, total = servicio.listar_cambios_masivos(db, pagina, tamano)
+    resultados = [
+        CambioMasivoHistorialResponse(
+            id=c.id,
+            timestamp=c.timestamp,
+            modalidad=c.modalidad,
+            valor=c.valor,
+            usuario_id=c.usuario_id,
+            usuario_nombre=c.usuario.nombre,
+            reconstruido=c.reconstruido,
+            proveedores=[
+                {
+                    "proveedor_id": i.historial.proveedor_id,
+                    "nombre": i.historial.proveedor.nombre,
+                    "valor_anterior": i.historial.valor_anterior,
+                    "valor_nuevo": i.historial.valor_nuevo,
+                }
+                for i in c.items
+            ],
+        )
+        for c in filas
+    ]
+    return RespuestaPaginada[CambioMasivoHistorialResponse](
+        total=total, pagina=pagina, tamano=tamano, resultados=resultados
+    )
 
 
 @router.get(
@@ -336,6 +376,12 @@ def historial_dolar(
     _=Depends(requiere_permiso(Modulo.PROVEEDORES, "ver")),
 ):
     try:
-        return servicio.historial_dolar(db, proveedor_id)
+        filas = servicio.historial_dolar(db, proveedor_id)
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    return [
+        DolarHistorialResponse.model_validate(f).model_copy(
+            update={"usuario_nombre": f.usuario.nombre if f.usuario else None}
+        )
+        for f in filas
+    ]

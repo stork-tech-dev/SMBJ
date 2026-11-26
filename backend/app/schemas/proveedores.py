@@ -61,8 +61,34 @@ class DolarHistorialResponse(BaseModel):
     valor_anterior: Decimal
     valor_nuevo: Decimal
     usuario_id: int
+    # Quién hizo el cambio: el nombre, para no depender de otro catálogo.
+    usuario_nombre: str | None = None
     origen: str
     timestamp: datetime
+
+
+class CambioMasivoProveedor(BaseModel):
+    """Un proveedor al que se aplicó un cambio masivo."""
+
+    proveedor_id: int
+    nombre: str
+    valor_anterior: Decimal
+    valor_nuevo: Decimal
+
+
+class CambioMasivoHistorialResponse(BaseModel):
+    """Una operación de cambio masivo del dólar."""
+
+    id: int
+    timestamp: datetime
+    modalidad: str  # 'valor' | 'porcentaje'
+    valor: Decimal
+    usuario_id: int
+    usuario_nombre: str
+    # Armado desde el historial en un masivo anterior a este registro: el
+    # porcentaje es aproximado.
+    reconstruido: bool
+    proveedores: list[CambioMasivoProveedor]
 
 
 class CambioMasivoRequest(BaseModel):
