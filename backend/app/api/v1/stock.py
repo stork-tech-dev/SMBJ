@@ -212,9 +212,9 @@ def bajo_minimo(
     _=Depends(requiere_permiso(Modulo.REPORTES, "ver")),
 ):
     """
-    Filas de stock (variante × ubicación) con `cantidad <= mínimo` y
-    `mínimo > 0` — deja afuera lo que nunca tuvo un mínimo configurado,
-    mismo criterio que `alertas()`. Sin aislamiento por dispositivo: es un
+    Filas de stock (variante × ubicación) con `cantidad < mínimo` y
+    `mínimo > 0` (`bajo_minimo_sql`) — deja afuera lo que está justo en su
+    mínimo y lo que nunca tuvo uno configurado, mismo criterio que `alertas()`. Sin aislamiento por dispositivo: es un
     reporte global, no una pantalla operativa atada al local de un equipo.
     """
     filas, total = servicio.listar_stock(
@@ -278,7 +278,7 @@ def alertas(
     _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
 ):
     """
-    Filas con la cantidad en su mínimo o por debajo, las más urgentes
+    Filas con la cantidad por debajo de su mínimo, las más urgentes
     primero. Alimenta el panel del dashboard.
 
     Va declarado ANTES de cualquier ruta con parámetro de camino, igual que

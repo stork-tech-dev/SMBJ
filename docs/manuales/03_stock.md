@@ -35,7 +35,7 @@ Cada producto se muestra así:
 
 - **Arriba**: la descripción y, a la derecha, el **precio**. Si el producto tiene un descuento corriendo, el precio de lista aparece tachado y el nuevo en verde.
 - **Debajo**: la **categoría y el material** del producto, y su código.
-- **A la derecha**: la foto y las **unidades disponibles** (en rojo si está en el mínimo o por debajo).
+- **A la derecha**: la foto y las **unidades disponibles** (en rojo si está por debajo del mínimo; justo en el mínimo, no).
 
 Los productos aparecen **de mayor a menor stock** en tu local. Los que tienen **0** no se muestran, salvo que haya stock en otra sucursal: en ese caso aparecen con el 0 y debajo **"+Suc"** en azul, avisándote que si marcás "Ver todos los locales" vas a ver dónde hay.
 

@@ -362,7 +362,7 @@ from sqlalchemy import literal as _literal, select as _select  # noqa: E402
 from sqlalchemy.orm import column_property  # noqa: E402
 
 from app.models.punto_de_venta import PuntoDeVenta, TipoPuntoVenta  # noqa: E402
-from app.models.stock import Stock, minimo_aplicable_sql  # noqa: E402
+from app.models.stock import Stock, bajo_minimo_sql  # noqa: E402
 
 # Excluye las Ubicaciones Especiales (ej. "Productos Fallados"): ahí el
 # producto existe físicamente pero no cuenta como stock vendible, así que
@@ -381,7 +381,7 @@ Variante.stock_total = column_property(
     deferred=False,
 )
 
-# Y si alguna ubicación está en su mínimo o por debajo.
+# Y si alguna ubicación está por debajo de su mínimo.
 #
 # El listado de productos marcaba la fila en rojo comparando dos columnas de
 # la variante; ahora el mínimo es por ubicación y depende del TIPO de cada
@@ -398,10 +398,9 @@ Variante.bajo_minimo = column_property(
     .join(PuntoDeVenta, PuntoDeVenta.id == Stock.punto_de_venta_id)
     .where(
         Stock.variante_id == Variante.id,
-        # Misma regla que el resto del sistema: una Ubicación Especial tiene
-        # mínimo 0 y no enciende la luz.
-        minimo_aplicable_sql() > 0,
-        Stock.cantidad <= minimo_aplicable_sql(),
+        # Misma regla que el resto del sistema (`bajo_minimo_sql`): una
+        # Ubicación Especial tiene mínimo 0 y no enciende la luz.
+        bajo_minimo_sql(),
     )
     .correlate_except(Stock, PuntoDeVenta)
     .exists(),

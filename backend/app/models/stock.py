@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    and_,
     case,
     func,
     literal,
@@ -159,7 +160,8 @@ class Stock(Base):
 
     @property
     def bajo_minimo(self) -> bool:
-        return self.cantidad <= self.stock_minimo
+        """Misma regla que `bajo_minimo_sql()`, para una fila ya cargada."""
+        return self.stock_minimo > 0 and self.cantidad < self.stock_minimo
 
     def __repr__(self) -> str:  # pragma: no cover - solo debug
         return (
@@ -181,6 +183,24 @@ def minimo_aplicable_sql():
         ],
         else_=literal(0),
     )
+
+
+def bajo_minimo_sql():
+    """
+    "Bajo mínimo", para usar dentro de una query (necesita `PuntoDeVenta` en
+    el FROM). La única definición del sistema: el reporte, el filtro del
+    listado de stock, las alertas y la marca roja de productos usan esta.
+
+    Estrictamente POR DEBAJO del mínimo (`<`): estar justo en el mínimo
+    todavía no es faltante. Antes era `<=`, y el reporte listaba productos
+    que estaban exactamente en su mínimo.
+
+    `minimo > 0` deja afuera las filas sin mínimo configurado (o puesto en 0
+    a propósito para que un artículo deje de avisar), y las Ubicaciones
+    Especiales, que no tienen mínimo.
+    """
+    minimo = minimo_aplicable_sql()
+    return and_(minimo > 0, Stock.cantidad < minimo)
 
 class MovimientoStock(Base):
     """

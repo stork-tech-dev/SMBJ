@@ -130,7 +130,7 @@ class VarianteResponse(BaseModel):
     # la columna Stock del listado. El detalle por ubicación es del módulo
     # de stock, que tiene su propia pantalla.
     stock_total: int
-    # Si alguna ubicación está en su mínimo o por debajo. Lo resuelve el
+    # Si alguna ubicación está por debajo de su mínimo. Lo resuelve el
     # backend: qué mínimo aplica depende del tipo de punto de venta, y esa
     # es una regla de negocio, no formato de pantalla (Principio 1).
     bajo_minimo: bool
@@ -266,7 +266,7 @@ class VarianteListadoResponse(BaseModel):
     # la columna Stock del listado. El detalle por ubicación es del módulo
     # de stock, que tiene su propia pantalla.
     stock_total: int
-    # Si alguna ubicación está en su mínimo o por debajo. Lo resuelve el
+    # Si alguna ubicación está por debajo de su mínimo. Lo resuelve el
     # backend: qué mínimo aplica depende del tipo de punto de venta, y esa
     # es una regla de negocio, no formato de pantalla (Principio 1).
     bajo_minimo: bool

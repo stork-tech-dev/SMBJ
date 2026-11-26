@@ -169,9 +169,8 @@
                                 <span class="ml-2" x-text="f.punto_de_venta.nombre"></span>
                             </td>
 
-                            {# En rojo cuando está en el mínimo o por debajo:
-                               es la señal de reponer, y `<=` porque estar
-                               justo en el mínimo ya lo es. Lo decide el
+                            {# En rojo cuando está por debajo del mínimo (justo
+                               en el mínimo todavía no). Lo decide el
                                backend (`bajo_minimo`), que sabe cuál de los
                                dos mínimos aplica según el tipo de ubicación. #}
                             <td class="px-4 py-3 align-middle text-right whitespace-nowrap">

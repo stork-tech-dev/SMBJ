@@ -31,6 +31,7 @@ from app.models.stock import (
     MovimientoStock,
     Stock,
     TipoMovimiento,
+    bajo_minimo_sql,
     minimo_aplicable_sql,
 )
 from app.models.usuario import Usuario
@@ -628,11 +629,9 @@ def listar_stock(
 
         consulta = consulta.where(condicion_busqueda_variante(busqueda))
     if solo_bajo_minimo:
-        # `minimo_aplicable_sql() > 0` deja afuera los que nunca tuvieron un mínimo
-        # configurado (columna no nullable, default 0): sin esto, cualquier
-        # producto en cero aparecería como "bajo mínimo" aunque nadie haya
-        # definido ninguno. Mismo criterio que `alertas()`, más abajo.
-        consulta = consulta.where(Stock.cantidad <= minimo_aplicable_sql(), minimo_aplicable_sql() > 0)
+        # Solo lo que está POR DEBAJO del mínimo, y con un mínimo configurado
+        # (ver `bajo_minimo_sql`). Mismo criterio que `alertas()`, más abajo.
+        consulta = consulta.where(bajo_minimo_sql())
     if not incluir_sin_stock:
         consulta = consulta.where(Stock.cantidad > 0)
     if sin_stock_solo_si_hay_en_otros:
@@ -727,10 +726,8 @@ def opciones_locales(db: Session) -> list[PuntoDeVenta]:
 
 def alertas(db: Session, scope: DeviceScope, limite: int = 200) -> list[Stock]:
     """
-    Lo que hay que reponer: cantidad en el mínimo o por debajo.
-
-    Con `<=` y no `<`: estar justo en el mínimo ya es la señal de reponer —
-    es lo que significa haber puesto ese número.
+    Lo que hay que reponer: cantidad por debajo del mínimo
+    (`bajo_minimo_sql`: estar justo en el mínimo todavía no es alerta).
 
     Deja afuera las filas con mínimo en cero, que son las que nadie
     configuró: si entraran, todo artículo sin stock aparecería como alerta y
@@ -738,7 +735,7 @@ def alertas(db: Session, scope: DeviceScope, limite: int = 200) -> list[Stock]:
     """
     consulta = (
         _consulta_base(scope)
-        .where(Stock.cantidad <= minimo_aplicable_sql(), minimo_aplicable_sql() > 0)
+        .where(bajo_minimo_sql())
         .order_by((Stock.cantidad - minimo_aplicable_sql()), func.lower(Producto.descripcion))
         .limit(limite)
     )

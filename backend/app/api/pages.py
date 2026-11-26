@@ -296,7 +296,7 @@ _CRITERIO_HISTORIAL_PRODUCTO = (
 SECCIONES_REPORTES_PRODUCTO = [
     {
         "nombre": "Productos bajo stock mínimo",
-        "descripcion": "Stock actual en o por debajo del mínimo definido, por ubicación",
+        "descripcion": "Stock actual por debajo del mínimo definido, por ubicación",
         "url": "/reportes/stock-bajo-minimo",
         "modulo": Modulo.REPORTES,
         "title": _CRITERIO_BAJO_MINIMO,
@@ -1107,7 +1107,7 @@ async def reporte_stock_bajo_minimo(
     request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
 ):
     """
-    Productos en o por debajo de su stock mínimo, por ubicación. Sin
+    Productos por debajo de su stock mínimo, por ubicación. Sin
     aislamiento por dispositivo: es un reporte global, igual que "Stock por
     Local" (`consulta_stock`, más abajo).
     """

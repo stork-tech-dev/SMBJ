@@ -280,10 +280,11 @@ def test_definir_minimos_no_crea_filas_en_ubicaciones_sin_stock(
     assert fila_local is None
 
 
-def test_las_alertas_traen_lo_que_esta_en_el_minimo_o_por_debajo(
-    db, autor, variante, cd
-):
-    """Con `<=`: estar justo en el mínimo ya es la señal de reponer."""
+def test_bajo_minimo_es_solo_por_debajo_del_minimo(db, autor, variante, cd):
+    """
+    Justo en el mínimo todavía no es faltante: ni alerta, ni reporte, ni
+    marca. Una unidad menos, sí. La misma regla en todos lados.
+    """
     servicio.aplicar_movimiento(
         db, autor,
         tipo=TipoMovimiento.INGRESO_PROVEEDOR,
@@ -294,7 +295,24 @@ def test_las_alertas_traen_lo_que_esta_en_el_minimo_o_por_debajo(
     servicio.definir_minimos(db, autor, variante.id, stock_minimo_cd=5)
     db.flush()
 
-    assert len(servicio.alertas(db, LIBRE)) == 1
+    def bajo_minimo():
+        reporte, total = servicio.listar_stock(db, LIBRE, solo_bajo_minimo=True)
+        fila = servicio.fila_de_stock(db, variante.id, cd.id)
+        return len(servicio.alertas(db, LIBRE)), total, fila.bajo_minimo
+
+    assert bajo_minimo() == (0, 0, False)  # 5 con mínimo 5
+
+    servicio.aplicar_movimiento(
+        db, autor,
+        tipo=TipoMovimiento.AJUSTE_AUDITORIA,
+        variante_id=variante.id,
+        cantidad=1,
+        punto_venta_origen_id=cd.id,
+    )
+    db.flush()
+    db.expire_all()
+
+    assert bajo_minimo() == (1, 1, True)  # 4 con mínimo 5
 
 
 def test_las_alertas_ignoran_las_filas_con_minimo_en_cero(db, autor, variante, cd):

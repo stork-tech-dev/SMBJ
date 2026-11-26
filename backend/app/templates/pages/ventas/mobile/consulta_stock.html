@@ -76,10 +76,11 @@
             <div class="text-right shrink-0">
                 {# Lo DISPONIBLE (stock real menos lo que ya está en mi carrito),
                    no el stock real a secas: si ya lo estoy vendiendo, no es lo que
-                   queda. En rojo contra `stock_minimo` ya resuelto por el backend
-                   (qué mínimo aplica depende del tipo de local). #}
+                   queda. En rojo si está POR DEBAJO de `stock_minimo` (ya resuelto
+                   por el backend: qué mínimo aplica depende del tipo de local),
+                   igual que "bajo mínimo" en el resto del sistema. #}
                 <p class="text-lg font-black tabular-nums"
-                   :class="disponible(f) <= f.stock_minimo ? 'text-danger' : 'text-texto'"
+                   :class="disponible(f) < f.stock_minimo ? 'text-danger' : 'text-texto'"
                    x-text="disponible(f)"></p>
                 {# En cero acá pero con stock en otra sucursal: aviso de que
                    "Ver todos los locales" lo encuentra en otro lado. #}
