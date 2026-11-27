@@ -1,8 +1,8 @@
 {# ===========================================================================
    Macro: alta rápida de cliente en el mostrador (pantallas mobile).
 
-   Apellido, nombre y email obligatorios —los de toda alta—, y fecha de
-   nacimiento, DNI y teléfono opcionales. El estado (`nuevo`) y las
+   Apellido, nombre, email y DNI obligatorios —los de toda alta—, y fecha
+   de nacimiento y teléfono opcionales. El estado (`nuevo`) y las
    validaciones los pone `window.altaRapidaCliente()` (app.js); el backend
    lo recibe como `cliente_nuevo` (`ClienteAltaRapida`). Lo usan el alta de
    señas y el cobro de la venta: un solo formulario para los dos.
@@ -54,7 +54,9 @@
     </div>
     <div class="grid grid-cols-2 gap-4">
         <div>
-            <label for="{{ prefijo }}-dni" class="text-sm font-semibold text-texto-header">DNI</label>
+            <label for="{{ prefijo }}-dni" class="text-sm font-semibold text-texto-header">
+                DNI <span class="text-danger">*</span>
+            </label>
             <input id="{{ prefijo }}-dni" x-model="nuevo.dni" maxlength="15" inputmode="numeric"
                    autocomplete="off" class="campo-linea mt-1">
         </div>

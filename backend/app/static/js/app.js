@@ -239,11 +239,13 @@ window.altaRapidaCliente = function () {
             this.nuevo = _clienteNuevoVacio();
         },
 
-        /* Los obligatorios (apellido, nombre y un email con forma de email).
-           El backend valida igual; esto solo habilita el botón. */
+        /* Los obligatorios (apellido, nombre, DNI con algún número y un email
+           con forma de email). El backend valida igual; esto solo habilita
+           el botón. */
         nuevoCompleto() {
             const n = this.nuevo;
             return n.apellido.trim() !== '' && n.nombre.trim() !== ''
+                && /\d/.test(n.dni)
                 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n.email.trim());
         },
 
@@ -255,7 +257,7 @@ window.altaRapidaCliente = function () {
                 nombre: n.nombre.trim(),
                 email: n.email.trim(),
                 fecha_nacimiento: n.fecha_nacimiento || null,
-                dni: n.dni.trim() || null,
+                dni: n.dni.trim(),
                 telefono: n.telefono.trim() || null,
             };
         },

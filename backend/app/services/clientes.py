@@ -128,6 +128,21 @@ def _por_palabras(texto: str):
     return and_(*(completo.ilike(f"%{sin_tildes(p)}%") for p in texto.split()))
 
 
+def _coincide(texto: str):
+    """
+    Lo que encuentra a un cliente desde un solo campo de búsqueda: el nombre
+    y apellido (por palabras), el DNI o el email. Quien busca a alguien
+    tiene el dato que tiene, y no debería elegir en qué casillero escribirlo.
+    El DNI se compara solo con los dígitos: "20.123.456" encuentra a
+    "20123456", que es como se guarda.
+    """
+    condiciones = [_por_palabras(texto), Cliente.email.ilike(f"%{texto}%")]
+    digitos = "".join(c for c in texto if c.isdigit())
+    if digitos:
+        condiciones.append(Cliente.dni.ilike(f"%{digitos}%"))
+    return or_(*condiciones)
+
+
 def listar_clientes(
     db: Session,
     *,
@@ -141,17 +156,13 @@ def listar_clientes(
     Listado con los filtros por defecto del Principio 5, resueltos en el
     backend.
 
-    `busqueda` es un solo campo que barre apellido, nombre y DNI, y no
-    filtros separados: quien busca a alguien tiene el dato que tiene, y no
-    debería tener que elegir en qué casillero escribirlo.
+    `busqueda` es un solo campo que barre apellido, nombre, DNI y email
+    (`_coincide`), y no filtros separados.
     """
     consulta = select(Cliente)
 
     if busqueda:
-        texto = busqueda.strip()
-        consulta = consulta.where(
-            or_(_por_palabras(texto), Cliente.dni.ilike(f"%{texto}%"))
-        )
+        consulta = consulta.where(_coincide(busqueda.strip()))
     if localidad:
         consulta = consulta.where(
             sin_tildes_sql(Cliente.localidad).ilike(f"%{sin_tildes(localidad)}%")
@@ -177,7 +188,8 @@ def listar_clientes(
 
 def buscar(db: Session, texto: str, limite: int = 10) -> list[Cliente]:
     """
-    Búsqueda rápida para el punto de venta: por nombre o por DNI.
+    Búsqueda rápida para el punto de venta: por nombre, DNI o email
+    (`_coincide`, la misma que el listado).
 
     Solo activos y acotada: es un desplegable de sugerencias mientras la
     vendedora tipea, no un listado. Un cliente dado de baja no se puede
@@ -192,7 +204,7 @@ def buscar(db: Session, texto: str, limite: int = 10) -> list[Cliente]:
             select(Cliente)
             .where(
                 Cliente.activo.is_(True),
-                or_(_por_palabras(limpio), Cliente.dni.ilike(f"{limpio}%")),
+                _coincide(limpio),
             )
             .order_by(*_ORDEN)
             .limit(limite)
@@ -275,8 +287,9 @@ def crear_cliente(
         raise ReglaDeNegocio("El email del cliente es obligatorio")
 
     documento = _limpiar_dni(dni)
-    if documento:
-        _validar_dni_unico(db, documento)
+    if not documento:
+        raise ReglaDeNegocio("El DNI del cliente es obligatorio")
+    _validar_dni_unico(db, documento)
     _validar_fecha_nacimiento(fecha_nacimiento)
 
     cliente = Cliente(
@@ -351,6 +364,10 @@ def editar_cliente(
 
     if editar_dni:
         documento = _limpiar_dni(dni)
+        # Un cliente viejo sin DNI se puede editar sin cargarlo; el que ya
+        # tiene uno no se puede quedar sin él.
+        if not documento and cliente.dni:
+            raise ReglaDeNegocio("El DNI del cliente es obligatorio: no se puede borrar")
         if documento:
             _validar_dni_unico(db, documento, excluir_id=cliente.id)
         cliente.dni = documento

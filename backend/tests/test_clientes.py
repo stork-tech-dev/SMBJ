@@ -26,13 +26,13 @@ from tests.test_ventas import (  # noqa: F401
     venta,
 )
 
-DATOS = {"apellido": "Gómez", "nombre": "Ana", "email": "ana@prueba.com"}
+DATOS = {"apellido": "Gómez", "nombre": "Ana", "email": "ana@prueba.com", "dni": "30111222"}
 
 
-@pytest.mark.parametrize("falta", ["apellido", "nombre", "email"])
-def test_el_alta_exige_apellido_nombre_y_email(db, autor, falta):
+@pytest.mark.parametrize("falta", ["apellido", "nombre", "email", "dni"])
+def test_el_alta_exige_apellido_nombre_email_y_dni(db, autor, falta):
     datos = {**DATOS, falta: "  "}
-    with pytest.raises(ReglaDeNegocio, match=falta):
+    with pytest.raises(ReglaDeNegocio, match=f"(?i){falta}"):
         servicio_clientes.crear_cliente(db, autor, **datos)
 
 
@@ -66,6 +66,28 @@ def test_la_busqueda_encuentra_por_apellido_y_nombre_en_cualquier_orden(db, auto
     cliente = servicio_clientes.crear_cliente(db, autor, **DATOS)
 
     assert cliente in servicio_clientes.buscar(db, texto)
+
+
+@pytest.mark.parametrize("texto", ["30111222", "30.111.222", "ana@prueba", "PRUEBA.COM"])
+def test_la_busqueda_encuentra_por_dni_y_por_email(db, autor, texto):
+    cliente = servicio_clientes.crear_cliente(db, autor, **DATOS)
+
+    assert cliente in servicio_clientes.buscar(db, texto)
+    assert cliente in servicio_clientes.listar_clientes(db, busqueda=texto)[0]
+
+
+def test_no_se_puede_borrar_el_dni_de_un_cliente(db, autor):
+    cliente = servicio_clientes.crear_cliente(db, autor, **DATOS)
+
+    with pytest.raises(ReglaDeNegocio, match="DNI"):
+        servicio_clientes.editar_cliente(db, autor, cliente.id, dni=None, editar_dni=True)
+
+
+def test_api_alta_sin_dni_da_422(client, autor):
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    sin_dni = {k: v for k, v in DATOS.items() if k != "dni"}
+    assert client.post("/api/v1/clientes", json=sin_dni).status_code == 422
 
 
 def test_api_alta_sin_email_o_con_email_invalido_da_422(client, autor):

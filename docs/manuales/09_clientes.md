@@ -12,7 +12,7 @@ En todo el sistema el cliente se muestra como **"Apellido, Nombre"** (por ejempl
 
 ## Buscar un cliente
 
-Escribí en el buscador el **DNI, el apellido o el nombre**. Las palabras se buscan en cualquier orden y sin importar tildes: **"gomez ana"** y **"ana gómez"** encuentran a *Gómez, Ana*.
+Escribí en el buscador el **DNI, el apellido, el nombre o el email**. El DNI se encuentra con o sin puntos. Las palabras se buscan en cualquier orden y sin importar tildes: **"gomez ana"** y **"ana gómez"** encuentran a *Gómez, Ana*.
 
 ---
 
@@ -27,7 +27,7 @@ Escribí en el buscador el **DNI, el apellido o el nombre**. Las palabras se bus
 | Nombre | Sí | |
 | Email | Sí | Para contactarlo |
 | Fecha de nacimiento | No | Con una categoría de fidelización, tiene descuento en las compras del mes de su cumpleaños |
-| DNI | No | Se guardan solo los números: "20.123.456" y "20123456" son el mismo documento. No se puede repetir |
+| DNI | Sí | Se guardan solo los números: "20.123.456" y "20123456" son el mismo documento. No se puede repetir. Al editar no se puede borrar; un cliente viejo cargado sin DNI se puede editar sin agregarlo |
 | Domicilio, código postal, localidad, teléfono | No | |
 
 3. Hacé clic en **"Finalizar"**.
@@ -47,7 +47,7 @@ Al editar, apellido y email **no** son obligatorios: así se puede corregir el t
 ## Preguntas frecuentes
 
 **¿Por qué no me deja crear el cliente?**
-Falta el apellido, el nombre o el email, o el email no tiene forma de email (por ejemplo, le falta la @). También puede ser que el DNI ya esté cargado en otro cliente: el aviso dice en cuál.
+Falta el apellido, el nombre, el email o el DNI, o el email no tiene forma de email (por ejemplo, le falta la @). También puede ser que el DNI ya esté cargado en otro cliente: el aviso dice en cuál.
 
 **Un cliente viejo aparece solo con el nombre.**
 Se cargó antes de que existiera el apellido. Editalo y completale el apellido: a partir de ahí se ve como "Apellido, Nombre".

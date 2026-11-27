@@ -25,11 +25,11 @@
     {% endcall %}
 
     {# ---------- Filtros (Principio 5, resueltos en el backend) ----------
-       Un solo campo para nombre y DNI: quien busca a alguien tiene el dato
-       que tiene, y no debería elegir en qué casillero escribirlo. #}
+       Un solo campo para nombre, DNI y email: quien busca a alguien tiene el
+       dato que tiene, y no debería elegir en qué casillero escribirlo. #}
     <div class="flex flex-wrap items-center gap-4 mt-8">
         <input type="search" x-model="filtros.busqueda" @input.debounce.300ms="buscar()"
-               placeholder="Nombre o DNI" aria-label="Nombre o DNI"
+               placeholder="Nombre, DNI o email" aria-label="Nombre, DNI o email"
                class="h-control w-full sm:w-[18rem] px-4 text-sm font-semibold bg-surface
                       border-2 border-borde rounded-input placeholder:text-texto-disabled
                       focus:outline-none focus:border-primary">
@@ -188,11 +188,16 @@
                     </div>
 
                     <div class="flex flex-col gap-1">
-                        <label for="cl-dni" class="text-sm font-semibold text-texto-header">DNI</label>
-                        <input id="cl-dni" x-model="form.dni" maxlength="15" inputmode="numeric"
-                               placeholder="39059158" class="campo-linea">
+                        {# Obligatorio en el alta. Al editar, un cliente viejo sin
+                           DNI se puede guardar sin cargarlo (mismo criterio que el
+                           apellido y el email); uno que lo tiene no puede borrarlo. #}
+                        <label for="cl-dni" class="text-sm font-semibold text-texto-header">
+                            DNI<span x-show="!form.id" class="text-danger ml-0.5">*</span>
+                        </label>
+                        <input id="cl-dni" x-model="form.dni" :required="!form.id" maxlength="15"
+                               inputmode="numeric" placeholder="39059158" class="campo-linea">
                         <span class="text-xs text-texto-disabled">
-                            Opcional. Se guardan solo los números, así que "20.123.456" y
+                            Se guardan solo los números, así que "20.123.456" y
                             "20123456" son el mismo documento.
                         </span>
                     </div>

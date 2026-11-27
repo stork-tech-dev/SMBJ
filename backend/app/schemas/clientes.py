@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class ClienteAltaRapida(BaseModel):
     """
     Lo que se pide para dar de alta un cliente en el momento, desde el
-    mostrador: al dejar una seña o al cobrar una venta. Apellido, nombre y
-    email son obligatorios en toda alta; el resto es opcional.
+    mostrador: al dejar una seña o al cobrar una venta. Apellido, nombre,
+    email y DNI son obligatorios en toda alta; el resto es opcional.
 
     Una sola definición para los dos lugares: si cambia lo que se exige,
     cambia en los dos.
@@ -25,7 +25,7 @@ class ClienteAltaRapida(BaseModel):
     nombre: str = Field(min_length=1, max_length=150)
     email: EmailStr
     fecha_nacimiento: date | None = None
-    dni: str | None = Field(default=None, max_length=15)
+    dni: str = Field(min_length=1, max_length=15)
     telefono: str | None = Field(default=None, max_length=30)
 
 
@@ -33,9 +33,8 @@ class ClienteCrear(ClienteAltaRapida):
     """
     Alta de cliente desde /clientes: lo de la alta rápida más el domicilio.
 
-    El DNI no es obligatorio a propósito: en el mostrador se carga a alguien
-    sin documento a mano, y exigirlo haría que la vendedora invente uno o
-    directamente no cargue al cliente.
+    El DNI es obligatorio, igual que en la alta rápida: es lo que identifica
+    al cliente para sus puntos y sus señas.
     """
 
     domicilio: str | None = Field(default=None, max_length=200)
@@ -54,8 +53,9 @@ class ClienteEditar(BaseModel):
     """
 
     nombre: str | None = Field(default=None, min_length=1, max_length=150)
-    # Ni el apellido ni el email se exigen al editar: los clientes cargados
-    # antes de que fueran obligatorios no los tienen.
+    # Ni el apellido, ni el email, ni el DNI se exigen al editar: los clientes
+    # cargados antes de que fueran obligatorios no los tienen. Lo que no se
+    # puede es BORRAR un DNI cargado (lo controla el servicio).
     apellido: str | None = Field(default=None, max_length=100)
     dni: str | None = Field(default=None, max_length=15)
     domicilio: str | None = Field(default=None, max_length=200)

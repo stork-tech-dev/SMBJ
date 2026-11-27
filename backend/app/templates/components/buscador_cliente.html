@@ -1,5 +1,5 @@
 {# ===========================================================================
-   Macro: buscador de cliente por DNI o nombre (pantallas mobile).
+   Macro: buscador de cliente por DNI, nombre o email (pantallas mobile).
 
    El estado y la búsqueda los pone `window.buscadorClientes()` (app.js),
    que el componente Alpine tiene que incluir con `...buscadorClientes()`.
@@ -20,7 +20,7 @@
     <label for="{{ id }}" class="sr-only">Buscar cliente</label>
     <input id="{{ id }}" type="search" x-model="clienteBusqueda"
            @input.debounce.300ms="buscarCliente()"
-           placeholder="DNI, apellido o nombre" autocomplete="off"
+           placeholder="DNI, nombre o email" autocomplete="off"
            class="w-full h-[3.25rem] px-4 text-base bg-surface border-2
                   border-borde rounded-input
                   placeholder:text-texto-disabled
