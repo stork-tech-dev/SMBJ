@@ -1206,9 +1206,11 @@ def confirmar_venta(
             )
 
     # ---- Puntos ----------------------------------------------------------
+    # Sobre lo que valen los productos, con sus descuentos: el recargo por
+    # cuotas es interés de la financiación, no compra, y no suma puntos.
     puntos = 0
     if venta.cliente_id is not None:
-        puntos = servicio_clientes.puntos_por_venta(db, venta.total)
+        puntos = servicio_clientes.puntos_por_venta(db, venta.total - venta.recargo_total)
         if puntos > 0:
             servicio_clientes.registrar_movimiento_puntos(
                 db,

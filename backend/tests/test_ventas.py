@@ -674,6 +674,33 @@ def test_confirmar_suma_puntos_al_cliente(
     assert servicio_clientes.saldo_puntos(db, cliente.id) == esperados
 
 
+def test_los_puntos_no_cuentan_el_recargo_por_cuotas(
+    db, autor, venta, crear_variante, con_stock, cliente
+):
+    """$10.000 en 6 cuotas al 20% se cobran $12.000, pero suman los puntos de $10.000."""
+    tarjeta = servicio_medios.crear_medio(db, autor, nombre="Visa", soporta_cuotas=True)
+    plan = servicio_medios.crear_plan(
+        db, autor, tarjeta.id,
+        cuotas=6, recargo_cliente=Decimal("20"), costo_medio=Decimal("0"),
+    )
+    variante = crear_variante("Anillo", "10000")
+    con_stock(variante, 5)
+    servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+    servicio.asociar_cliente(db, autor, venta, cliente.id)
+    servicio.registrar_pagos(db, autor, venta, [
+        {"medio_de_pago_id": tarjeta.id, "monto": Decimal("10000"),
+         "plan_cuotas_id": plan.id},
+    ])
+
+    servicio.confirmar_venta(db, autor, venta, LIBRE)
+
+    assert Decimal(venta.total) == Decimal("12000")
+    esperados = servicio_clientes.puntos_por_venta(db, Decimal("10000"))
+    assert esperados < servicio_clientes.puntos_por_venta(db, Decimal("12000"))
+    assert venta.puntos_acumulados == esperados
+    assert servicio_clientes.saldo_puntos(db, cliente.id) == esperados
+
+
 def test_venta_sin_cliente_se_completa(
     db, autor, venta, crear_variante, con_stock, efectivo
 ):

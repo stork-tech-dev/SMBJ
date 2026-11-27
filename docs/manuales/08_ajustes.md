@@ -20,7 +20,7 @@ Accedé desde el sidebar: **Ajustes** (abajo de todo). Se abre una página con d
 | Tope total en la venta | La suma del descuento del producto y el de la venta no puede pasarlo |
 | Paso de los porcentajes | La vendedora elige el descuento de una lista que va de este valor en este valor |
 | Vigencia de las señas | Días desde que se deja la seña hasta que vence |
-| Pesos por punto | Cuántos pesos de compra suman un punto |
+| Pesos por punto | Cuántos pesos de compra suman un punto. Cuenta lo que valen los productos con sus descuentos; el recargo por pagar en cuotas no suma puntos |
 | Plazo habitual de cambio | Pasado este plazo, el cambio avisa (no se bloquea) |
 
 Al guardar, el sistema pide **dos confirmaciones**: primero muestra qué cambia (antes → después) y después pide aplicarlo. Los cambios rigen desde que se guardan: las ventas, señas y puntos ya registrados no cambian.

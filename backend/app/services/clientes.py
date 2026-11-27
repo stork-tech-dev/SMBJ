@@ -32,8 +32,10 @@ from app.services.roles import NoEncontrado, ReglaDeNegocio
 
 def puntos_por_venta(db: Session, total: Decimal) -> int:
     """
-    Cuántos puntos deja una venta de ese total, según los pesos por punto
+    Cuántos puntos deja una compra de ese importe, según los pesos por punto
     de "Ajustes" (`configuracion_sistema.pesos_por_punto`, 1000 por defecto).
+    El importe es el de los productos con sus descuentos, sin el recargo por
+    cuotas: los intereses de la financiación no suman puntos.
 
     Trunca hacia abajo: media compra no da medio punto. Una venta de $0
     —todo cubierto por promoción— no da ninguno, que es lo correcto: los
