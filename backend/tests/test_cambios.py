@@ -731,3 +731,213 @@ def test_un_cambio_pendiente_no_se_confirma_si_su_venta_se_anulo(
 
     with pytest.raises(ReglaDeNegocio, match="fue anulada"):
         servicio_cambios.confirmar_cambio(db, autor, cambio)
+
+
+# ── Cambio de promoción: se rearma el 2x1/3x2 ───────────────────────────────
+
+
+@pytest.fixture
+def venta_promo(db, autor, dispositivo, catalogo, crear_variante, con_stock, asegurar_turno):
+    """
+    Fábrica de ventas confirmadas con una promoción de grupo sobre "Plata".
+    Devuelve (venta, promoción); las unidades gratis quedan `en_promocion`.
+    """
+    from app.models.promocion import TipoAlcance
+    from app.services import promociones as servicio_promociones
+
+    categoria, _ = catalogo
+    asegurar_turno(dispositivo.punto_de_venta_id, autor.id)
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+
+    def _hacer(tipo, precios):
+        promo = servicio_promociones.crear_promocion(
+            db, autor, nombre=f"Promo {tipo.value}", tipo=tipo,
+            alcances=[{"tipo_alcance": TipoAlcance.CATEGORIA, "referencia_id": categoria.id}],
+        )
+        venta = servicio_ventas.iniciar_venta(db, autor, dispositivo, LIBRE)
+        for precio in precios:
+            variante = crear_variante(f"Anillo {precio}", precio)
+            con_stock(variante, 3)
+            servicio_ventas.agregar_item(db, autor, venta, variante_id=variante.id)
+        assert venta.promocion_id == promo.id
+        servicio_ventas.registrar_pagos(
+            db, autor, venta, [{"medio_de_pago_id": efectivo.id, "monto": venta.total}]
+        )
+        servicio_ventas.confirmar_venta(db, autor, venta, LIBRE)
+        db.flush()
+        return venta, promo
+
+    return _hacer
+
+
+def _cambio_promo(db, autor, local, venta, devolver, llevar):
+    """Cambio de promoción: devuelve los ítems `devolver` y se lleva `llevar`."""
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.PROMOCION, punto_de_venta_id=local.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    for item in devolver:
+        servicio_cambios.agregar_item_devuelto(db, cambio, item.variante_id, item.id)
+    for variante in llevar:
+        servicio_cambios.agregar_item_nuevo(db, cambio, variante.id)
+    db.flush()
+    return cambio
+
+
+def _gratis(venta):
+    return next(i for i in venta.items if i.en_promocion)
+
+
+def _paga(venta):
+    return next(i for i in venta.items if not i.en_promocion)
+
+
+def _diferencia(db, cambio):
+    return servicio_cambios.calcular_diferencia(db, cambio)["diferencia"]
+
+
+@pytest.mark.parametrize("tipo", [TipoCambio.PROMOCION, TipoCambio.COMUN])
+def test_devolver_la_unidad_gratis_de_un_2x1_no_da_error(
+    db, autor, local, venta_promo, tipo
+):
+    """Antes el tipo de promoción se guardaba con el nombre del enum y el INSERT fallaba."""
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=tipo, punto_de_venta_id=local.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    item, _ = servicio_cambios.agregar_item_devuelto(
+        db, cambio, _gratis(venta).variante_id, _gratis(venta).id
+    )
+    db.refresh(item)
+    assert item.en_promocion and item.tipo_promo.value == "dos_x_uno"
+
+
+@pytest.mark.parametrize("precio_nuevo, esperada", [("700", "0"), ("1200", "200")])
+def test_devolver_el_gratis_de_un_2x1_rearma_la_promocion(
+    db, autor, local, venta_promo, crear_variante, precio_nuevo, esperada
+):
+    """
+    2x1 de $1.000 + $500 (gratis): pagó $1.000. Se queda el de $1.000 y se
+    lleva uno nuevo; se rearma el 2x1 y paga el más caro.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    nuevo = crear_variante("Anillo nuevo", precio_nuevo)
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], [nuevo])
+
+    assert _diferencia(db, cambio) == Decimal(esperada)
+
+
+def test_devolver_la_unidad_paga_de_un_2x1_deja_saldo_a_favor(
+    db, autor, local, venta_promo, crear_variante
+):
+    """Devuelve el de $1.000 y lleva uno de $800: {800, 500} da $800, $200 a favor."""
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    nuevo = crear_variante("Anillo nuevo", "800")
+    cambio = _cambio_promo(db, autor, local, venta, [_paga(venta)], [nuevo])
+
+    calculo = servicio_cambios.calcular_diferencia(db, cambio)
+    assert calculo["diferencia"] == Decimal("-200")
+    assert calculo["a_favor_cliente"]
+
+
+def test_el_cambio_de_promocion_se_confirma(db, autor, local, venta_promo, crear_variante):
+    from app.models.cambio import EstadoCambio
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    nuevo = crear_variante("Anillo nuevo", "700")
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], [nuevo])
+
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    assert cambio.estado == EstadoCambio.CONFIRMADO
+    assert Decimal(cambio.diferencia) == 0
+
+
+def test_devolver_el_gratis_de_un_3x2_rearma_la_promocion(
+    db, autor, local, venta_promo, crear_variante
+):
+    """3x2 de 300/200/100 (gratis): pagó 500. Lleva uno de 150: {300, 200, 150} da 500."""
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.TRES_X_DOS, ["300", "200", "100"])
+    nuevo = crear_variante("Anillo nuevo", "150")
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], [nuevo])
+
+    assert _diferencia(db, cambio) == Decimal("0")
+
+
+def test_la_promocion_se_rearma_aunque_haya_vencido(
+    db, autor, local, venta_promo, crear_variante
+):
+    from datetime import date, timedelta
+
+    from app.models.promocion import TipoPromocion
+    from app.services import promociones as servicio_promociones
+
+    venta, promo = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    promo.fecha_fin = date.today() - timedelta(days=1)
+    servicio_promociones.cambiar_estado(db, autor, promo.id, activo=False)
+    db.flush()
+
+    nuevo = crear_variante("Anillo nuevo", "700")
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], [nuevo])
+
+    assert _diferencia(db, cambio) == Decimal("0")
+
+
+def test_el_producto_nuevo_tiene_que_estar_en_la_promocion(
+    db, autor, local, venta_promo, catalogo
+):
+    from app.models.promocion import TipoPromocion
+    from app.services import categorias as servicio_categorias
+    from app.services import productos as servicio_productos
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    _, proveedor = catalogo
+    oro = servicio_categorias.crear_categoria(db, autor, nombre="Oro")
+    producto = servicio_productos.crear_producto(
+        db, autor, categoria_id=oro.id, proveedor_id=proveedor.id,
+        precio_usd=Decimal("700"), descripcion="Cadena de oro",
+    )
+    db.flush()
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], [])
+
+    with pytest.raises(ReglaDeNegocio, match="no entra en la promoción"):
+        servicio_cambios.agregar_item_nuevo(db, cambio, producto.variantes[0].id)
+
+
+def test_un_ticket_sin_2x1_no_entra_en_un_cambio_de_promocion(db, autor, local, venta):
+    with pytest.raises(ReglaDeNegocio, match="no tuvo un 2x1 ni un 3x2"):
+        servicio_cambios.iniciar_cambio(
+            db, autor, tipo=TipoCambio.PROMOCION, punto_de_venta_id=local.id,
+            codigos_cambio=[venta.codigo_cambio],
+        )
+
+
+def test_api_devolver_el_gratis_de_un_2x1(client, db, autor, venta_promo, dispositivo):
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    r = client.post("/api/v1/cambios", json={
+        "tipo": "promocion", "codigos_cambio": [venta.codigo_cambio],
+        "punto_de_venta_id": dispositivo.punto_de_venta_id,
+    })
+    assert r.status_code == 201, r.text
+    gratis = _gratis(venta)
+    r = client.post(
+        f"/api/v1/cambios/{r.json()['id']}/items-devueltos",
+        json={"variante_id": gratis.variante_id, "venta_item_id": gratis.id},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["tipo_promo"] == "dos_x_uno"

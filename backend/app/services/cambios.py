@@ -18,6 +18,7 @@ Reglas globales:
 
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_FLOOR
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -36,11 +37,13 @@ from app.models.cambio import (
 from app.models.categoria import Categoria
 from app.models.operaciones_caja import RetiroMercaderia
 from app.models.producto import Variante
+from app.models.promocion import Promocion, TipoPromocion
 from app.models.stock import TipoMovimiento
 from app.models.usuario import Usuario
 from app.models.venta import EstadoVenta, Venta, VentaItem
 from app.services import clientes as servicio_clientes
 from app.services import configuracion as servicio_configuracion
+from app.services import promociones as servicio_promociones
 from app.services import stock as servicio_stock
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 from app.services.ventas import bloquear_ventas, generar_codigo_cambio
@@ -184,10 +187,117 @@ def _venta_item_disponible(db: Session, cambio: Cambio, variante_id: int) -> int
     return disponible
 
 
-def _mismo_material(mat_a: Categoria | None, mat_b: Categoria | None) -> bool:
-    if mat_a is None or mat_b is None:
-        return False
-    return mat_a.id == mat_b.id
+# ── Cambio de promoción ─────────────────────────────────────────────────────
+
+_TIPOS_DE_GRUPO = (TipoPromocion.DOS_X_UNO, TipoPromocion.TRES_X_DOS)
+
+
+def _promocion_de(venta: Venta) -> Promocion | None:
+    """La promoción de la venta si es de grupo (2x1, 3x2); si no, None."""
+    promo = venta.promocion
+    return promo if promo is not None and promo.tipo in _TIPOS_DE_GRUPO else None
+
+
+def _promocion_del_cambio(db: Session, cambio: Cambio) -> Promocion:
+    """
+    La promoción de los tickets de un cambio de promoción. `_sumar_origen` ya
+    controló que todos tengan la misma y que sea de grupo.
+    """
+    ids = _ids_ventas_origen(db, cambio)
+    venta = db.get(Venta, ids[0]) if ids else None
+    promo = _promocion_de(venta) if venta is not None else None
+    if promo is None:
+        raise ReglaDeNegocio("El ticket del cambio no tuvo un 2x1 ni un 3x2")
+    return promo
+
+
+def _entra_en_promocion(db: Session, promo: Promocion, variante: Variante) -> bool:
+    """
+    Si el producto está en el alcance de la promoción. No mira la vigencia ni
+    el estado: el cambio respeta la promoción con que se compró, aunque ya
+    haya vencido.
+    """
+    productos = servicio_promociones.productos_alcanzados(db, promo)
+    return productos is None or variante.producto_id in productos
+
+
+def _rearmar_promocion(db: Session, cambio: Cambio, promo: Promocion) -> None:
+    """
+    Fija el precio reconocido de los devueltos de un cambio de promoción.
+
+    Se rearma la promoción con lo que el cliente se queda de los tickets (a
+    su precio de la compra) más lo que se lleva (a su precio actual), y se
+    compara con lo que pagó por esas unidades:
+
+        diferencia = total rearmado − pagado
+
+    Ej. 2x1 de $1.000 + $500 (gratis), pagó $1.000. Devuelve el de $500 y se
+    lleva uno de $700: {1000, 700} da $1.000, diferencia $0.
+
+    Para que el resto del cambio (diferencia, puntos por venta) siga igual,
+    ese resultado se expresa como el crédito de los devueltos:
+    crédito = pagado + total nuevo − total rearmado, repartido entre los
+    devueltos que estaban en la promoción según su precio de lista. Un
+    devuelto del ticket que no estaba en la promoción vale su precio de
+    lista, como en un cambio común.
+    """
+    productos = servicio_promociones.productos_alcanzados(db, promo)
+    ya_devueltos = set(db.execute(
+        _venta_items_ya_devueltos(excepto_cambio_id=cambio.id)
+    ).scalars())
+    ventas = [db.get(Venta, vid) for vid in _ids_ventas_origen(db, cambio)]
+    # Las unidades que entraron en la promoción: mismo criterio que la venta
+    # (alcance y sin descuento manual), menos las ya devueltas en otro cambio.
+    grupo = [
+        i for v in ventas for i in v.items
+        if (productos is None or i.variante.producto_id in productos)
+        and Decimal(i.descuento_item) == 0
+        and i.id not in ya_devueltos
+    ]
+    ids_grupo = {i.id for i in grupo}
+    devueltos = [d for d in cambio.items_devueltos if d.venta_item_id in ids_grupo]
+    for d in cambio.items_devueltos:
+        if d.venta_item_id not in ids_grupo and d.venta_item is not None:
+            d.precio_reconocido = Decimal(d.venta_item.precio_lista)
+    if not devueltos:
+        return
+
+    ids_devueltos = {d.venta_item_id for d in devueltos}
+    pagado = sum((Decimal(i.precio_final) for i in grupo), Decimal("0"))
+    total_nuevo = sum((Decimal(n.precio_actual) for n in cambio.items_nuevos), Decimal("0"))
+
+    quedan = [
+        SimpleNamespace(precio_unitario=Decimal(i.precio_unitario), orden=k)
+        for k, i in enumerate(grupo) if i.id not in ids_devueltos
+    ]
+    nuevos = [
+        SimpleNamespace(precio_unitario=Decimal(n.precio_actual), orden=len(grupo) + k)
+        for k, n in enumerate(cambio.items_nuevos)
+    ]
+    rearmado = quedan + nuevos
+    gratis = servicio_promociones.elegir_unidades_gratis(rearmado, promo)
+    total_rearmado = (
+        sum((i.precio_unitario for i in rearmado), Decimal("0"))
+        - sum((i.precio_unitario for i in gratis), Decimal("0"))
+    )
+    credito = max(Decimal("0"), pagado + total_nuevo - total_rearmado)
+
+    # Reparto proporcional al precio de lista; el último lleva el resto del
+    # redondeo para que la suma cierre exacta.
+    listas = [Decimal(d.venta_item.precio_lista) for d in devueltos]
+    suma_listas = sum(listas, Decimal("0"))
+    asignado = Decimal("0")
+    for k, d in enumerate(devueltos):
+        if k == len(devueltos) - 1:
+            parte = credito - asignado
+        elif suma_listas > 0:
+            parte = (credito * listas[k] / suma_listas).quantize(
+                Decimal("0.01"), rounding=ROUND_FLOOR
+            )
+        else:
+            parte = Decimal("0")
+        d.precio_reconocido = parte
+        asignado += parte
 
 
 # ── Valuación del ítem devuelto ─────────────────────────────────────────────
@@ -207,11 +317,9 @@ def calcular_precio_reconocido(
       SIN descuentos. Nunca precio_final.
 
     CAMBIO DE PROMOCIÓN (promocion):
-      precio_lista del venta_item × porcentaje según tipo de promo y material:
-        2x1, mismo material:  100%
-        2x1, otro material:   50%
-        3x2, mismo material:  100%
-        3x2, otro material:   66%
+      precio_lista del venta_item, PROVISORIO: en cuanto hay productos nuevos,
+      `_rearmar_promocion` lo reemplaza rearmando el 2x1/3x2 con lo que el
+      cliente se queda más lo que se lleva.
 
     CAMBIO POR FALLA (falla):
       Precio de venta ACTUAL de la variante devuelta (sin historial).
@@ -228,23 +336,7 @@ def calcular_precio_reconocido(
     if tipo == TipoCambio.PROMOCION:
         if venta_item is None:
             raise ReglaDeNegocio("El cambio de promoción requiere el ítem de venta original")
-        precio_base = Decimal(venta_item.precio_lista)
-        # Determinar tipo de promo del ítem
-        from app.models.venta import MotivoDescuento  # noqa — import local para evitar ciclos
-        tipo_promo_str = None
-        if venta_item.en_promocion and venta_item.venta:
-            tipo_promo_str = (
-                venta_item.venta.promocion.tipo.value
-                if venta_item.venta and venta_item.venta.promocion
-                else None
-            )
-        mismo = _mismo_material(material_devuelto, material_nuevo)
-        if tipo_promo_str == "tres_x_dos":
-            porcentaje = Decimal("1.00") if mismo else Decimal("0.66")
-        else:
-            # dos_x_uno o sin dato: usar regla de 2x1
-            porcentaje = Decimal("1.00") if mismo else Decimal("0.50")
-        return (precio_base * porcentaje).quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
+        return Decimal(venta_item.precio_lista)
 
     if tipo in (TipoCambio.FALLA, TipoCambio.GIFT_CARD_FISICA):
         return Decimal(variante_devuelta.precio_venta_efectivo)
@@ -489,6 +581,18 @@ def _sumar_origen(
             raise ReglaDeNegocio(f"El ticket {codigo} ya está en este cambio")
         otras = list(db.execute(select(Venta).where(Venta.id.in_(ids))).scalars()) if ids else []
         _cliente_de_ventas([*otras, venta])
+        if cambio.tipo == TipoCambio.PROMOCION:
+            # El cambio rearma la promoción del ticket: tiene que haber una de
+            # grupo, y con varios tickets, la misma en todos.
+            promo = _promocion_de(venta)
+            if promo is None:
+                raise ReglaDeNegocio(
+                    f"El ticket {codigo} no tuvo un 2x1 ni un 3x2: hacé un cambio común"
+                )
+            if any(o.promocion_id != promo.id for o in otras):
+                raise ReglaDeNegocio(
+                    "Los tickets de un cambio de promoción tienen que ser de la misma promoción"
+                )
         dias = (ahora_db().date() - venta.created_at.date()).days
         if dias > plazo:
             avisos.append(
@@ -759,6 +863,13 @@ def agregar_item_nuevo(
         raise ReglaDeNegocio("Solo se pueden agregar ítems a un cambio pendiente")
 
     variante = _variante(db, variante_id)
+    if cambio.tipo == TipoCambio.PROMOCION:
+        promo = _promocion_del_cambio(db, cambio)
+        if not _entra_en_promocion(db, promo, variante):
+            raise ReglaDeNegocio(
+                f"Ese producto no entra en la promoción «{promo.nombre}»: para "
+                "llevarlo hacé un cambio común"
+            )
     material = _material_de_variante(db, variante)
     # Se calcula antes de sumar el ítem: las unidades que ya están en el
     # cambio cuentan, la que se está agregando todavía no. Se cuentan con
@@ -792,28 +903,17 @@ def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
     """
     Calcula la diferencia actual del cambio pendiente.
 
-    Para cambios de promoción con items nuevos: recalcula el precio reconocido
-    de los items devueltos tomando el material del primer item nuevo (para
-    aplicar el % correcto según mismo/distinto material).
+    Para cambios de promoción con productos nuevos: el precio reconocido de
+    los devueltos sale de rearmar la promoción (ver `_rearmar_promocion`).
     """
     db.refresh(cambio)
 
-    total_devuelto = Decimal("0")
-    for item in cambio.items_devueltos:
-        # Para promo: recalcular con el material del primer ítem nuevo si existe
-        if cambio.tipo == TipoCambio.PROMOCION and cambio.items_nuevos:
-            item_nuevo = cambio.items_nuevos[0]
-            variante_nueva = _variante(db, item_nuevo.variante_id)
-            mat_nueva = db.get(Categoria, item_nuevo.material_id) if item_nuevo.material_id else None
-            variante_dev = _variante(db, item.variante_id)
-            mat_dev = db.get(Categoria, item.material_id) if item.material_id else None
-            venta_item = db.get(VentaItem, item.venta_item_id) if item.venta_item_id else None
-            precio = calcular_precio_reconocido(
-                cambio.tipo, venta_item, variante_dev, variante_nueva, mat_dev, mat_nueva
-            )
-            item.precio_reconocido = precio
-            db.flush()
-        total_devuelto += item.precio_reconocido
+    if cambio.tipo == TipoCambio.PROMOCION and cambio.items_nuevos:
+        _rearmar_promocion(db, cambio, _promocion_del_cambio(db, cambio))
+        db.flush()
+    total_devuelto = sum(
+        (Decimal(i.precio_reconocido) for i in cambio.items_devueltos), Decimal("0")
+    )
 
     total_nuevo = sum(Decimal(i.precio_actual) for i in cambio.items_nuevos)
     diferencia = total_nuevo - total_devuelto

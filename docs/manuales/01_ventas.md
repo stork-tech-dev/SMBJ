@@ -244,14 +244,19 @@ Reglas:
 ### Cómo se calcula lo que vale el producto devuelto
 
 - **Cambio común**: se reconoce el precio de lista al momento de la compra original (no lo que el cliente pagó con descuentos).
-- **Cambio de promoción**: se reconoce un porcentaje del precio de lista, según si el producto nuevo es del mismo material que el devuelto:
+- **Cambio de promoción**: se **rearma la promoción** (2x1 o 3x2). Se juntan lo que el cliente se queda del ticket y lo que se lleva, y se vuelve a aplicar la misma promoción del ticket: en cada grupo se paga lo más caro. La diferencia es lo que sale ese rearmado menos lo que el cliente ya pagó por esas unidades.
 
-  | Promo original | Mismo material | Otro material |
-  |---|---|---|
-  | 2x1 | 100% | 50% |
-  | 3x2 | 100% | 66% |
+  *Ejemplo:* en un 2x1 el cliente compró un anillo de $1.000 y uno de $500 (que le salió gratis), y pagó $1.000. Devuelve el de $500:
+  - si se lleva uno de $700, el 2x1 queda en $1.000 + $700 y paga el más caro, $1.000. Como ya lo pagó, **no hay diferencia**;
+  - si se lleva uno de $1.200, queda en $1.200 + $1.000 y paga $1.200: **$200 de diferencia**.
 
-  *Ejemplo:* un anillo de plata de $10.000 comprado en una promo 2x1 se cambia por una cadena de plata (mismo material): se reconocen $10.000. Si en cambio se cambia por algo de oro (otro material), se reconocen $5.000.
+  Si devuelve el que pagó ($1.000) y se lleva uno de $800, queda en $800 + $500 y paga $800: hay $200 a favor del cliente, que no se devuelven en dinero.
+
+  Dos reglas más:
+  - **El producto nuevo tiene que estar en la misma promoción** (su categoría o producto tiene que estar en el alcance). Si no está, el sistema no lo deja agregar: para llevarse otra cosa hay que hacer un cambio común.
+  - La promoción se respeta **aunque ya haya vencido o esté apagada**: vale la que tenía el ticket.
+
+  El ticket tiene que haber tenido un 2x1 o un 3x2. Si se juntan varios tickets, tienen que ser de la misma promoción.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
 ### El autorizador del cambio por falla
@@ -278,7 +283,7 @@ No. Las ventas confirmadas solo se pueden anular y volver a registrar.
 Solo si el turno de ayer sigue abierto (no se cerró). Si ya se cerró el turno, esa venta solo la puede anular una supervisora o el dueño desde la computadora.
 
 **¿Qué pasa si el cambio de un producto tarda varios días y el precio subió?**
-Para cambio común y de promoción no importa: se reconoce el precio de lista **del día de la compra original**. Para cambio por falla y gift card física sí importa, porque ahí se usa el precio **actual**.
+Para cambio común y de promoción no importa: lo del ticket se toma al precio de lista **del día de la compra original** (en el de promoción, lo nuevo va a su precio actual al rearmar la promo). Para cambio por falla y gift card física sí importa, porque ahí se usa el precio **actual**.
 
 **¿El cliente puede pedir que le devuelvan la diferencia en efectivo si le queda a favor?**
 No. Si la diferencia queda a favor del cliente, se la puede usar para llevarse más productos en el momento, pero no se devuelve en dinero.

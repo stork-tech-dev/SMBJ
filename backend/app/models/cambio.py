@@ -272,7 +272,12 @@ class CambioItemDevuelto(Base):
     en_promocion: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 
     tipo_promo: Mapped[TipoPromo | None] = mapped_column(
-        Enum(TipoPromo, name="tipo_promocion", create_type=False),
+        # Persiste el .value (dos_x_uno), como el enum de la base: sin
+        # values_callable mandaría el nombre del miembro y el INSERT falla.
+        Enum(
+            TipoPromo, name="tipo_promocion", create_type=False,
+            values_callable=lambda e: [x.value for x in e],
+        ),
         nullable=True,
     )
 
