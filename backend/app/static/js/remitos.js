@@ -236,18 +236,6 @@ function abmRemitos({ puntoFijo = null } = {}) {
             this.alta.codigo = '';
         },
 
-        /**
-         * El lector de códigos no manda Enter: escribe el código y se queda
-         * ahí. Con el debounce del input, un código completo se agrega solo.
-         */
-        async agregarSiEsUnico() {
-            const texto = (this.alta.codigo || '').trim();
-            // Un código de etiqueta entero mide 7 u 8 caracteres; por debajo
-            // todavía se está tipeando y buscar sería adivinar.
-            if (texto.length < 7) return;
-            await this.agregarItem();
-        },
-
         /** La variante que corresponde a un código, o null si es ambiguo. */
         async buscarVariante(texto) {
             const params = new URLSearchParams({ busqueda: texto, tamano: 2 });

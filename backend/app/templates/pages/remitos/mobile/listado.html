@@ -345,16 +345,20 @@
                 </template>
             </select>
 
+            {# El código se agrega con Enter o con "Agregar", como en el resto de
+               las pantallas que cargan productos: agregar solo al escribir se
+               adelantaba con un código a medio tipear. La cámara solo completa
+               el campo y deja el foco ahí para confirmar. #}
             <label class="block text-sm text-texto mb-1">Código de artículo</label>
             <div class="flex gap-2 mb-3">
                 <input type="text"
+                       x-ref="codigoEnvio"
                        x-model="alta.codigo"
-                       @keydown.enter="agregarItem()"
-                       @input.debounce.500ms="agregarSiEsUnico()"
-                       inputmode="text"
+                       @keydown.enter.prevent="agregarItem()"
+                       inputmode="text" enterkeyhint="done" autocomplete="off"
                        placeholder="Escanear o tipear código"
                        class="flex-1 min-w-0 h-boton border border-borde rounded-input px-3 text-base">
-                {{ boton_escanear('alta.codigo', 'agregarItem()',
+                {{ boton_escanear('alta.codigo', '$refs.codigoEnvio.focus()',
                                   clases='h-boton rounded-input border border-borde') }}
                 <button type="button"
                         @click="agregarItem()"

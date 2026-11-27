@@ -222,21 +222,30 @@
                 </div>
 
                 {# ---------- Carga de códigos ----------
-                   Se escanea o se tipea: el mismo campo resuelve las dos. Al
-                   identificar un código se suma como línea, y volver a
-                   escanearlo suma una unidad más — que es lo que pasa cuando
-                   se cargan diez pares de la misma zapatilla. #}
+                   Se escanea o se tipea: el mismo campo resuelve las dos. El
+                   código se suma con Enter o con "Agregar", como en el resto de
+                   las pantallas que cargan productos (agregar solo al escribir
+                   se adelantaba con un código a medio tipear). Volver a cargarlo
+                   suma una unidad más — que es lo que pasa cuando se cargan
+                   diez pares de la misma zapatilla. #}
                 <div class="mt-6 flex flex-col gap-1">
                     <label for="re-codigo" class="text-sm font-semibold text-texto-header">
                         Agregar código
                     </label>
-                    <input id="re-codigo" x-model="alta.codigo"
-                           @keydown.enter.prevent="agregarItem()"
-                           @input.debounce.300ms="agregarSiEsUnico()"
-                           placeholder="Escaneá o tipeá el código y presioná Enter"
-                           autocomplete="off"
-                           :disabled="!alta.punto_venta_origen_id"
-                           class="campo-linea font-mono disabled:opacity-50">
+                    <div class="flex items-end gap-3">
+                        <input id="re-codigo" x-model="alta.codigo"
+                               @keydown.enter.prevent="agregarItem()"
+                               placeholder="Escaneá o tipeá el código y presioná Enter"
+                               autocomplete="off"
+                               :disabled="!alta.punto_venta_origen_id"
+                               class="campo-linea font-mono flex-1 min-w-0 disabled:opacity-50">
+                        <button type="button" @click="agregarItem()"
+                                :disabled="!alta.punto_venta_origen_id || !alta.codigo.trim()"
+                                class="h-boton px-5 rounded-input border border-borde text-sm
+                                       hover:border-primary hover:text-primary disabled:opacity-50">
+                            Agregar
+                        </button>
+                    </div>
                     <span class="text-xs text-texto-disabled"
                           x-text="alta.punto_venta_origen_id
                                   ? 'Se descuenta del stock del origen'

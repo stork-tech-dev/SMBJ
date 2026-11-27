@@ -2899,3 +2899,22 @@ def test_el_carrito_deja_agregar_sin_stock_pidiendo_confirmacion(
     assert "agregarConControl()" in html
     assert "Agregar igual" in html
     assert 'aria-labelledby="titulo-confirmacion"' in html
+
+
+def test_el_envio_agrega_con_enter_o_el_boton_y_no_al_tipear():
+    """
+    Agregar solo al escribir se adelantaba con un código a medio tipear: el
+    artículo entra con Enter o con "Agregar", como en el resto de las
+    pantallas. La cámara solo completa el campo.
+    """
+    from pathlib import Path
+
+    paginas = Path(__file__).resolve().parents[1] / "app" / "templates" / "pages" / "remitos"
+    movil = (paginas / "mobile" / "listado.html").read_text()
+    escritorio = (paginas / "listado.html").read_text()
+
+    for plantilla in (movil, escritorio):
+        assert "agregarSiEsUnico" not in plantilla
+        assert '@keydown.enter.prevent="agregarItem()"' in plantilla
+        assert '@click="agregarItem()"' in plantilla
+    assert "boton_escanear('alta.codigo', '$refs.codigoEnvio.focus()'" in movil

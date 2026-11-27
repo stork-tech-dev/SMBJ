@@ -153,7 +153,7 @@ Accedé desde: **Gestión de Stock → Remitos**.
 
 1. Hacé clic en **"+ Armar envío"**.
 2. Elegí el local de **origen** y el de **destino**.
-3. Escaneá o ingresá los códigos de los artículos a enviar.
+3. Escaneá o ingresá los códigos de los artículos a enviar, y presioná **Enter** o **"Agregar"** para sumar cada uno a la lista.
 4. Ajustá las cantidades si es necesario.
 5. Agregá notas si hace falta.
 6. Hacé clic en **"Crear remito"**.
@@ -195,7 +195,7 @@ La pantalla mobile muestra tres secciones:
 
 1. Tocá el botón flotante **"+ Armar envío"**.
 2. Elegí origen y destino.
-3. Escaneá los artículos con la cámara del celular (el **ícono de la cámara** al lado del campo) o tipeá el código.
+3. Escaneá los artículos con la cámara del celular (el **ícono de la cámara** al lado del campo) o tipeá el código, y tocá **"Agregar"** (o Enter en el teclado). El artículo se suma a la lista recién ahí: escanear o tipear solo completa el campo.
 4. Confirmá.
 
 ---
