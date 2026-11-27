@@ -787,7 +787,7 @@ def test_temporada_es_el_mismo_desplegable_que_los_otros_pero_sin_buscador(
     assert html.count("alEscribir()") == 8
 
 
-def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, crear_usuario):
+def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, db, crear_usuario):
     """
     El checkbox hace que el producto NO descuente stock al vender. No es una
     decisión de quien carga mercadería: prendido por error, el sistema deja
@@ -805,6 +805,11 @@ def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, crear_usuario):
         "la Cuenta Maestra tiene que poder elegirlo"
     )
 
+    # Desde un equipo de local: sin eso el Vendedor no ve ninguna pantalla.
+    client.cookies.set(
+        "device_uuid", _dispositivo(db, True, _local(db, crear_usuario).id)
+    )
+    db.commit()
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
     html = client.get("/productos").text
     assert "form.stock_infinito" not in html, "el vendedor no puede elegirlo"
@@ -1108,16 +1113,22 @@ def test_la_campanita_solo_se_activa_para_duenos_y_maestra(client, crear_usuario
     assert 'aria-label="Notificaciones (no disponible)"' in html
 
 
-def test_sidebar_se_filtra_por_permisos(client, crear_usuario, roles, dar_permiso):
+def test_sidebar_se_filtra_por_permisos(client, db, crear_usuario, roles, dar_permiso):
     """
     El sidebar usa la misma `resolver_permiso` que la API: un vendedor sin
     permisos no ve los ítems de gestión.
     """
     crear_usuario("juan", ROL_VENDEDOR)
     dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True)
+    # Desde un equipo de local: sin eso el Vendedor no tiene sidebar. El
+    # home de ese equipo lleva a /ventas, así que se mira otra pantalla.
+    client.cookies.set(
+        "device_uuid", _dispositivo(db, True, _local(db, crear_usuario).id)
+    )
+    db.commit()
     client.post("/api/v1/auth/login", json={"username": "juan", "password": "Test1234!"})
 
-    resp = client.get("/")
+    resp = client.get("/reportes")
     assert resp.status_code == 200
     # En escritorio Ventas no tiene ítem propio: sus reportes cuelgan de
     # Reportes, que se ve aunque no tenga el permiso de Reportes.
@@ -2306,34 +2317,42 @@ def test_las_tres_pantallas_estan_en_el_hub_del_modulo(client, crear_usuario):
     assert menu.index('href="/productos"') < menu.index('href="/gestion-de-stock"')
 
 
-def test_un_vendedor_sin_local_asignado_ve_las_pantallas_vacias(
-    client, db, crear_usuario, crear_punto_de_venta
+@pytest.mark.parametrize("equipo", ["sin_registrar", "sin_local", "inactivo"])
+def test_un_vendedor_sin_dispositivo_asignado_solo_ve_el_aviso_en_el_home(
+    client, db, crear_usuario, equipo
 ):
     """
-    Criterio de aceptación del módulo: sin datos, sin filtros y sin acciones,
-    con el motivo escrito. Mostrarle el stock de todos los locales sería peor
-    que no mostrarle ninguno, y elegir uno por él sería adivinar.
-
-    El cartel se decide en el servidor: pedirlo por API obligaría a dibujar la
-    pantalla entera y vaciarla después.
+    Sin un equipo aprobado y asignado a un local, el Vendedor no tiene menú
+    ni pantallas: cualquier página lo lleva al home, que solo dice por qué.
     """
-    from app.core.device_scope import MENSAJE_SIN_ASIGNACION
-    from app.models.dispositivo import Dispositivo
+    from app.core.device_scope import MENSAJE_PERFIL_SIN_DISPOSITIVO
 
     crear_usuario("vende", ROL_VENDEDOR)
-    equipo = Dispositivo(descripcion="Sin asignar", activo=True, punto_de_venta_id=None)
-    db.add(equipo)
-    db.flush()
-
-    client.cookies.set("device_uuid", str(equipo.uuid))
+    if equipo != "sin_registrar":
+        punto = _local(db, crear_usuario).id if equipo == "inactivo" else None
+        client.cookies.set("device_uuid", _dispositivo(db, equipo == "sin_local", punto))
+    db.commit()
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
 
-    for url in PANTALLAS_STOCK:
-        html = client.get(url).text
-        assert MENSAJE_SIN_ASIGNACION in html, f"{url} no explica por qué está vacía"
-        # Ni tabla, ni filtros, ni botón de alta.
-        assert "<table" not in html, f"{url} dibuja la tabla igual"
-        assert "Limpiar filtros" not in html, f"{url} deja los filtros"
+    home = client.get("/")
+    assert home.status_code == 200
+    assert MENSAJE_PERFIL_SIN_DISPOSITIVO in home.text
+    assert 'href="/reportes"' not in home.text, "no tiene menú"
+
+    for url in (*PANTALLAS_STOCK, "/ventas", "/productos", "/clientes"):
+        resp = client.get(url, follow_redirects=False)
+        assert resp.status_code == 303, url
+        assert resp.headers["location"] == "/", url
+
+
+def test_los_otros_roles_no_necesitan_dispositivo_asignado(client, crear_usuario):
+    """La regla es solo del perfil Vendedor: el resto trabaja desde cualquier equipo."""
+    from app.core.device_scope import MENSAJE_PERFIL_SIN_DISPOSITIVO
+
+    _sesion_maestra(client, crear_usuario)
+    home = client.get("/").text
+    assert MENSAJE_PERFIL_SIN_DISPOSITIVO not in home
+    assert client.get("/stock", follow_redirects=False).status_code == 200
 
 
 def test_un_vendedor_con_local_asignado_no_elige_ubicacion(

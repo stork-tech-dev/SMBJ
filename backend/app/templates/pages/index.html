@@ -13,4 +13,13 @@
     Bienvenido{% if usuario_actual %}, {{ usuario_actual.nombre.split()[0] }}{% endif %}
 </h1>
 
+{# Vendedor desde un equipo sin local asignado: no tiene menú ni pantallas
+   (`requiere_sesion` lo trae acá), solo este aviso. #}
+{% if dispositivo_no_asignado %}
+<div role="alert"
+     class="mt-8 max-w-xl p-6 rounded-input border-2 border-danger bg-surface">
+    <p class="text-lg font-semibold text-danger">{{ mensaje_sin_dispositivo }}</p>
+</div>
+{% endif %}
+
 {% endblock %}

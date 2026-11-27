@@ -453,21 +453,41 @@ def _redirigir(destino: str) -> HTTPException:
     return HTTPException(status_code=303, headers={"Location": destino})
 
 
-def requiere_sesion(usuario=Depends(usuario_de_pagina)):
+def requiere_sesion(
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario=Depends(usuario_de_pagina),
+):
     """
     Dependency de todas las páginas del sistema.
 
-    Concentra las dos redirecciones de navegación —sin sesión al login,
-    con cambio de contraseña pendiente a esa pantalla— para que ninguna
-    página se olvide de alguna (Principio 2: DRY).
+    Concentra las redirecciones de navegación —sin sesión al login, con
+    cambio de contraseña pendiente a esa pantalla, y un Vendedor desde un
+    equipo sin local asignado al home, que es lo único que ve— para que
+    ninguna página se olvide de alguna (Principio 2: DRY).
 
-    No es la barrera de seguridad: esa es `resolver_permiso` en la API.
+    No es la barrera de seguridad: esa es `resolver_permiso` en la API, y
+    el scope por dispositivo (`DeviceScope`) en los datos de cada local.
     """
     if usuario is None:
         raise _redirigir("/login")
     if debe_cambiar_password(usuario):
         raise _redirigir("/cambiar-password")
+    if request.url.path != "/" and vendedor_sin_dispositivo(request, db, usuario):
+        raise _redirigir("/")
     return usuario
+
+
+def vendedor_sin_dispositivo(request: Request, db: Session, usuario) -> bool:
+    """
+    TRUE si es un Vendedor en un equipo sin local asignado (sin registrar,
+    desactivado o sin punto de venta). La misma regla que el scope por
+    dispositivo (`get_punto_de_venta_scope`): una sola tabla de verdades.
+    Ese Vendedor no ve menú ni pantallas, solo el aviso en el home.
+    """
+    from app.core.device_scope import get_punto_de_venta_scope
+
+    return get_punto_de_venta_scope(usuario, _dispositivo_de_request(request, db)).sin_asignacion
 
 
 def _es_maestra(usuario) -> bool:
@@ -551,11 +571,15 @@ def contexto_base(request: Request, db: Session, actual, **extra) -> dict:
     páginas pasan en `extra` un `usuario` distinto (el que se está
     editando), y el nombre chocaría.
     """
-    menu, menu_pie = menu_visible(db, actual)
+    # Un Vendedor desde un equipo sin local no tiene nada que abrir: sin
+    # menú, y el home muestra el aviso (`dispositivo_no_asignado`).
+    sin_dispositivo = vendedor_sin_dispositivo(request, db, actual)
+    menu, menu_pie = ([], []) if sin_dispositivo else menu_visible(db, actual)
     return {
         "request": request,
         "menu": menu,
         "menu_pie": menu_pie,
+        "dispositivo_no_asignado": sin_dispositivo,
         "usuario_actual": actual,
         # Para los campos que solo decide la Cuenta Maestra (hoy el stock
         # infinito del producto). Va acá y no en cada ruta para que la
@@ -575,7 +599,9 @@ def contexto_base(request: Request, db: Session, actual, **extra) -> dict:
         # del local). La barra está en TODAS las pantallas mobile —ventas,
         # cambios, remitos—, que arman su contexto por caminos distintos:
         # por eso va acá y no en cada uno.
-        "puede_ver_caja": resolver_permiso(db, actual.id, Modulo.CAJA, "ver"),
+        "puede_ver_caja": (
+            not sin_dispositivo and resolver_permiso(db, actual.id, Modulo.CAJA, "ver")
+        ),
         # El botón "Nueva venta" de la misma barra: sin turno abierto en el
         # local se dibuja apagado. Mismo motivo que `puede_ver_caja` para
         # vivir acá.
@@ -655,10 +681,15 @@ async def index(
     if _es_dispositivo_de_local(_dispositivo_de_request(request, db)):
         return RedirectResponse("/ventas", status_code=303)
 
+    from app.core.device_scope import MENSAJE_PERFIL_SIN_DISPOSITIVO
+
     return templates.TemplateResponse(
         request,
         "pages/index.html",
-        contexto_base(request, db, usuario, titulo="Inicio", ruta_activa="/"),
+        contexto_base(
+            request, db, usuario, titulo="Inicio", ruta_activa="/",
+            mensaje_sin_dispositivo=MENSAJE_PERFIL_SIN_DISPOSITIVO,
+        ),
     )
 
 

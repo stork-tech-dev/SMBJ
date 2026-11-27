@@ -169,6 +169,14 @@ El aviso aparece solo con la contraseña correcta: a quien no la sabe, el sistem
 
 ---
 
+## Vendedores en un equipo sin local asignado
+
+Un usuario con perfil **Vendedor** solo puede trabajar desde un equipo (computadora o celular) **aprobado y asignado a un local**. Si entra desde un navegador que no está registrado, que está desactivado o que todavía no tiene local, el sistema no le muestra el menú ni ninguna pantalla: solo el inicio, con el aviso **"Dispositivo no asignado para ese perfil. Validar con los administradores"**. Si intenta abrir otra dirección, vuelve al inicio.
+
+Para habilitarlo, un administrador tiene que activar ese equipo y asignarle el local desde la administración de dispositivos. Los demás perfiles (Supervisor, Dueño, Cuenta Maestra, etc.) pueden entrar desde cualquier equipo.
+
+---
+
 ## Gestión de roles (Cuenta Maestra)
 
 Solo la Cuenta Maestra puede crear y editar roles.

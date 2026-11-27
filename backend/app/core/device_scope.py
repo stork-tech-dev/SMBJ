@@ -75,6 +75,12 @@ MENSAJE_SIN_ASIGNACION = (
     "Este dispositivo no tiene un local asignado. Contactá al administrador."
 )
 
+# El home de un Vendedor que entra desde un equipo sin local asignado
+# (sin registrar, desactivado o sin punto de venta): no tiene menú, solo esto.
+MENSAJE_PERFIL_SIN_DISPOSITIVO = (
+    "Dispositivo no asignado para ese perfil. Validar con los administradores"
+)
+
 
 def get_punto_de_venta_scope(
     usuario: Usuario, device: Dispositivo | None
