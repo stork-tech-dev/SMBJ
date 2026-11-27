@@ -88,9 +88,9 @@ def xls_movimientos(datos: dict) -> bytes:
     t = _Tabla()
     # Arriba, el total del día por medio de pago (todos los turnos).
     for f in datos.get("ingresos_por_medio_dia", []):
-        t.fila(["Total del día", "", f["medio_de_pago"], "", f["total"], ""], negrita=True)
+        t.fila(["Total del día", "", f["medio_de_pago"], "", "", f["total"], ""], negrita=True)
     if datos.get("ingresos_por_medio_dia"):
-        t.fila(["Total del día", "", "Ingresos del día", "", datos["ingresos_dia"], ""],
+        t.fila(["Total del día", "", "Ingresos del día", "", "", datos["ingresos_dia"], ""],
                negrita=True)
     for turno in datos["turnos"]:
         for m in turno["movimientos"]:
@@ -103,14 +103,15 @@ def xls_movimientos(datos: dict) -> bytes:
             else:
                 detalle = m["detalle"]
             t.fila([_turno(turno), _hora(m["timestamp"]), detalle,
-                    m["medio_de_pago"] or "", m["ingreso"] or "", m["egreso"] or ""])
-        t.fila([_turno(turno), "", "Totales del turno", "",
+                    m["medio_de_pago"] or "", m.get("vendedor") or "",
+                    m["ingreso"] or "", m["egreso"] or ""])
+        t.fila([_turno(turno), "", "Totales del turno", "", "",
                 turno["total_ingresos"], turno["total_egresos"]], negrita=True)
-        t.fila([_turno(turno), "", "Efectivo esperado en caja", "",
+        t.fila([_turno(turno), "", "Efectivo esperado en caja", "", "",
                 turno["efectivo_esperado"], ""], negrita=True)
     return t.xls("Movimientos de caja",
-                 ["Turno", "Hora", "Detalle", "Medio de pago", "Ingreso", "Egreso"],
-                 montos=[4, 5], anchos=[34, 8, 40, 20, 14, 14])
+                 ["Turno", "Hora", "Detalle", "Medio de pago", "Vendedora", "Ingreso", "Egreso"],
+                 montos=[5, 6], anchos=[34, 8, 40, 20, 16, 14, 14])
 
 
 def xls_retiros_efectivo(datos: dict) -> bytes:

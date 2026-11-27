@@ -642,3 +642,18 @@ def test_cada_venta_de_movimientos_trae_su_vendedor(db, autor, local, turno, var
     assert m["vendedor"] == autor.username
     # El resto de los movimientos no son de una vendedora.
     assert all(m["vendedor"] is None for m in grupo["movimientos"] if m["tipo"] != "venta")
+
+
+def test_el_excel_de_movimientos_trae_la_vendedora(db, autor, local, turno, variante):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.reports.reportes_caja_excel import xls_movimientos
+
+    _venta_en_efectivo(db, autor, local, variante)
+    hoja = load_workbook(BytesIO(xls_movimientos(servicio.movimientos(db, _hoy(), local.id)))).active
+    filas = [[c.value for c in fila] for fila in hoja.iter_rows()]
+    encabezado = next(f for f in filas if "Vendedora" in f)
+    col = encabezado.index("Vendedora")
+    assert autor.username in [f[col] for f in filas]

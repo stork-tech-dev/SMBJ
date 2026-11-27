@@ -143,8 +143,9 @@ En **Reportes → Reportes de Caja → Movimientos de caja por turno** se ve lo 
 - **Arriba, el total del día por medio de pago**: lo que entró por cada medio (efectivo, tarjetas, transferencias, etc.) sumando **todos los turnos** del día, con la misma barra de colores del celular y, al pie, los **ingresos del día**. No incluye los saldos iniciales de los turnos.
 - **Debajo, cada turno colapsado**: se ve el turno (local y horario), cuántos movimientos tiene y sus totales —ingresos, egresos y efectivo esperado en caja—. Para ver los movimientos uno por uno, hacé clic en la **flecha** al lado del turno; otro clic los oculta.
 - **Ventas anuladas**: se listan en rojo, con el importe tachado, y no suman en los totales (igual que en el celular).
+- **Vendedora**: en cada venta, una columna al lado del medio de pago muestra el usuario de la vendedora que la registró. En los demás movimientos queda en "—".
 
-**"Exportar a Excel"** baja el reporte completo, con el total del día por medio de pago en las primeras filas.
+**"Exportar a Excel"** baja el reporte completo, con el total del día por medio de pago en las primeras filas y la columna **Vendedora** en cada venta.
 
 ---
 
