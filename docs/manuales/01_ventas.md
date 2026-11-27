@@ -255,6 +255,7 @@ Reglas:
   Dos reglas más:
   - **El producto nuevo tiene que estar en la misma promoción** (su categoría o producto tiene que estar en el alcance). Si no está, el sistema no lo deja agregar: para llevarse otra cosa hay que hacer un cambio común.
   - La promoción se respeta **aunque ya haya vencido o esté apagada**: vale la que tenía el ticket.
+  - Es un cambio **uno por uno**: entran en la promoción tantos productos nuevos como unidades de la promo se devuelven (los más caros). Si se lleva más, los de más se cobran a precio completo.
 
   El ticket tiene que haber tenido un 2x1 o un 3x2. Si se juntan varios tickets, tienen que ser de la misma promoción.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.

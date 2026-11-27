@@ -941,3 +941,20 @@ def test_api_devolver_el_gratis_de_un_2x1(client, db, autor, venta_promo, dispos
     )
     assert r.status_code == 201, r.text
     assert r.json()["tipo_promo"] == "dos_x_uno"
+
+
+def test_los_nuevos_de_mas_no_entran_en_la_promocion(
+    db, autor, local, venta_promo, crear_variante
+):
+    """
+    Devuelve una unidad y se lleva dos: entra al 2x1 la más cara ($700) y la
+    otra ($600) se cobra entera. Si entraran las dos, el cliente se llevaría
+    una compra nueva con la promoción.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    nuevos = [crear_variante("Anillo 700", "700"), crear_variante("Anillo 600", "600")]
+    cambio = _cambio_promo(db, autor, local, venta, [_gratis(venta)], nuevos)
+
+    assert _diferencia(db, cambio) == Decimal("600")

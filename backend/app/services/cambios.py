@@ -264,7 +264,14 @@ def _rearmar_promocion(db: Session, cambio: Cambio, promo: Promocion) -> None:
 
     ids_devueltos = {d.venta_item_id for d in devueltos}
     pagado = sum((Decimal(i.precio_final) for i in grupo), Decimal("0"))
-    total_nuevo = sum((Decimal(n.precio_actual) for n in cambio.items_nuevos), Decimal("0"))
+    # Entran al rearmado tantos nuevos como unidades de la promoción se
+    # devuelven: es un cambio, no una compra nueva con la promo (que puede
+    # estar vencida). Entran los más caros, lo que más le conviene al
+    # cliente; los de más se cobran enteros (no suman al crédito).
+    en_rearmado = sorted(
+        cambio.items_nuevos, key=lambda n: -Decimal(n.precio_actual)
+    )[: len(devueltos)]
+    total_nuevo = sum((Decimal(n.precio_actual) for n in en_rearmado), Decimal("0"))
 
     quedan = [
         SimpleNamespace(precio_unitario=Decimal(i.precio_unitario), orden=k)
@@ -272,7 +279,7 @@ def _rearmar_promocion(db: Session, cambio: Cambio, promo: Promocion) -> None:
     ]
     nuevos = [
         SimpleNamespace(precio_unitario=Decimal(n.precio_actual), orden=len(grupo) + k)
-        for k, n in enumerate(cambio.items_nuevos)
+        for k, n in enumerate(en_rearmado)
     ]
     rearmado = quedan + nuevos
     gratis = servicio_promociones.elegir_unidades_gratis(rearmado, promo)
