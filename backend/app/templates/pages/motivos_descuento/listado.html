@@ -50,6 +50,22 @@
             </span>
         </div>
 
+        <div class="relative w-full sm:w-auto">
+            <select x-model="filtros.seleccionable_por_vendedor" @change="cargar()"
+                    aria-label="Lo ve el vendedor"
+                    class="h-control w-full sm:w-[15rem] pl-4 pr-10 text-sm font-semibold bg-surface
+                           border-2 border-borde rounded-input appearance-none
+                           focus:outline-none focus:border-primary"
+                    :class="filtros.seleccionable_por_vendedor ? 'text-texto' : 'text-texto-disabled'">
+                <option value="">Vendedor (todos)</option>
+                <option value="true">Lo ve el vendedor</option>
+                <option value="false">No lo ve el vendedor</option>
+            </select>
+            <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                {{ icono('chevron') }}
+            </span>
+        </div>
+
         <button type="button" @click="limpiar()"
                 class="h-boton px-4 rounded-input text-sm text-texto-muted border border-borde
                        hover:border-primary hover:text-primary">Limpiar filtros</button>
@@ -75,6 +91,8 @@
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">
                             Cuotas sin interés
                         </th>
+                        <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Vendedor</th>
+                        <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Vigencia</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Estado</th>
                         <th class="px-8 pt-8 pb-4 text-right"><span class="sr-only">Acciones</span></th>
                     </tr>
@@ -89,6 +107,8 @@
                                     <span x-text="m.nombre"></span>
                                     <span x-show="m.es_descuento_empleada" x-cloak
                                           class="ml-2 px-2 py-0.5 rounded-pill bg-accent text-white text-xs">Empleadas</span>
+                                    <span x-show="m.es_descuento_cumpleanos" x-cloak
+                                          class="ml-2 px-2 py-0.5 rounded-pill bg-accent text-white text-xs">Cumpleaños</span>
                                     {# Ícono de nota: visible solo si hay nota #}
                                     <span x-show="m.nota" class="relative group/nota inline-flex">
                                         <span class="cursor-help text-texto-muted hover:text-primary">
@@ -113,6 +133,13 @@
                                               ? 'text-success' : 'text-texto-muted'"
                                       x-text="m.habilita_cuotas_sin_interes ? 'Sí' : 'No'"></span>
                             </td>
+                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                                <span class="text-xs font-medium"
+                                      :class="m.seleccionable_por_vendedor ? 'text-success' : 'text-danger'"
+                                      x-text="m.seleccionable_por_vendedor ? 'Lo ve' : 'No lo ve'"></span>
+                            </td>
+                            <td class="px-4 py-3 align-middle text-sm whitespace-nowrap tabular-nums"
+                                x-text="vigencia(m)"></td>
                             <td class="px-4 py-3 align-middle">
                                 <span class="text-xs font-medium"
                                       :class="m.activo ? 'text-success' : 'text-danger'"
@@ -139,7 +166,7 @@
                     </template>
 
                     <tr x-show="!motivos.length && !cargando">
-                        <td colspan="5" class="px-8 py-16 text-center text-texto-muted">
+                        <td colspan="7" class="px-8 py-16 text-center text-texto-muted">
                             Sin resultados.
                         </td>
                     </tr>
@@ -241,6 +268,19 @@
                         <span class="block text-xs text-texto-disabled">
                             Es el que se aplica cuando una empleada retira mercadería. Solo
                             un motivo puede tenerlo, y necesita un porcentaje sugerido.
+                        </span>
+                    </span>
+                </label>
+
+                {# Visibilidad para el rol Vendedor en la lista del "%" #}
+                <label class="flex items-start gap-3 min-h-toque">
+                    <input type="checkbox" x-model="form.no_seleccionable"
+                           class="mt-1 w-5 h-5 accent-[color:var(--color-primary)]">
+                    <span>
+                        <span class="text-base text-texto">No seleccionable por vendedor</span>
+                        <span class="block text-xs text-texto-disabled">
+                            No aparece en la lista del % para el rol Vendedor, y no lo puede
+                            aplicar. Supervisoras y dueños sí lo ven.
                         </span>
                     </span>
                 </label>

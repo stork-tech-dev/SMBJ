@@ -36,6 +36,7 @@ from app.core.utils import (
     sin_tildes,
     sin_tildes_sql,
 )
+from app.core.permisos import ROL_VENDEDOR
 from app.models.usuario import Usuario
 from app.models.venta import MotivoDescuento, MotivoRestriccion
 from app.services import configuracion as servicio_configuracion
@@ -164,8 +165,26 @@ def obtener_motivo(db: Session, motivo_id: int) -> MotivoDescuento:
     return motivo
 
 
+def es_vendedor(usuario: Usuario) -> bool:
+    return usuario.rol is not None and usuario.rol.nombre == ROL_VENDEDOR
+
+
+def motivos_para(db: Session, usuario: Usuario) -> list[MotivoDescuento]:
+    """
+    Los motivos que este usuario puede elegir en el "%" de la venta: los
+    activos, y para el rol Vendedor solo los seleccionables por vendedor.
+    """
+    motivos = listar_motivos(db, activo=True)
+    if es_vendedor(usuario):
+        return [m for m in motivos if m.seleccionable_por_vendedor]
+    return motivos
+
+
 def resolver_porcentaje(
-    db: Session, motivo: MotivoDescuento, porcentaje: Decimal | int | None
+    db: Session,
+    motivo: MotivoDescuento,
+    porcentaje: Decimal | int | None,
+    autor: Usuario,
 ) -> tuple[Decimal, bool]:
     """
     Qué porcentaje se aplica y si la vendedora se apartó del sugerido.
@@ -178,7 +197,16 @@ def resolver_porcentaje(
 
     Un motivo sin sugerido obliga a elegir: no hay un default razonable que
     inventar.
+
+    Un motivo no seleccionable por vendedor se rechaza si lo aplica un
+    Vendedor: ocultarlo de la lista no alcanza, la API se puede llamar sin
+    la pantalla.
     """
+    if es_vendedor(autor) and not motivo.seleccionable_por_vendedor:
+        raise ReglaDeNegocio(
+            f"El motivo '{motivo.nombre}' no lo puede elegir un vendedor: "
+            "pedíselo a una supervisora"
+        )
     if not motivo.activo:
         raise ReglaDeNegocio(
             f"El motivo '{motivo.nombre}' está inactivo: no se puede usar en "
@@ -213,6 +241,7 @@ def listar_motivos(
     nombre: str | None = None,
     activo: bool | None = None,
     habilita_cuotas_sin_interes: bool | None = None,
+    seleccionable_por_vendedor: bool | None = None,
 ) -> list[MotivoDescuento]:
     """El catálogo con los filtros del Principio 5. Tabla chica: sin paginar."""
     consulta = select(MotivoDescuento)
@@ -226,6 +255,10 @@ def listar_motivos(
     if habilita_cuotas_sin_interes is not None:
         consulta = consulta.where(
             MotivoDescuento.habilita_cuotas_sin_interes.is_(habilita_cuotas_sin_interes)
+        )
+    if seleccionable_por_vendedor is not None:
+        consulta = consulta.where(
+            MotivoDescuento.seleccionable_por_vendedor.is_(seleccionable_por_vendedor)
         )
 
     return list(db.execute(consulta.order_by(MotivoDescuento.nombre)).scalars().all())
@@ -288,6 +321,7 @@ def crear_motivo(
     porcentaje_sugerido: Decimal | None = None,
     habilita_cuotas_sin_interes: bool = False,
     es_descuento_empleada: bool = False,
+    seleccionable_por_vendedor: bool = True,
     fecha_inicio=None,
     fecha_fin=None,
     restricciones: list[dict] | None = None,
@@ -316,6 +350,7 @@ def crear_motivo(
         porcentaje_sugerido=sugerido,
         habilita_cuotas_sin_interes=habilita_cuotas_sin_interes,
         es_descuento_empleada=es_descuento_empleada,
+        seleccionable_por_vendedor=seleccionable_por_vendedor,
         activo=True,
         fecha_inicio=fecha_inicio,
         fecha_fin=fecha_fin,
@@ -351,6 +386,7 @@ def editar_motivo(
     editar_sugerido: bool = False,
     habilita_cuotas_sin_interes: bool | None = None,
     es_descuento_empleada: bool | None = None,
+    seleccionable_por_vendedor: bool | None = None,
     activo: bool | None = None,
     fecha_inicio=None,
     fecha_fin=None,
@@ -391,6 +427,8 @@ def editar_motivo(
         if es_descuento_empleada and not motivo.es_descuento_empleada:
             _validar_unico_de_empleada(db, excluir_id=motivo.id)
         motivo.es_descuento_empleada = es_descuento_empleada
+    if seleccionable_por_vendedor is not None:
+        motivo.seleccionable_por_vendedor = seleccionable_por_vendedor
 
     if activo is not None:
         motivo.activo = activo

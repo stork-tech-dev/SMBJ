@@ -20,7 +20,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.device_scope import DeviceScope
-from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_VENDEDOR
+from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_SUPERVISOR, ROL_VENDEDOR
 from app.models.cliente import PuntoCliente, TipoPunto
 from app.models.configuracion import ConfiguracionSistema
 from app.models.dispositivo import Dispositivo
@@ -300,6 +300,60 @@ def test_porcentaje_modificado_queda_registrado(db, autor, venta, crear_variante
         db, autor, venta, item.id, motivo_id=motivo.id, porcentaje=Decimal("30")
     )
     assert item.porcentaje_modificado is True
+
+
+def test_motivo_nuevo_es_seleccionable_por_vendedor_y_se_puede_sacar(db, autor):
+    motivo = servicio_descuentos.crear_motivo(db, autor, nombre="Gerencia")
+    assert motivo.seleccionable_por_vendedor is True
+
+    servicio_descuentos.editar_motivo(db, autor, motivo.id, seleccionable_por_vendedor=False)
+    assert motivo.seleccionable_por_vendedor is False
+    assert servicio_descuentos.listar_motivos(db, seleccionable_por_vendedor=False) == [motivo]
+    assert motivo not in servicio_descuentos.listar_motivos(db, seleccionable_por_vendedor=True)
+
+
+def test_un_vendedor_no_aplica_un_motivo_no_seleccionable(
+    db, autor, venta, crear_variante, crear_usuario
+):
+    """Ocultarlo de la lista no alcanza: la API se puede llamar sin la pantalla."""
+    motivo = servicio_descuentos.crear_motivo(
+        db, autor, nombre="Gerencia", porcentaje_sugerido=Decimal("20"),
+        seleccionable_por_vendedor=False,
+    )
+    variante = crear_variante("Anillo", "10000")
+    item, _ = servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+
+    vendedora = crear_usuario("vende", ROL_VENDEDOR)
+    with pytest.raises(ReglaDeNegocio, match="no lo puede elegir un vendedor"):
+        servicio.aplicar_descuento_item(db, vendedora, venta, item.id, motivo_id=motivo.id)
+
+    supervisora = crear_usuario("super", ROL_SUPERVISOR)
+    servicio.aplicar_descuento_item(db, supervisora, venta, item.id, motivo_id=motivo.id)
+    assert item.motivo_descuento_id == motivo.id
+
+
+def test_la_lista_del_porcentaje_oculta_al_vendedor_los_no_seleccionables(
+    client, db, autor, crear_usuario, dar_permiso, roles
+):
+    servicio_descuentos.crear_motivo(db, autor, nombre="Aniversario")
+    servicio_descuentos.crear_motivo(
+        db, autor, nombre="Gerencia", seleccionable_por_vendedor=False
+    )
+    crear_usuario("vende", ROL_VENDEDOR)
+    crear_usuario("super", ROL_SUPERVISOR)
+    for rol in (ROL_VENDEDOR, ROL_SUPERVISOR):
+        dar_permiso(rol_id=roles[rol].id, modulo="ventas", ver=True)
+    db.commit()
+
+    def nombres(usuario):
+        client.post("/api/v1/auth/login", json={"username": usuario, "password": "Test1234!"})
+        motivos = client.get("/api/v1/ventas/opciones-descuento").json()["motivos"]
+        return {m["nombre"] for m in motivos}
+
+    del_vendedor = nombres("vende")
+    assert "Aniversario" in del_vendedor and "Gerencia" not in del_vendedor
+    client.cookies.clear()
+    assert {"Aniversario", "Gerencia"} <= nombres("super")
 
 
 def test_motivo_sin_sugerido_obliga_a_elegir(db, autor, venta, crear_variante):

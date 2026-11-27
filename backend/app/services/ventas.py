@@ -626,7 +626,9 @@ def aplicar_descuento_item(
         )
 
     motivo = servicio_descuentos.obtener_motivo(db, motivo_id)
-    elegido, modificado = servicio_descuentos.resolver_porcentaje(db, motivo, porcentaje)
+    elegido, modificado = servicio_descuentos.resolver_porcentaje(
+        db, motivo, porcentaje, autor
+    )
 
     descuento_producto = Decimal(item.variante.producto.descuento_producto)
     servicio_descuentos.validar_tope(db, descuento_producto, elegido)

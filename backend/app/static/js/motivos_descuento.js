@@ -21,13 +21,17 @@ function abmMotivosDescuento() {
         porcentajes: [],
         catalogos: { puntos_de_venta: [], medios_de_pago: [] },
         cargando: false,
-        filtros: { nombre: '', habilita_cuotas_sin_interes: '', activo: 'true' },
+        filtros: {
+            nombre: '', habilita_cuotas_sin_interes: '', seleccionable_por_vendedor: '',
+            activo: 'true',
+        },
 
         form: {
             abierto: false, guardando: false, id: null,
             nombre: '', nota: '', porcentaje_sugerido: '',
             habilita_cuotas_sin_interes: false,
             es_descuento_empleada: false,
+            no_seleccionable: false,
             fecha_inicio: '', fecha_fin: '',
             sucursales: [],   // array de {id, nombre}
             medios_pago: [],  // array de {id, nombre}
@@ -39,6 +43,22 @@ function abmMotivosDescuento() {
                 minimumFractionDigits: 0,
                 maximumFractionDigits: 2,
             })}%`;
+        },
+
+        // "2026-11-27" → "27/11/2026". Partiendo el texto y no con Date: una
+        // fecha sin hora, leída como UTC, se corre un día en Argentina.
+        fecha(iso) {
+            const [a, m, d] = iso.split('-');
+            return `${d}/${m}/${a}`;
+        },
+
+        vigencia(m) {
+            if (m.fecha_inicio && m.fecha_fin) {
+                return `${this.fecha(m.fecha_inicio)} – ${this.fecha(m.fecha_fin)}`;
+            }
+            if (m.fecha_inicio) return `Desde ${this.fecha(m.fecha_inicio)}`;
+            if (m.fecha_fin) return `Hasta ${this.fecha(m.fecha_fin)}`;
+            return 'Siempre';
         },
 
         async cargar() {
@@ -75,7 +95,10 @@ function abmMotivosDescuento() {
         },
 
         limpiar() {
-            this.filtros = { nombre: '', habilita_cuotas_sin_interes: '', activo: 'true' };
+            this.filtros = {
+                nombre: '', habilita_cuotas_sin_interes: '', seleccionable_por_vendedor: '',
+                activo: 'true',
+            };
             this.cargar();
         },
 
@@ -85,6 +108,7 @@ function abmMotivosDescuento() {
                 nombre: '', nota: '', porcentaje_sugerido: '',
                 habilita_cuotas_sin_interes: false,
                 es_descuento_empleada: false,
+                no_seleccionable: false,
                 fecha_inicio: '', fecha_fin: '',
                 sucursales: [], medios_pago: [],
             };
@@ -103,6 +127,7 @@ function abmMotivosDescuento() {
                     m.porcentaje_sugerido === null ? '' : String(Number(m.porcentaje_sugerido)),
                 habilita_cuotas_sin_interes: m.habilita_cuotas_sin_interes,
                 es_descuento_empleada: m.es_descuento_empleada,
+                no_seleccionable: !m.seleccionable_por_vendedor,
                 fecha_inicio: m.fecha_inicio || '',
                 fecha_fin:    m.fecha_fin    || '',
                 // Reconstruir sucursales y medios desde las restricciones
@@ -172,6 +197,7 @@ function abmMotivosDescuento() {
                             : Number(this.form.porcentaje_sugerido),
                     habilita_cuotas_sin_interes: this.form.habilita_cuotas_sin_interes,
                     es_descuento_empleada: this.form.es_descuento_empleada,
+                    seleccionable_por_vendedor: !this.form.no_seleccionable,
                     fecha_inicio: this.form.fecha_inicio || null,
                     fecha_fin:    this.form.fecha_fin    || null,
                     restricciones,

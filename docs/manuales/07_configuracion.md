@@ -76,9 +76,14 @@ Accedé desde: **Configuración → Motivos de descuento**.
 2. Ingresá el nombre del motivo.
 3. Indicá si el motivo **habilita cuotas sin interés** (ej: el descuento de empleado puede incluir cuotas sin recargo).
 4. Opcionalmente, ingresá un **porcentaje sugerido** (en múltiplos de 5: 5%, 10%, 15%...).
-5. Hacé clic en **"Crear"**.
+5. Si el descuento lo tiene que dar alguien con más responsabilidad, marcá **"No seleccionable por vendedor"**: el motivo no aparece en la lista del **%** de la venta para el rol Vendedor, y tampoco lo puede aplicar. Supervisoras y dueños lo siguen viendo.
+6. Hacé clic en **"Finalizar"**.
 
 > El porcentaje sugerido es solo una preselección para la vendedora; puede cambiarlo al aplicar el descuento si tiene permiso.
+
+### La tabla de motivos
+
+Por cada motivo se ve: nombre (con una marca **Empleadas** o **Cumpleaños** si es el de esos descuentos automáticos, y un ícono con la nota interna si tiene), % sugerido, si habilita cuotas sin interés, si **lo ve el vendedor**, la **vigencia** (o "Siempre") y el estado. Las sucursales y medios de pago a los que se limita se ven al editarlo. Se puede filtrar por nombre, por cuotas sin interés, por si lo ve el vendedor y por activos.
 
 ### Desactivar un motivo
 

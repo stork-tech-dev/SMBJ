@@ -183,7 +183,7 @@ def en_curso(
 )
 def opciones_descuento(
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    usuario=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
 ):
     """
     Lo que la pantalla de descuento necesita para dibujarse.
@@ -191,11 +191,13 @@ def opciones_descuento(
     Los porcentajes salen de acá y no de una constante en el JavaScript: son
     una regla de negocio, y dos listas que puedan separarse terminarían
     ofreciendo un valor que la API rechaza.
+
+    Al rol Vendedor no le llegan los motivos no seleccionables por vendedor.
     """
     return OpcionesDescuento(
         motivos=[
             MotivoDescuentoResponse.model_validate(m)
-            for m in servicio_descuentos.listar_motivos(db, activo=True)
+            for m in servicio_descuentos.motivos_para(db, usuario)
         ],
         porcentajes=servicio_configuracion.porcentajes_descuento(db),
         tope=servicio_configuracion.tope_descuento_venta(db),

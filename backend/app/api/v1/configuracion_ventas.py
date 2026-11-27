@@ -298,6 +298,7 @@ def listar_motivos(
     nombre: str | None = Query(default=None),
     activo: bool | None = Query(default=None),
     habilita_cuotas_sin_interes: bool | None = Query(default=None),
+    seleccionable_por_vendedor: bool | None = Query(default=None),
     db: Session = Depends(get_db),
     _=Depends(requiere_permiso(Modulo.CONFIGURACION, "ver")),
 ):
@@ -306,6 +307,7 @@ def listar_motivos(
         nombre=nombre,
         activo=activo,
         habilita_cuotas_sin_interes=habilita_cuotas_sin_interes,
+        seleccionable_por_vendedor=seleccionable_por_vendedor,
     )
     return [MotivoDescuentoResponse.from_orm_motivo(m) for m in motivos]
 

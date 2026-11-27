@@ -45,6 +45,10 @@ class MotivoDescuentoCrear(BaseModel):
         default=False,
         description="El motivo que se aplica en los retiros de mercadería de empleadas (uno solo)",
     )
+    seleccionable_por_vendedor: bool = Field(
+        default=True,
+        description="FALSE: el rol Vendedor no lo ve en la lista del % ni lo puede aplicar",
+    )
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
     restricciones: list[RestriccionItem] = Field(default_factory=list)
@@ -56,6 +60,7 @@ class MotivoDescuentoEditar(BaseModel):
     porcentaje_sugerido: Decimal | None = None
     habilita_cuotas_sin_interes: bool | None = None
     es_descuento_empleada: bool | None = None
+    seleccionable_por_vendedor: bool | None = None
     activo: bool | None = None
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
@@ -71,6 +76,8 @@ class MotivoDescuentoResponse(BaseModel):
     porcentaje_sugerido: Decimal | None
     habilita_cuotas_sin_interes: bool
     es_descuento_empleada: bool = False
+    es_descuento_cumpleanos: bool = False
+    seleccionable_por_vendedor: bool = True
     activo: bool
     fecha_inicio: date | None
     fecha_fin: date | None
@@ -85,6 +92,8 @@ class MotivoDescuentoResponse(BaseModel):
             porcentaje_sugerido=motivo.porcentaje_sugerido,
             habilita_cuotas_sin_interes=motivo.habilita_cuotas_sin_interes,
             es_descuento_empleada=motivo.es_descuento_empleada,
+            es_descuento_cumpleanos=motivo.es_descuento_cumpleanos,
+            seleccionable_por_vendedor=motivo.seleccionable_por_vendedor,
             activo=motivo.activo,
             fecha_inicio=motivo.fecha_inicio,
             fecha_fin=motivo.fecha_fin,

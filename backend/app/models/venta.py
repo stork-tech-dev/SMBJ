@@ -113,6 +113,13 @@ class MotivoDescuento(Base):
         Boolean, nullable=False, server_default="false"
     )
 
+    # FALSE: el rol Vendedor no lo ve en la lista del "%" ni lo puede aplicar
+    # (Supervisor y dueños sí). Para descuentos que tiene que autorizar
+    # alguien con más responsabilidad que la vendedora.
+    seleccionable_por_vendedor: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
+
     activo: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true", index=True
     )
