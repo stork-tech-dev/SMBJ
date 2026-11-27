@@ -288,7 +288,15 @@ window.pedir = async function (url, opciones = {}) {
     });
     if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
-        throw new Error(err.detail || 'No se pudo completar la operación');
+        // Un `detail` estructurado (p. ej. `cambia_promocion`) trae su texto
+        // en `mensaje` y los datos para que la pantalla decida qué hacer:
+        // quedan en `e.detalle`.
+        const detalle = err.detail;
+        const texto = typeof detalle === 'string' ? detalle : detalle?.mensaje;
+        const error = new Error(texto || 'No se pudo completar la operación');
+        error.status = resp.status;
+        error.detalle = typeof detalle === 'object' ? detalle : null;
+        throw error;
     }
     return resp.status === 204 ? null : resp.json();
 };

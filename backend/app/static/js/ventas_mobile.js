@@ -330,21 +330,51 @@ function carritoVenta(puedeDescontar = false) {
             }
         },
 
-        async aplicarDescuento() {
+        /* Si el descuento cambia la promoción de la venta (en un 2x1 la
+           unidad paga sale del grupo y el regalo se cobra), la API no lo
+           aplica y responde `cambia_promocion` con los dos totales: se
+           pregunta antes. Aceptar lo repite confirmado; cancelar deja la
+           promoción como estaba. */
+        async aplicarDescuento(confirmar = false) {
+            const pedido = {
+                item_id: this.descuento.item_id,
+                motivo_id: Number(this.descuento.motivo_id),
+                porcentaje: this.descuento.porcentaje,
+                confirmar_cambio_promocion: confirmar,
+            };
             try {
                 this.venta = await pedir(`${API_VENTAS}/${this.venta.id}/descuento`, {
                     method: 'POST',
-                    body: JSON.stringify({
-                        item_id: this.descuento.item_id,
-                        motivo_id: Number(this.descuento.motivo_id),
-                        porcentaje: this.descuento.porcentaje,
-                    }),
+                    body: JSON.stringify(pedido),
                 });
                 this.descuento.abierto = false;
+                this.confirmacion.abierta = false;
                 window.toast('Descuento aplicado', 'exito');
             } catch (e) {
+                if (e.detalle?.codigo === 'cambia_promocion') {
+                    this.avisarCambioPromocion(e.detalle);
+                    return;
+                }
                 window.toast(e.message, 'error');
             }
+        },
+
+        avisarCambioPromocion(d) {
+            const queCambia = d.se_pierde
+                ? `se pierde el ${d.promocion}`
+                : `cambian las condiciones de ${d.promocion}`;
+            this.descuento.abierto = false;
+            this.confirmacion = {
+                abierta: true,
+                titulo: '¿Aplicar el descuento?',
+                mensaje: `Si aplicás este descuento ${queCambia}: el total pasa de `
+                    + `${this.pesos(d.total_actual)} a ${this.pesos(d.total_nuevo)}.`,
+                advertencia: d.se_pierde
+                    ? 'Se pierde la promoción.'
+                    : 'Cambian las condiciones de la promoción.',
+                etiqueta: 'Aplicar igual',
+                accion: () => this.aplicarDescuento(true),
+            };
         },
 
         async quitarDescuento() {

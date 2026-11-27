@@ -458,6 +458,166 @@ def test_promocion_bloquea_descuento_en_el_item(
         )
 
 
+def _motivo10(db, autor):
+    return servicio_descuentos.crear_motivo(
+        db, autor, nombre="Aniversario", porcentaje_sugerido=Decimal("10")
+    )
+
+
+def _cargar(db, autor, venta, crear_variante, precios, nombre="Aro"):
+    for precio in precios:
+        variante = crear_variante(f"{nombre} {precio}", precio)
+        servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+    return sorted(venta.items, key=lambda i: -Decimal(i.precio_unitario))
+
+
+def test_descontar_la_unidad_paga_de_un_2x1_avisa_y_no_toca_la_venta(
+    db, autor, venta, crear_variante, catalogo
+):
+    """
+    En el 2x1 solo la unidad gratis queda `en_promocion`: la paga se podía
+    descontar y el grupo se rompía sin aviso — el cliente pagaba más.
+    """
+    categoria, _ = catalogo
+    _promo(db, autor, categoria, TipoPromocion.DOS_X_UNO, "2x1 Plata")
+    motivo = _motivo10(db, autor)
+    cara, barata = _cargar(db, autor, venta, crear_variante, ("38000", "18000"))
+    assert Decimal(venta.total) == Decimal("38000")
+
+    with pytest.raises(servicio.PerderiaPromocion) as aviso:
+        servicio.aplicar_descuento_item(db, autor, venta, cara.id, motivo_id=motivo.id)
+
+    assert aviso.value.se_pierde is True
+    assert aviso.value.promocion == "2x1 Plata"
+    assert aviso.value.total_actual == Decimal("38000")
+    assert aviso.value.total_nuevo > Decimal("38000")
+    # La venta quedó como estaba: promoción, precios y total.
+    db.refresh(venta)
+    assert venta.promocion_id is not None
+    assert Decimal(venta.total) == Decimal("38000")
+    assert Decimal(cara.descuento_item) == 0
+    assert barata.en_promocion is True
+
+
+def test_confirmado_el_descuento_se_aplica_y_la_promocion_cae(
+    db, autor, venta, crear_variante, catalogo
+):
+    categoria, _ = catalogo
+    _promo(db, autor, categoria, TipoPromocion.DOS_X_UNO)
+    motivo = _motivo10(db, autor)
+    cara, _ = _cargar(db, autor, venta, crear_variante, ("38000", "18000"))
+
+    servicio.aplicar_descuento_item(
+        db, autor, venta, cara.id, motivo_id=motivo.id, confirmar_cambio_promocion=True
+    )
+
+    assert venta.promocion_id is None
+    assert Decimal(cara.descuento_item) == Decimal("10")
+    assert Decimal(venta.total) == Decimal("34200") + Decimal("18000")
+
+
+def test_avisa_aunque_la_promocion_siga_con_menos_unidades(
+    db, autor, venta, crear_variante, catalogo
+):
+    """Cuatro productos en un 2x1: descontar uno pago deja un solo grupo."""
+    categoria, _ = catalogo
+    _promo(db, autor, categoria, TipoPromocion.DOS_X_UNO)
+    motivo = _motivo10(db, autor)
+    items = _cargar(db, autor, venta, crear_variante, ("100", "90", "80", "70"))
+
+    with pytest.raises(servicio.PerderiaPromocion) as aviso:
+        servicio.aplicar_descuento_item(db, autor, venta, items[0].id, motivo_id=motivo.id)
+    assert aviso.value.se_pierde is False
+
+
+def test_el_3x2_tambien_avisa(db, autor, venta, crear_variante, catalogo):
+    categoria, _ = catalogo
+    _promo(db, autor, categoria, TipoPromocion.TRES_X_DOS)
+    motivo = _motivo10(db, autor)
+    items = _cargar(db, autor, venta, crear_variante, ("100", "90", "80"), "Dije")
+
+    with pytest.raises(servicio.PerderiaPromocion):
+        servicio.aplicar_descuento_item(db, autor, venta, items[0].id, motivo_id=motivo.id)
+
+
+def test_un_descuento_que_no_toca_la_promocion_no_avisa(
+    db, autor, venta, crear_variante, catalogo
+):
+    """Tres productos en un 2x1: el más barato sobra, no completa ningún grupo, y
+    descontarlo no cambia la promoción."""
+    categoria, _ = catalogo
+    _promo(db, autor, categoria, TipoPromocion.DOS_X_UNO)
+    motivo = _motivo10(db, autor)
+    items = _cargar(db, autor, venta, crear_variante, ("100", "90", "60"))
+
+    servicio.aplicar_descuento_item(db, autor, venta, items[-1].id, motivo_id=motivo.id)
+    assert Decimal(items[-1].descuento_item) == Decimal("10")
+    assert venta.promocion_id is not None
+
+
+def test_sin_promocion_el_descuento_no_avisa(db, autor, venta, crear_variante):
+    motivo = _motivo10(db, autor)
+    (item,) = _cargar(db, autor, venta, crear_variante, ("1000",))
+
+    servicio.aplicar_descuento_item(db, autor, venta, item.id, motivo_id=motivo.id)
+    assert Decimal(venta.total) == Decimal("900")
+
+
+def test_en_una_promocion_de_porcentaje_el_item_alcanzado_sigue_bloqueado(
+    db, autor, venta, crear_variante, catalogo
+):
+    categoria, _ = catalogo
+    servicio_promociones.crear_promocion(
+        db, autor, nombre="20% Plata", tipo=TipoPromocion.PORCENTAJE,
+        porcentaje_descuento=Decimal("20"),
+        alcances=[{"tipo_alcance": TipoAlcance.CATEGORIA, "referencia_id": categoria.id}],
+    )
+    motivo = _motivo10(db, autor)
+    (item,) = _cargar(db, autor, venta, crear_variante, ("1000",))
+    assert item.en_promocion is True
+
+    with pytest.raises(ReglaDeNegocio, match="ya está en una promoción"):
+        servicio.aplicar_descuento_item(db, autor, venta, item.id, motivo_id=motivo.id)
+
+
+def test_api_el_descuento_que_rompe_la_promocion_da_409_estructurado(
+    client, db, crear_usuario, dar_permiso, roles, local, equipo_en, crear_variante,
+    asegurar_turno, catalogo,
+):
+    from app.core.permisos import Recurso
+
+    categoria, _ = catalogo
+    admin = crear_usuario("jefa", ROL_CUENTA_MAESTRA)
+    _promo(db, admin, categoria, TipoPromocion.DOS_X_UNO, "2x1 Plata")
+    motivo = _motivo10(db, admin)
+    asegurar_turno(local.id, admin.id)
+    variantes = [crear_variante(f"Aro {p}", p) for p in ("38000", "18000")]
+    db.commit()
+
+    client.cookies.set("device_uuid", equipo_en(local))
+    client.post("/api/v1/auth/login", json={"username": "jefa", "password": "Test1234!"})
+    venta_id = client.post("/api/v1/ventas", json={"variante_id": variantes[0].id}).json()["venta"]["id"]
+    datos = client.post(
+        f"/api/v1/ventas/{venta_id}/items", json={"variante_id": variantes[1].id}
+    ).json()["venta"]
+    cara = next(i for i in datos["items"] if Decimal(i["precio_lista"]) == Decimal("38000"))
+
+    pedido = {"item_id": cara["id"], "motivo_id": motivo.id}
+    resp = client.post(f"/api/v1/ventas/{venta_id}/descuento", json=pedido)
+    assert resp.status_code == 409
+    detalle = resp.json()["detail"]
+    assert detalle["codigo"] == "cambia_promocion"
+    assert detalle["se_pierde"] is True
+    assert Decimal(detalle["total_actual"]) == Decimal("38000")
+
+    resp = client.post(
+        f"/api/v1/ventas/{venta_id}/descuento",
+        json={**pedido, "confirmar_cambio_promocion": True},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["promocion"] is None
+
+
 def test_quitar_un_item_recalcula_la_promocion(
     db, autor, venta, crear_variante, catalogo
 ):

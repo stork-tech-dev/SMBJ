@@ -814,6 +814,10 @@ def aplicar_descuento(
     una decisión comercial y no todas las vendedoras la tienen.
 
     `motivo_id` en NULL saca el descuento del ítem.
+
+    Si el descuento cambia la promoción de la venta, 409 con un `detail`
+    estructurado (`codigo: cambia_promocion` y los dos totales) y la venta
+    sin tocar; repetir con `confirmar_cambio_promocion: true` lo aplica.
     """
     venta = _venta(db, venta_id, scope)
     try:
@@ -824,10 +828,23 @@ def aplicar_descuento(
             datos.item_id,
             motivo_id=datos.motivo_id,
             porcentaje=datos.porcentaje,
+            confirmar_cambio_promocion=datos.confirmar_cambio_promocion,
             ip_origen=ip_de_request(request),
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.PerderiaPromocion as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "codigo": "cambia_promocion",
+                "mensaje": str(exc),
+                "promocion": exc.promocion,
+                "se_pierde": exc.se_pierde,
+                "total_actual": str(exc.total_actual),
+                "total_nuevo": str(exc.total_nuevo),
+            },
+        ) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 

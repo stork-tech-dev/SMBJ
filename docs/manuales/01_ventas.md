@@ -83,6 +83,8 @@ Si tenés permiso:
 2. Elegí el **motivo** (es obligatorio). Si el motivo tiene un porcentaje fijo, se aplica ese; si no, elegilo de la lista.
 3. Tocá **"Aplicar"**.
 
+> **Descuento y promoción**: un producto que ya va gratis o con descuento por una promoción no admite otro descuento. En un **2x1** o **3x2**, si descontás uno de los productos que se pagan, ese producto sale del grupo y la promoción puede caerse o cubrir menos productos. Antes de aplicarlo, el sistema avisa: *"Si aplicás este descuento se pierde el 2x1: el total pasa de $38.000 a $56.000"*. Con **"Aplicar igual"** se aplica el descuento con el total nuevo; con **"Cancelar"** no se aplica y la promoción sigue como estaba.
+
 #### Cobrar
 
 1. En el carrito, tocá **"Cerrar Venta"**.

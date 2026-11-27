@@ -578,6 +578,37 @@ def asociar_cliente(
     return venta
 
 
+class PerderiaPromocion(ReglaDeNegocio):
+    """
+    El descuento pedido cambia la promoción de la venta: la hace caer, le
+    saca unidades o hace que convenga otra. No se aplica hasta que la
+    vendedora lo confirma (`confirmar_cambio_promocion`).
+
+    Lleva los datos crudos para que la pantalla arme el aviso con su formato
+    de pesos (Principio 1): el texto de la excepción es para quien llama a la
+    API sin pantalla.
+    """
+
+    def __init__(self, promocion: str, se_pierde: bool, total_actual: Decimal,
+                 total_nuevo: Decimal):
+        self.promocion = promocion
+        self.se_pierde = se_pierde
+        self.total_actual = total_actual
+        self.total_nuevo = total_nuevo
+        accion = f"se pierde la promoción {promocion}" if se_pierde else (
+            f"cambian las condiciones de la promoción {promocion}"
+        )
+        super().__init__(
+            f"Si aplicás este descuento {accion}: el total pasa de "
+            f"${total_actual} a ${total_nuevo}"
+        )
+
+
+def _foto_promocion(venta: Venta) -> tuple:
+    """Qué promoción tiene la venta y qué unidades cubre: lo que un descuento no debe cambiar a ciegas."""
+    return venta.promocion_id, frozenset(i.id for i in venta.items if i.en_promocion)
+
+
 def aplicar_descuento_item(
     db: Session,
     autor: Usuario,
@@ -586,6 +617,7 @@ def aplicar_descuento_item(
     *,
     motivo_id: int | None,
     porcentaje: Decimal | None = None,
+    confirmar_cambio_promocion: bool = False,
     ip_origen: str | None = None,
 ) -> VentaItem:
     """
@@ -599,6 +631,14 @@ def aplicar_descuento_item(
       1. El ítem no puede estar en promoción (serían dos beneficios).
       2. El porcentaje tiene que estar en la lista (nada de campo libre).
       3. La suma con el descuento propio del producto no puede pasar del tope.
+
+    Y un aviso: en una promoción de grupo (2x1, 3x2) solo la unidad que va
+    gratis queda marcada `en_promocion`, así que la que se paga sí se puede
+    descontar — pero un ítem con descuento sale del agrupamiento, el grupo
+    queda incompleto y el regalo se cobra. Si el descuento cambia la
+    promoción (la hace caer, le saca unidades o conviene otra), se prueba en
+    un savepoint, se deshace y se lanza `PerderiaPromocion` con los dos
+    totales. Con `confirmar_cambio_promocion` se aplica igual.
     """
     _exigir_en_curso(venta)
 
@@ -633,12 +673,30 @@ def aplicar_descuento_item(
     descuento_producto = Decimal(item.variante.producto.descuento_producto)
     servicio_descuentos.validar_tope(db, descuento_producto, elegido)
 
+    # Se prueba en un savepoint: si cambia la promoción y no vino confirmado,
+    # el rollback deja la venta exactamente como estaba (precios, promoción
+    # y pagos, que `_recalcular` descarta cuando cambia el total).
+    foto = _foto_promocion(venta)
+    nombre_promocion = venta.promocion.nombre if venta.promocion_id else None
+    total_actual = Decimal(venta.total)
+    db.flush()
+    punto = db.begin_nested()
+
     item.motivo_descuento_id = motivo.id
     item.descuento_item = elegido
     item.porcentaje_modificado = modificado
     db.flush()
 
     _recalcular(db, venta)
+
+    cambio_promocion = foto[0] is not None and _foto_promocion(venta) != foto
+    if cambio_promocion and not confirmar_cambio_promocion:
+        aviso = PerderiaPromocion(
+            nombre_promocion, venta.promocion_id is None, total_actual, Decimal(venta.total)
+        )
+        punto.rollback()
+        raise aviso
+    punto.commit()
 
     registrar_auditoria(
         db,
@@ -652,6 +710,7 @@ def aplicar_descuento_item(
             "porcentaje": elegido,
             "porcentaje_modificado": modificado,
             "precio_final": item.precio_final,
+            "cambio_promocion": cambio_promocion,
         },
         ip_origen=ip_origen,
     )

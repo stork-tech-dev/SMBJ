@@ -205,6 +205,9 @@ class DescuentoAplicar(BaseModel):
     item_id: int
     motivo_id: int | None = None
     porcentaje: Decimal | None = None
+    # Si el descuento cambia la promoción de la venta, la API responde 409
+    # (`codigo: cambia_promocion`); repetirlo con esto en True lo aplica igual.
+    confirmar_cambio_promocion: bool = False
 
 
 class PromocionAplicar(BaseModel):

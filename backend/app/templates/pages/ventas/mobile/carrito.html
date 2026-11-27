@@ -312,9 +312,11 @@
     </div>
     {% endif %}
 
-    {# Agregar un producto sin stock en el local: pide controlar el código. #}
+    {# Agregar un producto sin stock en el local (pide controlar el código), o
+       aplicar un descuento que cambia la promoción (muestra los dos totales). #}
     {{ modal_confirmacion(advertencia='confirmacion.advertencia',
-                          etiqueta_confirmar="'Agregar igual'", tono='primario') }}
+                          etiqueta_confirmar="confirmacion.etiqueta || 'Agregar igual'",
+                          tono='primario') }}
     {% endif %}
 </div>
 {% endblock %}
