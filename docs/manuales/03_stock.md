@@ -172,7 +172,7 @@ Un remito armado queda en estado **"Pendiente"** hasta que se despacha (la merca
 
 1. En el listado, buscá el remito en estado "En camino".
 2. Hacé clic en **"Recibir"**.
-3. **Ingresá el número del remito** (el que dice el papel que vino con la mercadería). Este es el campo de confirmación obligatorio.
+3. **Ingresá el número del remito** (el que dice el papel que vino con la mercadería): completo (*R-000011*) o solo sus **últimos 4 dígitos** (*0011*). Este es el campo de confirmación obligatorio.
 4. Revisá las cantidades recibidas — vienen pre-cargadas con lo enviado. Modificá si recibiste menos.
 5. Agregá notas si hay observaciones.
 6. Hacé clic en **"Confirmar recepción"**.

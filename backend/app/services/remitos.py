@@ -242,6 +242,19 @@ def despachar(
     return remito
 
 
+def numero_confirma(ingresado: str | None, numero: str) -> bool:
+    """
+    Si lo que escribió el local confirma el remito `numero`: el número
+    completo ("R-000011") o sus últimos 4 dígitos ("0011"). El papel trae el
+    número completo, pero en el celular alcanza con el final para escribir
+    rápido. Tienen que ser 4 exactos: "11" no confirma nada.
+    """
+    limpio = (ingresado or "").strip().upper()
+    if limpio == numero.upper():
+        return True
+    return len(limpio) == 4 and limpio.isdigit() and numero[-4:] == limpio
+
+
 def confirmar_recepcion(
     db: Session,
     autor: Usuario,
@@ -261,8 +274,9 @@ def confirmar_recepcion(
     tipear cada línea para el caso habitual invita a equivocarse.
 
     `numero_confirmacion` es el número del remito, el que está impreso en el
-    papel que viaja con la carga. Tenerlo es la prueba de que la mercadería
-    llegó a destino; si no coincide, 403.
+    papel que viaja con la carga, completo o sus últimos 4 dígitos
+    (`numero_confirma`). Tenerlo es la prueba de que la mercadería llegó a
+    destino; si no coincide, 403.
     """
     remito = obtener_remito(db, remito_id)
 
@@ -275,7 +289,7 @@ def confirmar_recepcion(
             "no se puede volver a confirmar"
         )
 
-    if (numero_confirmacion or "").strip().upper() != remito.numero.upper():
+    if not numero_confirma(numero_confirmacion, remito.numero):
         raise CodigoIncorrecto(
             "El número de remito no coincide con el que se está confirmando"
         )

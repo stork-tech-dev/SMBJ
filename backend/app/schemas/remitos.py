@@ -36,8 +36,9 @@ class RemitoConfirmar(BaseModel):
     La recepción.
 
     `numero_confirmacion` es el número del remito, el que viene impreso en el
-    papel que viaja con la carga: tenerlo es la prueba de que la mercadería
-    llegó a destino. Si no coincide, 403.
+    papel que viaja con la carga, completo ("R-000011") o sus últimos 4
+    dígitos ("0011"): tenerlo es la prueba de que la mercadería llegó a
+    destino. Si no coincide, 403.
 
     `items` es opcional: las variantes que no vengan se toman como recibidas
     completas. Lo normal es que todo llegue, y obligar a tipear cada línea

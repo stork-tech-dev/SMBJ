@@ -521,6 +521,42 @@ def test_un_numero_de_confirmacion_incorrecto_no_recibe_nada(
     assert servicio.cantidad_en(db, con_stock.id, local.id) == 0
 
 
+def test_alcanza_con_los_ultimos_4_digitos_del_numero(db, autor, con_stock, cd, local):
+    """Con el papel en la mano, en el celular alcanza con el final del número."""
+    remito = servicio_remitos.crear_remito(
+        db, autor, LIBRE,
+        punto_venta_origen_id=cd.id,
+        punto_venta_destino_id=local.id,
+        items=[{"variante_id": con_stock.id, "cantidad": 10}],
+    )
+    otros = "9999" if remito.numero[-4:] != "9999" else "1234"
+    for incorrecto in (otros, remito.numero[-2:]):
+        with pytest.raises(servicio_remitos.CodigoIncorrecto):
+            servicio_remitos.confirmar_recepcion(
+                db, autor, LIBRE, remito.id, numero_confirmacion=incorrecto, recibidos={}
+            )
+
+    servicio_remitos.confirmar_recepcion(
+        db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero[-4:], recibidos={}
+    )
+    db.flush()
+    assert servicio.cantidad_en(db, con_stock.id, local.id) == 10
+
+
+def test_numero_confirma_completo_o_sus_ultimos_4_digitos():
+    confirma = servicio_remitos.numero_confirma
+    assert confirma("R-000011", "R-000011")
+    assert confirma("  r-000011 ", "R-000011")
+    assert confirma("0011", "R-000011")
+    assert confirma(" 0011 ", "R-000011")
+    assert not confirma("11", "R-000011")
+    assert not confirma("011", "R-000011")
+    assert not confirma("00011", "R-000011")
+    assert not confirma("0012", "R-000011")
+    assert not confirma("", "R-000011")
+    assert not confirma(None, "R-000011")
+
+
 def test_recibir_menos_ajusta_el_origen(db, autor, con_stock, cd, local):
     """
     Cuando se recibe menos de lo enviado la diferencia vuelve al origen: el

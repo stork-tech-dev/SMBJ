@@ -252,17 +252,17 @@
             <label class="block text-sm text-texto mb-1">Número del remito</label>
             <input type="text"
                    x-model="recepcion.numero_confirmacion"
-                   placeholder="Ej: REM-0001"
+                   placeholder="Ej: R-000011 o 0011"
                    autocomplete="off"
                    class="w-full h-boton border rounded-input px-3 text-base"
                    :class="recepcion.numero_confirmacion.trim() ? 'border-borde' : 'border-danger'">
             <p class="mt-1 mb-4 text-sm"
                :class="recepcion.numero_confirmacion.trim() ? 'text-texto-muted' : 'text-danger font-medium'">
                 <span x-show="!recepcion.numero_confirmacion.trim()">
-                    Escribí el número que figura en el papel del remito.
+                    Escribí el número del papel del remito, completo o sus últimos 4 dígitos.
                 </span>
                 <span x-show="recepcion.numero_confirmacion.trim()" x-cloak class="text-texto-muted">
-                    El número del papel que vino con la mercadería.
+                    El número del papel que vino con la mercadería, completo o sus últimos 4 dígitos.
                 </span>
             </p>
 
