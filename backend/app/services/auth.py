@@ -32,6 +32,16 @@ class CredencialesInvalidas(Exception):
     """Usuario o contraseña incorrectos, o usuario/rol inactivo."""
 
 
+class SesionAbiertaEnOtroDispositivo(Exception):
+    """
+    Las credenciales son correctas, pero el usuario ya tiene una sesión
+    abierta en otro dispositivo. Se puede reintentar pidiendo cerrarla.
+    """
+
+
+MENSAJE_SESION_ABIERTA = "Ya hay una sesión abierta en otro dispositivo"
+
+
 # ============================================================================
 # CONTRASEÑAS
 # ============================================================================
@@ -237,6 +247,34 @@ def revocar_sesion(db: Session, refresh_token: str) -> bool:
     return True
 
 
+def sesiones_abiertas(db: Session, usuario_id: int) -> list[Sesion]:
+    """
+    Las sesiones del usuario que siguen vivas: sin revocar, dentro de la
+    ventana de inactividad y antes del tope de días del refresh token. Una
+    compu que se apagó sin cerrar sesión deja de contar sola cuando se le
+    vence la ventana.
+    """
+    ahora_ = ahora_db()
+    return list(db.execute(
+        select(Sesion).where(
+            Sesion.usuario_id == usuario_id,
+            Sesion.revocada.is_(False),
+            Sesion.expira_en > ahora_,
+            Sesion.creada_en > ahora_ - timedelta(days=settings.JWT_REFRESH_TOKEN_DAYS),
+        )
+    ).scalars().all())
+
+
+def _jti_de(refresh_token: str | None) -> str | None:
+    """El `jti` del refresh token del navegador, o None si no hay o no sirve."""
+    if not refresh_token:
+        return None
+    try:
+        return verificar_token(refresh_token, tipo="refresh").get("jti")
+    except TokenInvalido:
+        return None
+
+
 def revocar_sesiones_de_usuario(db: Session, usuario_id: int) -> int:
     """
     Revoca todas las sesiones abiertas de un usuario. Se usa al
@@ -305,17 +343,28 @@ def autenticar_usuario(
     password: str,
     ip_origen: str | None = None,
     punto_de_venta_id: int | None = None,
+    refresh_actual: str | None = None,
+    cerrar_otra_sesion: bool = False,
 ) -> Usuario:
     """
     Verifica credenciales y registra el intento (exitoso o fallido) en
     `historial_accesos` y en `auditoria`. `punto_de_venta_id` es el local
     del dispositivo desde el que se entra (None si no tiene).
 
+    Una sola sesión por usuario, para todos los roles. Si ya tiene una
+    abierta en otro dispositivo, el login se rechaza salvo que se pida
+    `cerrar_otra_sesion`: entonces la otra se revoca (se corta en su próximo
+    request) y queda auditado. La sesión del MISMO navegador
+    (`refresh_actual`, el refresh token de su cookie) no cuenta como otra:
+    se reemplaza sin preguntar. El control va después de la contraseña: a
+    quien no la sabe no se le dice si el usuario está conectado.
+
     No hace commit: lo hace el router, junto con el resto de la operación.
 
     Raises:
         CredencialesInvalidas: siempre con el mismo mensaje genérico, para
             no revelar si el usuario existe.
+        SesionAbiertaEnOtroDispositivo: credenciales bien, otra sesión viva.
     """
     usuario = db.execute(
         select(Usuario).where(Usuario.username == username)
@@ -348,6 +397,33 @@ def autenticar_usuario(
             punto_de_venta_id=punto_de_venta_id, detalle="Rol inactivo"
         )
         raise CredencialesInvalidas("Usuario o contraseña incorrectos")
+
+    jti_propio = _jti_de(refresh_actual)
+    abiertas = sesiones_abiertas(db, usuario.id)
+    otras = [s for s in abiertas if s.jti != jti_propio]
+    if otras and not cerrar_otra_sesion:
+        _registrar_intento(
+            db, usuario, ResultadoAcceso.FALLIDO, ip_origen,
+            punto_de_venta_id=punto_de_venta_id, detalle="Sesión abierta en otro dispositivo"
+        )
+        raise SesionAbiertaEnOtroDispositivo(MENSAJE_SESION_ABIERTA)
+
+    for sesion in abiertas:
+        sesion.revocada = True
+    db.flush()
+    if otras:
+        registrar_auditoria(
+            db,
+            usuario_id=usuario.id,
+            accion="auth.cerrar_otra_sesion",
+            entidad="usuarios",
+            entidad_id=usuario.id,
+            estado_nuevo={
+                "sesiones_cerradas": [s.id for s in otras],
+                "ip_de_la_otra": [s.ip_origen for s in otras],
+            },
+            ip_origen=ip_origen,
+        )
 
     _registrar_intento(
         db, usuario, ResultadoAcceso.EXITOSO, ip_origen, punto_de_venta_id=punto_de_venta_id

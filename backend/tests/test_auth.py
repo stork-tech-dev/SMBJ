@@ -640,3 +640,84 @@ def test_el_access_no_puede_durar_mas_que_la_ventana():
     sesión. Los dos valores viven en `config.py` y nada más los ata.
     """
     assert settings.JWT_ACCESS_TOKEN_MINUTES <= settings.SESION_INACTIVIDAD_MINUTOS
+
+
+# ---------------------------------------------------------------------------
+# Una sola sesión por usuario
+# ---------------------------------------------------------------------------
+
+
+def _login(client, password="Test1234!", **extra):
+    return client.post(
+        "/api/v1/auth/login", json={"username": "juan", "password": password, **extra}
+    )
+
+
+def test_con_una_sesion_abierta_otro_dispositivo_no_entra(client, db, crear_usuario):
+    crear_usuario("juan", ROL_VENDEDOR)
+    assert _login(client).status_code == 200
+
+    client.cookies.clear()  # otro dispositivo: sin las cookies del primero
+    resp = _login(client)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Ya hay una sesión abierta en otro dispositivo"
+    intento = db.execute(
+        select(HistorialAcceso).order_by(HistorialAcceso.id.desc()).limit(1)
+    ).scalar_one()
+    assert intento.resultado == ResultadoAcceso.FALLIDO
+    assert intento.detalle == "Sesión abierta en otro dispositivo"
+
+
+def test_la_contrasena_mal_no_revela_que_hay_una_sesion_abierta(client, crear_usuario):
+    crear_usuario("juan", ROL_VENDEDOR)
+    _login(client)
+    client.cookies.clear()
+
+    resp = _login(client, password="incorrecta")
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Usuario o contraseña incorrectos"
+
+
+def test_cerrar_la_otra_sesion_la_revoca_y_queda_auditado(client, db, crear_usuario):
+    from app.models.sesion import Sesion
+
+    usuario = crear_usuario("juan", ROL_VENDEDOR)
+    _login(client)
+    client.cookies.clear()
+
+    resp = _login(client, cerrar_otra_sesion=True)
+
+    assert resp.status_code == 200
+    sesiones = db.execute(
+        select(Sesion).where(Sesion.usuario_id == usuario.id).order_by(Sesion.id)
+    ).scalars().all()
+    db.refresh(sesiones[0])
+    assert [s.revocada for s in sesiones] == [True, False]
+    assert servicio_auth.sesiones_abiertas(db, usuario.id) == [sesiones[1]]
+    assert db.execute(
+        select(Auditoria).where(Auditoria.accion == "auth.cerrar_otra_sesion")
+    ).scalar_one().entidad_id == usuario.id
+
+
+def test_volver_a_entrar_desde_el_mismo_navegador_no_pregunta(client, crear_usuario):
+    """La sesión del mismo navegador (su cookie) se reemplaza: no es otro dispositivo."""
+    crear_usuario("juan", ROL_VENDEDOR)
+    _login(client)
+
+    assert _login(client).status_code == 200
+
+
+def test_una_sesion_vencida_por_inactividad_no_bloquea(client, db, crear_usuario):
+    """La compu que se apagó sin cerrar sesión deja de contar cuando vence la ventana."""
+    from app.core.utils import ahora_db
+    from app.models.sesion import Sesion
+
+    usuario = crear_usuario("juan", ROL_VENDEDOR)
+    _login(client)
+    for sesion in db.execute(select(Sesion).where(Sesion.usuario_id == usuario.id)).scalars():
+        sesion.expira_en = ahora_db() - timedelta(minutes=1)
+    db.commit()
+    client.cookies.clear()
+
+    assert _login(client).status_code == 200

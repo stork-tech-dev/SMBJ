@@ -6,6 +6,9 @@ from pydantic import BaseModel, Field
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=50)
     password: str = Field(min_length=1, max_length=128)
+    # Si el usuario ya tiene una sesión abierta en otro dispositivo, el login
+    # da 409; repetirlo con esto en True la cierra y entra.
+    cerrar_otra_sesion: bool = False
 
 
 class UsuarioToken(BaseModel):

@@ -760,7 +760,7 @@ def test_listar_autorizadores_solo_activos_y_marcados(db, crear_usuario):
 # ---------------------------------------------------------------------------
 
 
-def _entrar(client, username, dispositivo=None):
+def _entrar(client, username, dispositivo=None, cerrar_otra_sesion=False):
     """Login por la API, desde el dispositivo dado (cookie) o sin ninguno."""
     from config import settings
 
@@ -768,7 +768,9 @@ def _entrar(client, username, dispositivo=None):
     if dispositivo is not None:
         client.cookies.set(settings.DEVICE_COOKIE_NAME, str(dispositivo.uuid))
     resp = client.post(
-        "/api/v1/auth/login", json={"username": username, "password": "Test1234!"}
+        "/api/v1/auth/login",
+        json={"username": username, "password": "Test1234!",
+              "cerrar_otra_sesion": cerrar_otra_sesion},
     )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
@@ -813,7 +815,8 @@ def test_el_local_es_el_del_ultimo_acceso_y_no_uno_anterior(client, db, crear_us
     db.commit()
 
     _entrar(client, "vendedora", celular)
-    _entrar(client, "vendedora")  # después entra desde una PC sin local
+    # Después entra desde una PC sin local (una sola sesión: cierra la del celular).
+    _entrar(client, "vendedora", cerrar_otra_sesion=True)
     headers = _entrar(client, "admin")
 
     assert _local_en_listado(client, headers, "vendedora") is None

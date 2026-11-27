@@ -154,6 +154,21 @@ Podés ver cuándo y desde dónde inició sesión cada usuario:
 
 ---
 
+## Una sola sesión por usuario
+
+Cada usuario puede tener **una sola sesión abierta a la vez**, en cualquier rol (también Cuenta Maestra).
+
+Si alguien intenta entrar con un usuario que ya está usándose en otra computadora o celular, el login muestra **"Ya hay una sesión abierta en otro dispositivo"** (no "contraseña incorrecta") y ofrece el botón **"Cerrar la otra sesión y entrar"**:
+
+- Si lo tocás, la otra sesión se corta: quien esté en ese dispositivo sale del sistema en su próximo movimiento. Queda registrado en la auditoría.
+- Si no, podés cerrar sesión en el otro dispositivo y volver a intentar.
+
+Una sesión que quedó abierta en una compu que se apagó o se olvidó se libera sola a los **30 minutos sin uso**. Volver a entrar desde el **mismo** navegador no pregunta nada.
+
+El aviso aparece solo con la contraseña correcta: a quien no la sabe, el sistema no le dice si el usuario está conectado. En el **Historial de accesos**, ese intento figura como fallido con el detalle *"Sesión abierta en otro dispositivo"*.
+
+---
+
 ## Gestión de roles (Cuenta Maestra)
 
 Solo la Cuenta Maestra puede crear y editar roles.

@@ -43,6 +43,24 @@
             <span x-text="enviando ? 'Ingresando…' : 'Iniciar Sesión'">Iniciar Sesión</span>
         </button>
 
+        {# Una sola sesión por usuario: si hay otra abierta, se ofrece
+           cerrarla. No es un error de los datos, así que no marca los campos. #}
+        <div x-show="sesionAbierta" x-cloak role="alert"
+             class="p-4 rounded-input border-2 border-danger space-y-3">
+            <p class="text-sm font-semibold text-danger">
+                Ya hay una sesión abierta en otro dispositivo
+            </p>
+            <p class="text-sm text-texto-muted">
+                Si la cerrás, quien esté usando ese dispositivo sale del sistema.
+            </p>
+            <button type="button" @click="ingresar(true)" :disabled="enviando"
+                    class="w-full h-control rounded-input border-2 border-danger text-danger
+                           text-base font-semibold hover:bg-danger hover:text-white
+                           disabled:opacity-60">
+                Cerrar la otra sesión y entrar
+            </button>
+        </div>
+
         <p class="text-center text-sm text-texto-muted">
             ¿Olvidé mi contraseña?
             <button type="button" @click="olvide = !olvide"
@@ -89,16 +107,19 @@ function pantallaLogin() {
         // del formulario, que además deja el error al lado de lo que hay
         // que corregir.
         error: '',
+        // El usuario ya tiene una sesión abierta en otro dispositivo (409).
+        sesionAbierta: false,
 
         olvide: false,
         usernameReset: '',
         recuperando: false,
 
-        async ingresar() {
+        async ingresar(cerrarOtra = false) {
             this.enviando = true;
             // Se limpia al reintentar: si no, el rojo quedaría puesto
             // mientras se valida un dato que todavía no sabemos si está mal.
             this.error = '';
+            this.sesionAbierta = false;
             try {
                 const resp = await fetch('/api/v1/auth/login', {
                     method: 'POST',
@@ -107,9 +128,14 @@ function pantallaLogin() {
                     body: JSON.stringify({
                         username: this.username,
                         password: this.password,
+                        cerrar_otra_sesion: cerrarOtra,
                     }),
                 });
 
+                if (resp.status === 409) {
+                    this.sesionAbierta = true;
+                    return;
+                }
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
                     throw new Error(error.detail || 'No se pudo iniciar sesión');

@@ -97,6 +97,10 @@ def login(
 
     Todo intento, exitoso o fallido, queda registrado en
     `historial_accesos` y en `auditoria`.
+
+    Una sola sesión por usuario: si ya tiene una abierta en otro
+    dispositivo, 409 con "Ya hay una sesión abierta en otro dispositivo".
+    Repetir con `cerrar_otra_sesion: true` la cierra y entra.
     """
     ip = ip_de_request(request)
 
@@ -109,7 +113,13 @@ def login(
         usuario = servicio_auth.autenticar_usuario(
             db, datos.username, datos.password, ip,
             punto_de_venta_id=punto.id if punto is not None else None,
+            refresh_actual=request.cookies.get(settings.JWT_REFRESH_COOKIE_NAME),
+            cerrar_otra_sesion=datos.cerrar_otra_sesion,
         )
+    except servicio_auth.SesionAbiertaEnOtroDispositivo as exc:
+        # Mismo criterio que las credenciales: el intento queda registrado.
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except servicio_auth.CredencialesInvalidas as exc:
         # El registro del intento fallido ya quedó en la sesión: se commitea
         # igual, porque la auditoría no depende de que el login salga bien.
