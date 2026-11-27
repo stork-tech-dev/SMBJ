@@ -34,6 +34,7 @@ from app.models.turno import (
     RetiroEfectivo,
     Turno,
 )
+from app.models.usuario import Usuario
 from app.models.venta import EstadoVenta, Venta, VentaPago
 from app.services import arqueo as servicio_arqueo
 from app.services import configuracion as servicio_configuracion
@@ -263,7 +264,7 @@ def arqueos(db: Session, fecha: date, punto_de_venta_id: int | None = None) -> d
 def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
                 ingreso: Decimal = CERO, egreso: Decimal = CERO,
                 informativo: Decimal = CERO, venta_id: int | None = None,
-                anulada: bool = False) -> dict:
+                anulada: bool = False, vendedor: str | None = None) -> dict:
     """
     `informativo` es un importe que se muestra pero no suma a la caja: el
     pago con seña de una venta, cuya plata entró cuando se dejó la seña, o
@@ -271,6 +272,7 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
     `venta_id` va en los pagos de venta, para poder abrir su detalle.
     `anulada` marca los pagos de una venta anulada, que la pantalla pinta
     en rojo.
+    `vendedor` es el usuario de quien registró la venta, para identificarla.
     """
     return {
         "timestamp": timestamp,
@@ -282,6 +284,7 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
         "informativo": informativo,
         "venta_id": venta_id,
         "anulada": anulada,
+        "vendedor": vendedor,
     }
 
 
@@ -304,8 +307,9 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
         condicion = and_(condicion, Venta.created_at <= turno.fecha_cierre)
     filas = db.execute(
         select(Venta.id, Venta.created_at, Venta.numero, Venta.estado, MedioDePago.nombre,
-               VentaPago.monto_total, VentaPago.sena_id, Cliente)
+               VentaPago.monto_total, VentaPago.sena_id, Cliente, Usuario.username)
         .join(VentaPago, VentaPago.venta_id == Venta.id)
+        .join(Usuario, Usuario.id == Venta.usuario_id)
         .join(MedioDePago, MedioDePago.id == VentaPago.medio_de_pago_id)
         .outerjoin(Sena, Sena.id == VentaPago.sena_id)
         .outerjoin(Cliente, Cliente.id == Sena.cliente_id)
@@ -314,17 +318,18 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     ).all()
 
     movimientos = []
-    for venta_id, creada, numero, estado, medio, monto, sena_id, cliente in filas:
+    for venta_id, creada, numero, estado, medio, monto, sena_id, cliente, vendedor in filas:
         if estado == EstadoVenta.ANULADA:
             detalle = f"Venta {numero}" + (
                 f" (seña de {cliente.nombre_completo})" if sena_id is not None else ""
             )
             movimientos.append(_movimiento(creada, "venta", f"{detalle} — anulada", medio,
                                            informativo=monto, venta_id=venta_id,
-                                           anulada=True))
+                                           anulada=True, vendedor=vendedor))
         elif sena_id is None:
             movimientos.append(_movimiento(creada, "venta", f"Venta {numero}", medio,
-                                           ingreso=monto, venta_id=venta_id))
+                                           ingreso=monto, venta_id=venta_id,
+                                           vendedor=vendedor))
         else:
             # La parte pagada con seña no entra a la caja: la plata ya entró
             # cuando se dejó la seña (ese mismo día o antes). Se muestra para
@@ -332,7 +337,7 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
             # el arqueo, que trata al medio de las señas como informativo.
             movimientos.append(_movimiento(
                 creada, "venta", f"Venta {numero} (seña de {cliente.nombre_completo})", medio,
-                informativo=monto, venta_id=venta_id,
+                informativo=monto, venta_id=venta_id, vendedor=vendedor,
             ))
     return movimientos
 

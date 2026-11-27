@@ -631,3 +631,14 @@ def test_la_venta_anulada_aparece_en_movimientos_pero_no_suma(db, autor, local, 
     assert sum(f["total"] for f in grupo["ingresos_por_medio"]) == monto_vigente
     assert grupo["efectivo_esperado"] == servicio_arqueo.efectivo_esperado(turno.id, db)
     assert grupo["efectivo_esperado"] == Decimal("1000") + monto_vigente
+
+
+def test_cada_venta_de_movimientos_trae_su_vendedor(db, autor, local, turno, variante):
+    """Para identificar la venta en la caja: quién la registró."""
+    venta, _ = _venta_en_efectivo(db, autor, local, variante)
+
+    grupo = servicio.movimientos(db, _hoy(), local.id)["turnos"][0]
+    m = next(m for m in grupo["movimientos"] if m["venta_id"] == venta.id)
+    assert m["vendedor"] == autor.username
+    # El resto de los movimientos no son de una vendedora.
+    assert all(m["vendedor"] is None for m in grupo["movimientos"] if m["tipo"] != "venta")

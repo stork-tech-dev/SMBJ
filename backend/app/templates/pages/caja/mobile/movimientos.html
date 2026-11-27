@@ -105,7 +105,7 @@
                                            :class="m.anulada ? 'text-danger' : 'text-texto'"
                                            x-text="m.detalle"></p>
                                         <p class="text-xs text-texto-muted"
-                                           x-text="hora(m.timestamp) + (m.medio_de_pago ? ' · ' + m.medio_de_pago : '')"></p>
+                                           x-text="[hora(m.timestamp), m.medio_de_pago, m.vendedor].filter(Boolean).join(' · ')"></p>
                                     </div>
                                     {# Pago con seña: en gris y sin signo, no suma
                                        (la plata entró cuando se dejó la seña).

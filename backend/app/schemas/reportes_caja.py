@@ -104,6 +104,8 @@ class MovimientoCaja(BaseModel):
     # Pago de una venta anulada: se muestra (en rojo) con el importe en
     # `informativo`, porque no suma a la caja.
     anulada: bool = False
+    # Solo en las ventas: el usuario de quien la registró.
+    vendedor: str | None = None
 
 
 class IngresoPorMedio(BaseModel):
