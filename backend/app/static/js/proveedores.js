@@ -9,6 +9,12 @@ function abmProveedores() {
     return {
         proveedores: [],
         cargando: false,
+        // Paginación en pantalla: la API devuelve la lista filtrada entera
+        // (tabla chica, y la usan también los desplegables de otras
+        // pantallas), así que acá solo se corta lo que se muestra. El
+        // filtrado sigue siendo del backend (Principio 5).
+        pagina: 1,
+        tamano: 25,
         // El estado arranca en 'activo': la pantalla del día a día muestra solo
         // los proveedores operativos. Acá el filtro es un select y no el switch
         // "Solo activos" de los otros listados, porque hay TRES estados
@@ -57,6 +63,18 @@ function abmProveedores() {
 
         /* --- Listado --- */
 
+        get paginaActual() {
+            const desde = (this.pagina - 1) * this.tamano;
+            return this.proveedores.slice(desde, desde + this.tamano);
+        },
+
+        // Un filtro nuevo vuelve a la primera página; recargar después de
+        // editar o dar de baja se queda donde estaba.
+        buscar() {
+            this.pagina = 1;
+            this.cargar();
+        },
+
         async cargar() {
             this.cargando = true;
             try {
@@ -67,6 +85,10 @@ function abmProveedores() {
                 const resp = await fetch('/api/v1/proveedores?' + params, { credentials: 'same-origin' });
                 if (!resp.ok) throw new Error('No se pudo cargar el listado');
                 this.proveedores = await resp.json();
+                // Si la lista se achicó (una baja con el filtro "activo"), la
+                // página actual puede haber quedado vacía.
+                const ultima = Math.max(1, Math.ceil(this.proveedores.length / this.tamano));
+                if (this.pagina > ultima) this.pagina = ultima;
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {
@@ -79,7 +101,7 @@ function abmProveedores() {
                 nombre: '', provincia: '', pais: '', estado: 'activo',
                 dolar_desde: '', dolar_hasta: '',
             };
-            this.cargar();
+            this.buscar();
         },
 
         /* --- Alta / edición --- */

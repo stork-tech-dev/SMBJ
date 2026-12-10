@@ -10,20 +10,24 @@
      pagina   expresión Alpine con la página actual (default 'pagina')
      total    expresión Alpine con el total de registros (default 'total')
      tamano   expresión Alpine con el tamaño de página (default 'tamano')
+     al_cambiar  expresión Alpine que corre después de cambiar de página
+              (default 'cargar()'). Un listado que ya tiene todo en memoria
+              —porque su API devuelve la lista entera, como proveedores—
+              pasa '' para no volver a pedirla.
 
    Uso:
      {% from "components/paginacion.html" import paginacion %}
      {{ paginacion() }}
    =========================================================================== #}
 
-{% macro paginacion(pagina='pagina', total='total', tamano='tamano') %}
+{% macro paginacion(pagina='pagina', total='total', tamano='tamano', al_cambiar='cargar()') %}
 <nav x-show="Math.ceil({{ total }} / {{ tamano }}) > 1" x-cloak
      class="flex items-center justify-end gap-2 mt-4 px-4 pb-4"
      aria-label="Paginación">
 
     <button type="button"
             :disabled="{{ pagina }} <= 1"
-            @click="{{ pagina }}--; cargar()"
+            @click="{{ pagina }}--; {{ al_cambiar }}"
             class="h-boton px-3 grid place-items-center rounded-input border border-borde
                    text-sm hover:border-primary hover:text-primary
                    disabled:opacity-40 disabled:pointer-events-none">
@@ -37,7 +41,7 @@
 
     <button type="button"
             :disabled="{{ pagina }} >= Math.ceil({{ total }} / {{ tamano }})"
-            @click="{{ pagina }}++; cargar()"
+            @click="{{ pagina }}++; {{ al_cambiar }}"
             class="h-boton px-3 grid place-items-center rounded-input border border-borde
                    text-sm hover:border-primary hover:text-primary
                    disabled:opacity-40 disabled:pointer-events-none">

@@ -6,6 +6,7 @@
 {% from "components/icons.html" import icono %}
 {% from "components/botones.html" import accion, acciones %}
 {% from "components/encabezado.html" import encabezado %}
+{% from "components/paginacion.html" import paginacion %}
 
 {% block contenido %}
 <div x-data="abmProveedores()" x-init="cargar()">
@@ -26,23 +27,23 @@
 
     {# ---------- Filtros en tiempo real (tabla chica) ---------- #}
     <div class="flex flex-wrap items-center gap-4 mt-8">
-        <input type="text" x-model="filtros.nombre" @input.debounce.300ms="cargar()"
+        <input type="text" x-model="filtros.nombre" @input.debounce.300ms="buscar()"
                placeholder="Nombre" aria-label="Nombre"
                class="h-control w-full sm:w-[15rem] px-4 text-sm font-semibold bg-surface border-2 border-borde
                       rounded-input placeholder:text-texto-disabled focus:outline-none focus:border-primary">
 
-        <input type="text" x-model="filtros.provincia" @input.debounce.300ms="cargar()"
+        <input type="text" x-model="filtros.provincia" @input.debounce.300ms="buscar()"
                placeholder="Provincia" aria-label="Provincia"
                class="h-control w-full sm:w-[11rem] px-4 text-sm font-semibold bg-surface border-2 border-borde
                       rounded-input placeholder:text-texto-disabled focus:outline-none focus:border-primary">
 
-        <input type="text" x-model="filtros.pais" @input.debounce.300ms="cargar()"
+        <input type="text" x-model="filtros.pais" @input.debounce.300ms="buscar()"
                placeholder="País" aria-label="País"
                class="h-control w-full sm:w-[11rem] px-4 text-sm font-semibold bg-surface border-2 border-borde
                       rounded-input placeholder:text-texto-disabled focus:outline-none focus:border-primary">
 
         <div class="relative w-full sm:w-auto">
-            <select x-model="filtros.estado" @change="cargar()" aria-label="Estado"
+            <select x-model="filtros.estado" @change="buscar()" aria-label="Estado"
                     class="h-control w-full sm:w-[12.5rem] pl-4 pr-10 text-sm font-semibold bg-surface border-2
                            border-borde rounded-input appearance-none focus:outline-none focus:border-primary"
                     :class="filtros.estado ? 'text-texto' : 'text-texto-disabled'">
@@ -58,12 +59,12 @@
 
         <div class="flex items-center gap-2 w-full sm:w-auto">
             <span class="text-sm font-semibold text-texto-header">Dólar</span>
-            <input type="number" step="0.01" x-model="filtros.dolar_desde" @input.debounce.300ms="cargar()"
+            <input type="number" step="0.01" x-model="filtros.dolar_desde" @input.debounce.300ms="buscar()"
                    placeholder="Desde" aria-label="Dólar desde"
                    class="h-control w-full sm:w-[6.875rem] px-3 text-sm bg-surface border-2 border-borde rounded-input
                           focus:outline-none focus:border-primary">
             <span class="text-texto-disabled">–</span>
-            <input type="number" step="0.01" x-model="filtros.dolar_hasta" @input.debounce.300ms="cargar()"
+            <input type="number" step="0.01" x-model="filtros.dolar_hasta" @input.debounce.300ms="buscar()"
                    placeholder="Hasta" aria-label="Dólar hasta"
                    class="h-control w-full sm:w-[6.875rem] px-3 text-sm bg-surface border-2 border-borde rounded-input
                           focus:outline-none focus:border-primary">
@@ -95,7 +96,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <template x-for="p in proveedores" :key="p.id">
+                    <template x-for="p in paginaActual" :key="p.id">
                         <tr class="border-t border-borde transition-shadow
                                    hover:shadow-[0_0_15px_0_rgba(0,0,0,0.14)]"
                             :class="p.estado !== 'activo' && 'opacity-60'">
@@ -135,6 +136,7 @@
                 </tbody>
             </table>
         </div>
+        {{ paginacion(total='proveedores.length', al_cambiar='') }}
     </div>
 
     {% include "pages/proveedores/_modal_form.html" %}
