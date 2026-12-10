@@ -96,6 +96,13 @@ def verificar_clave(
     if not configurada():
         raise NoConfigurada("La gestión de la base de datos no está configurada en el servidor")
 
+    # Contar y registrar tiene que ser atómico: sin el lock, varios intentos
+    # simultáneos leen el mismo conteo antes de que ninguno quede auditado y
+    # juntos pasan el límite. La fila del usuario queda bloqueada hasta que
+    # quien llama confirme (o deshaga) la transacción, así que los intentos
+    # del mismo usuario se procesan de a uno.
+    db.execute(select(Usuario.id).where(Usuario.id == usuario_id).with_for_update()).first()
+
     if _fallidos_recientes(db, usuario_id) >= MAX_FALLIDOS:
         raise Bloqueado(
             "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar"
