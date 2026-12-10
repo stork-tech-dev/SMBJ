@@ -131,6 +131,8 @@ Las promociones no se borran: las ventas ya confirmadas guardan la referencia a 
 
 El precio de venta de cada producto sale de su precio en dólares por el **dólar de su proveedor**. Cuando cambia el dólar de un proveedor, el sistema recalcula solo los precios de todos sus productos.
 
+La lista de proveedores muestra **25 por página**; abajo están los botones para pasar de página. Los filtros buscan en todos los proveedores, no solo en la página que estás viendo.
+
 ### Historial del dólar de un proveedor
 
 Al **editar** un proveedor, abajo se ve el **Historial del dólar**: cada cambio con su **fecha**, el valor **anterior** y el **nuevo**, el **origen** (manual, masivo o importación de Excel) y el **usuario** que lo hizo.

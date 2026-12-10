@@ -4,10 +4,11 @@
 
 Ajustes reúne los parámetros que cambian el comportamiento de todo el sistema y la configuración de las impresoras de etiquetas. Es **exclusivo de la Cuenta Maestra**.
 
-Accedé desde el sidebar: **Ajustes** (abajo de todo). Se abre una página con dos tarjetas:
+Accedé desde el sidebar: **Ajustes** (abajo de todo). Se abre una página con tres tarjetas:
 
 - **Parámetros generales:** precios, descuentos, señas, puntos y plazos de cambio.
 - **Impresoras:** las impresoras Zebra de etiquetas, qué rollo imprime cada una y sus ajustes.
+- **Gestión de la base de datos:** carga masiva de proveedores, categorías y productos desde planillas de Excel.
 
 ---
 
@@ -72,6 +73,49 @@ Si una etiqueta sale corrida o clara, **se corrige acá**, no en Browser Print: 
 
 ---
 
+## Gestión de la base de datos
+
+Sirve para cargar de una vez los datos del sistema anterior: proveedores, el árbol de categorías y los productos con su stock.
+
+### Entrar
+
+Al tocar la tarjeta, el sistema pide una **segunda clave**, distinta de la tuya. La conoce solo quien administra el sistema. Con la clave correcta, la sección queda habilitada por unos minutos; el horario hasta el que dura se ve arriba. Al vencer, vuelve a pedirla. Con **Salir** la cerrás antes.
+
+Si se equivoca la clave cinco veces seguidas, la sección queda bloqueada durante 15 minutos. Todos los intentos quedan registrados en la auditoría.
+
+### Importar
+
+Hay una tarjeta por cada importación. En cada una:
+
+1. Elegí el archivo. Tiene que ser un **.xlsx** (si tenés un .xls viejo, abrilo en Excel y guardalo como .xlsx).
+2. Tocá **Procesar** y confirmá.
+
+Importá en este orden: **proveedores, categorías y productos**. Los productos buscan su proveedor y su categoría por el nombre, así que esos tienen que estar cargados antes.
+
+**Si alguna fila tiene un problema, no se importa nada.** La tarjeta muestra la lista de errores con el número de fila del Excel ("Fila 12: el precio USD tiene que ser mayor a cero"). Corregí esas filas y volvé a subir el archivo.
+
+Si sale bien, aparece un resumen: cuántos se crearon, cuántos se actualizaron y cuántos ya estaban igual.
+
+**Se puede subir el mismo archivo más de una vez:** lo que ya existe no se duplica. Los nombres se comparan sin importar mayúsculas, tildes ni espacios de más.
+
+### Qué lleva cada planilla
+
+| Importación | Columnas | Si ya existe |
+|---|---|---|
+| Proveedores | A: nombre · B: valor del dólar | Se actualiza su dólar (y con él los precios de sus productos) |
+| Categorías | A a E: niveles 1 a 5 · F: cuántos niveles tiene la fila · G: código de orden (por ejemplo 01.01.02) | Se reutiliza y, si cambió, se corrige su orden |
+| Productos | A: código · B: descripción · C: SKU del proveedor · D: proveedor · E a I: niveles de la categoría · J: precio USD · K: stock inicial | Se actualizan descripción, SKU del proveedor, categoría y precio. El stock **no** se vuelve a sumar |
+
+Sobre los productos:
+
+- **Conservan su código** del sistema anterior, completado con ceros hasta cinco cifras: el 31 queda **00031**. La etiqueta es ese código con su último dígito de control.
+- El **precio en pesos** se calcula con el dólar del proveedor, igual que en el alta de un producto.
+- El **stock inicial** entra al Centro de Distribución.
+- Si dos productos tienen la misma descripción, proveedor y categoría, el segundo queda con su código al final: "Aro de acero (1234)". Después lo podés renombrar desde la ficha del producto.
+- La importación de productos **puede tardar unos minutos**. No cierres la pantalla hasta que aparezca el resumen.
+
+---
+
 ## Preguntas frecuentes
 
 **Dice "Browser Print no responde en esta PC". ¿Qué hago?**
@@ -85,3 +129,9 @@ Si la impresora no recibió la orden, el sistema lo avisa y esas etiquetas no se
 
 **¿Cambiar la oscuridad o el corrimiento afecta las etiquetas ya impresas?**
 No. Rige para lo que se imprima desde que se guarda la ficha.
+
+**¿Qué pasa si se corta la importación a la mitad?**
+No queda nada a medias: o se importa todo el archivo, o no se importa nada. Volvé a subirlo.
+
+**Dice "La gestión de la base de datos no está configurada en el servidor".**
+Falta cargar la segunda clave en la configuración del servidor. Avisale a quien administra el sistema.

@@ -218,6 +218,9 @@ Un código único que genera el sistema para identificar cada variante. Se usa e
 **¿Cómo son los códigos de los productos?**
 Los genera el sistema, siempre sin las letras I y O, para que no se confundan con el 1 y el 0. En Soleil tienen tres letras y un número (`AAA0`) y en Mallorca, dos letras y dos números (`AA01`). Si el producto tiene variantes, se suma el sufijo al final (`AA01M`).
 
+**¿Por qué algunos productos tienen un código de cinco números, como 00031?**
+Son los productos que vinieron del sistema anterior: conservan el código que tenían, completado con ceros adelante. Se buscan y se escanean igual que los demás (buscar "31" también los encuentra). Los productos que se carguen de ahora en más siguen saliendo con el código de letras y números.
+
 **¿Cambian los códigos de los productos que ya tenía cargados?**
 No. Conservan su código de siempre, con la letra de la empresa adelante (`MAA005M`), y sus etiquetas siguen sirviendo. Las variantes nuevas de esos productos también llevan esa letra.
 
