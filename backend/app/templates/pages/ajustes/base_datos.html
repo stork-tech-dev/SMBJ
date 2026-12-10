@@ -1,0 +1,105 @@
+{# Ajustes → Gestión de la base de datos: importaciones masivas desde Excel.
+
+   Exclusiva de la Cuenta Maestra y, además, detrás de una segunda clave
+   (`CLAVE_GESTION_BD` en el entorno). La clave la valida la API
+   (`/api/v1/gestion-bd/acceso`), que deja un permiso de pocos minutos en una
+   cookie HttpOnly: esta pantalla solo pregunta si está vigente.
+
+   Con el permiso, tres importaciones (proveedores, categorías, productos),
+   cada una con su .xlsx. Conviene ese orden: los productos buscan su
+   proveedor y su categoría por nombre. #}
+{% extends "base.html" %}
+
+{% from "components/encabezado.html" import encabezado %}
+{% from "components/modal_confirmacion.html" import modal_confirmacion %}
+
+{% set _input = 'w-full h-control px-3 text-base bg-surface border border-borde rounded-input
+                 text-texto focus:outline-none focus:border-primary' %}
+{% set _secundario = 'h-boton px-4 rounded-input border border-borde text-base
+                      hover:border-primary hover:text-primary disabled:opacity-50' %}
+{% set _primario = 'h-boton px-5 rounded-input bg-primary text-white text-base font-medium
+                    hover:bg-primary-hover disabled:opacity-60' %}
+
+{% block contenido %}
+{% call encabezado('Gestión de la base de datos', volver_url='/ajustes', volver_texto='Ajustes') %}{% endcall %}
+
+<div x-data="gestionBaseDatos()" x-init="cargar()" class="mt-4 max-w-5xl">
+
+    <p x-show="cargando" class="mt-10 text-texto-disabled">Cargando…</p>
+
+    <p x-show="!cargando && !configurada" x-cloak class="mt-10 text-danger">
+        La gestión de la base de datos no está configurada en el servidor
+        (falta la variable de entorno <code>CLAVE_GESTION_BD</code>).
+    </p>
+
+    {# Paso 1: la segunda clave. #}
+    <form x-show="!cargando && configurada && !habilitado" x-cloak @submit.prevent="ingresar()"
+          class="mt-6 p-6 rounded-input bg-surface tarjeta max-w-md space-y-4">
+        <div>
+            <h2 class="text-lg font-semibold text-texto">Acceso restringido</h2>
+            <p class="mt-1 text-sm text-texto-muted">
+                Estas operaciones cargan datos en bloque. Ingresá la clave de gestión de la base de datos.
+            </p>
+        </div>
+        <label class="flex flex-col gap-1">
+            <span class="text-base font-medium text-texto">Clave <span class="text-danger">*</span></span>
+            <input type="password" x-model="clave" x-ref="clave" required autocomplete="off"
+                   class="{{ _input }}">
+        </label>
+        <div class="flex justify-end">
+            <button type="submit" class="{{ _primario }}" :disabled="ingresando || !clave">Continuar</button>
+        </div>
+    </form>
+
+    {# Paso 2: las importaciones. #}
+    <div x-show="!cargando && habilitado" x-cloak class="mt-6 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-texto-muted">
+                Acceso habilitado hasta las <span class="font-medium text-texto" x-text="horaVencimiento()"></span>.
+            </p>
+            <button type="button" class="{{ _secundario }}" @click="salir()">Salir</button>
+        </div>
+
+        <div class="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+            <template x-for="op in opciones" :key="op.tipo">
+                <section class="p-6 rounded-input bg-surface tarjeta flex flex-col gap-4">
+                    <div>
+                        <h2 class="text-lg font-semibold text-texto" x-text="op.nombre"></h2>
+                        <p class="mt-1 text-sm text-texto-muted" x-text="op.descripcion"></p>
+                    </div>
+                    <label class="flex flex-col gap-1">
+                        <span class="text-base font-medium text-texto">Archivo .xlsx</span>
+                        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                               @change="elegirArchivo(op, $event.target.files[0])"
+                               class="block w-full text-sm text-texto file:mr-3 file:h-boton file:px-4 file:rounded-input
+                                      file:border-0 file:bg-input file:text-texto hover:file:bg-borde">
+                    </label>
+                    <ul x-show="errores[op.tipo].length" x-cloak
+                        class="max-h-60 overflow-y-auto space-y-1 text-sm text-danger">
+                        <template x-for="e in errores[op.tipo]" :key="e.fila + e.error">
+                            <li><span class="font-medium" x-text="'Fila ' + e.fila + ':'"></span>
+                                <span x-text="e.error"></span></li>
+                        </template>
+                    </ul>
+                    <div class="mt-auto flex justify-end">
+                        <button type="button" class="{{ _primario }}"
+                                :disabled="!archivos[op.tipo] || procesando === op.tipo"
+                                @click="confirmar(op)">
+                            <span x-text="procesando === op.tipo ? 'Procesando…' : 'Procesar'"></span>
+                        </button>
+                    </div>
+                    <p x-show="procesando === op.tipo" x-cloak class="text-sm text-texto-muted">
+                        No cierres esta pantalla hasta que termine.
+                    </p>
+                </section>
+            </template>
+        </div>
+    </div>
+
+    {{ modal_confirmacion(tono='primario', etiqueta_confirmar="'Procesar'") }}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ estatico('/js/gestion_bd.js') }}"></script>
+{% endblock %}

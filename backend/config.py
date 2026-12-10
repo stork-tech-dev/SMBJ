@@ -77,6 +77,15 @@ class Settings(BaseSettings):
     # no crear filas fuera de su transacción).
     DEVICE_MIDDLEWARE_ENABLED: bool = True
 
+    # --- Gestión de la base de datos (Ajustes) ---
+    # Segunda clave que pide la sección de importaciones masivas, además de
+    # la sesión de Cuenta Maestra. Vive solo en el entorno: sin definir, la
+    # sección queda deshabilitada (503) en lugar de abrirse con un default.
+    CLAVE_GESTION_BD: str | None = None
+    # Cuánto dura el permiso después de ingresar la clave.
+    GESTION_BD_MINUTOS: int = 15
+    GESTION_BD_COOKIE_NAME: str = "soleil_gestion_bd"
+
     # --- CORS ---
     # Lista separada por comas en el .env: "http://localhost:8000,http://localhost"
     CORS_ORIGINS: str = "http://localhost:8000,http://localhost"

@@ -15,6 +15,20 @@ Hay DOS verificadores en juego y conviene no confundirlos:
 
 El módulo 11 es ponderado por posición, que es lo que permite detectar
 transposiciones (`AB123` vs `AB213`), el error humano más frecuente.
+
+Hay TRES formatos de SKU que conviven:
+
+- El **actual**, que genera la secuencia: letras y dígitos según la empresa
+  (`AAA0` en Soleil, `AA01` en Mallorca).
+- El **legado** (`AB123`): ya no se genera; lo conservan los productos que
+  tienen la etiqueta impresa.
+- El **migrado** (`00031`): el código numérico del sistema viejo, completado
+  con ceros a 5 dígitos. Solo lo asigna la importación de productos de la
+  gestión de la base de datos. Va con ceros porque con largo variable la
+  etiqueta de un producto (código + verificador) podía ser el código de otro:
+  la de `1325` es `13250`. Con largo fijo eso no pasa, ni con variantes
+  (`00031R`, `000315` tienen 6 caracteres). Nunca choca con el actual, que
+  siempre empieza con letra.
 """
 
 import re
@@ -33,6 +47,10 @@ _SUFIJOS = "".join(c for c in _ALFABETO if c not in "IO")
 # Formato anterior (2 letras y 3 dígitos). Ya no se genera, pero los productos
 # que lo tienen conservan su código porque sus etiquetas están impresas.
 _SKU_LEGADO = re.compile(r"[A-Z]{2}(?!000)[0-9]{3}")
+
+# Migrado del sistema viejo: el número completado con ceros a 5 dígitos.
+ANCHO_SKU_MIGRADO = 5
+_SKU_MIGRADO = re.compile(rf"(?!0{{{ANCHO_SKU_MIGRADO}}})[0-9]{{{ANCHO_SKU_MIGRADO}}}")
 
 
 class CodigoInvalido(ValueError):
@@ -86,6 +104,23 @@ def sku_maximo(letra_empresa: str) -> int:
 def es_sku_legado(sku: str) -> bool:
     """True si el SKU tiene el formato anterior, que llevaba la letra de empresa."""
     return _SKU_LEGADO.fullmatch(sku or "") is not None
+
+
+def es_sku_migrado(sku: str) -> bool:
+    """True si el SKU es un código migrado del sistema viejo (`00031`)."""
+    return _SKU_MIGRADO.fullmatch(sku or "") is not None
+
+
+def sku_migrado(codigo_viejo: int) -> str:
+    """
+    El SKU de un producto migrado: su código viejo con ceros a 5 dígitos.
+
+    31 → '00031'. Ver en el docstring del módulo por qué el largo es fijo.
+    """
+    maximo = 10**ANCHO_SKU_MIGRADO - 1
+    if isinstance(codigo_viejo, bool) or not isinstance(codigo_viejo, int) or not 1 <= codigo_viejo <= maximo:
+        raise CodigoInvalido(f"El código del sistema viejo tiene que ser un número de 1 a {maximo}")
+    return f"{codigo_viejo:0{ANCHO_SKU_MIGRADO}d}"
 
 
 def codificar_sku(n: int, letra_empresa: str) -> str:
@@ -209,7 +244,7 @@ def armar_codigo_completo(letra_empresa: str, sku: str, sufijo: str | None) -> s
 
     Un SKU legado lleva además la letra de la empresa adelante ('S' + 'AB123'
     + 'R' → 'SAB123R'), para que una variante nueva quede igual a las demás
-    de su producto.
+    de su producto. Uno migrado va tal cual ('00031' + 'R' → '00031R').
 
     Se calcula UNA vez, al crear la variante, y después no se recalcula
     nunca: la etiqueta ya está impresa y pegada a la mercadería.
@@ -220,6 +255,9 @@ def armar_codigo_completo(letra_empresa: str, sku: str, sufijo: str | None) -> s
     sku_limpio = (sku or "").strip().upper()
     if es_sku_legado(sku_limpio):
         prefijo = f"{letra}{sku_limpio}"
+    elif es_sku_migrado(sku_limpio):
+        # Sin letra: el largo fijo ya lo distingue de los otros dos formatos.
+        prefijo = sku_limpio
     else:
         decodificar_sku(sku_limpio, letra)  # valida el formato
         prefijo = sku_limpio

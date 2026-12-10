@@ -14,7 +14,9 @@ from app.core.codigos import (
     decodificar_sku,
     digito_verificador,
     es_sku_legado,
+    es_sku_migrado,
     sku_maximo,
+    sku_migrado,
 )
 from app.core.utils import redondear_hacia_arriba
 from decimal import Decimal
@@ -211,6 +213,43 @@ def test_el_sufijo_no_admite_i_ni_o(sku, sufijo):
 @pytest.mark.parametrize("sufijo", ["0", "1", "R"])
 def test_el_sufijo_admite_numeros_y_las_demas_letras(sufijo):
     assert armar_codigo_completo("S", "AAB0", sufijo) == f"AAB0{sufijo}"
+
+
+# ============================================================================
+# SKU MIGRADO DEL SISTEMA VIEJO
+# ============================================================================
+
+
+@pytest.mark.parametrize("viejo,esperado", [(1, "00001"), (31, "00031"), (54946, "54946"), (99999, "99999")])
+def test_el_codigo_viejo_se_completa_con_ceros(viejo, esperado):
+    assert sku_migrado(viejo) == esperado
+    assert es_sku_migrado(esperado)
+
+
+@pytest.mark.parametrize("viejo", [0, -1, 100000, "31", 3.0, True])
+def test_el_codigo_viejo_fuera_de_rango_se_rechaza(viejo):
+    with pytest.raises(CodigoInvalido):
+        sku_migrado(viejo)
+
+
+@pytest.mark.parametrize("sku", ["31", "000031", "00000", "AA31", "AAA0", "AB123"])
+def test_otros_formatos_no_son_migrados(sku):
+    assert not es_sku_migrado(sku)
+
+
+@pytest.mark.parametrize("empresa", ["S", "M"])
+def test_el_codigo_completo_del_migrado_no_lleva_letra(empresa):
+    assert armar_codigo_completo(empresa, "00031", None) == "00031"
+    assert armar_codigo_completo(empresa, "00031", "R") == "00031R"
+    assert armar_codigo_completo(empresa, "00031", "5") == "000315"
+
+
+def test_las_etiquetas_migradas_no_se_confunden_con_otro_codigo():
+    """Con largo variable la etiqueta de 1325 era '13250', el código de otro."""
+    etiqueta = armar_codigo_completo("M", sku_migrado(1325), None)
+    etiqueta += digito_verificador(etiqueta)
+    assert len(etiqueta) == 6
+    assert etiqueta[:-1] == "01325"
 
 
 # ============================================================================

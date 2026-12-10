@@ -1,0 +1,547 @@
+"""
+Tests de "Gestión de la base de datos" (Ajustes).
+
+  1. Solo la Cuenta Maestra la ve y la usa.
+  2. Pide una segunda clave que sale del entorno; sin ella, la sección está
+     deshabilitada.
+  3. Cada intento de acceso queda auditado y los fallidos repetidos bloquean.
+  4. Las importaciones exigen el permiso vigente y del mismo usuario.
+"""
+
+from io import BytesIO
+
+import pytest
+from openpyxl import Workbook
+from sqlalchemy import select
+
+from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_DUENO
+from app.models.auditoria import Auditoria
+from app.models.categoria import Categoria
+from app.models.proveedor import (
+    EstadoProveedor,
+    OrigenCambioDolar,
+    Proveedor,
+    ProveedorDolarHistorial,
+)
+from app.services import gestion_bd as servicio
+from config import settings
+
+CLAVE = "clave-de-prueba"
+API = "/api/v1/gestion-bd"
+
+
+@pytest.fixture
+def clave_configurada(monkeypatch):
+    monkeypatch.setattr(settings, "CLAVE_GESTION_BD", CLAVE)
+
+
+@pytest.fixture
+def maestra(crear_usuario, db):
+    usuario = crear_usuario("admin", ROL_CUENTA_MAESTRA)
+    db.commit()
+    return usuario
+
+
+def _login(client, usuario):
+    r = client.post("/api/v1/auth/login", json={"username": usuario, "password": "Test1234!"})
+    assert r.status_code == 200, r.text
+
+
+def _xlsx(
+    filas=(("Proveedor", "Dólar\n($ por USD)"), ("ATLAS", 1400)),
+    hojas_antes=(),
+    hoja_datos="Proveedores",
+) -> bytes:
+    wb = Workbook()
+    hoja = wb.active
+    for nombre in hojas_antes:
+        hoja.title = nombre
+        hoja.append(["documentación"])
+        hoja = wb.create_sheet()
+    hoja.title = hoja_datos
+    for fila in filas:
+        hoja.append(list(fila))
+    salida = BytesIO()
+    wb.save(salida)
+    return salida.getvalue()
+
+
+def _subir(client, tipo="proveedores", contenido=None, nombre="datos.xlsx", headers=None):
+    return client.post(
+        f"{API}/importar/{tipo}",
+        files={"archivo": (nombre, contenido if contenido is not None else _xlsx())},
+        headers=headers or {},
+    )
+
+
+def _auditorias(db, accion):
+    return db.execute(select(Auditoria).where(Auditoria.accion == accion)).scalars().all()
+
+
+# ── Quién la ve ─────────────────────────────────────────────────────────────
+
+
+def test_solo_la_cuenta_maestra(client, db, maestra, crear_usuario, clave_configurada):
+    crear_usuario("dueno1", ROL_DUENO)
+    db.commit()
+
+    _login(client, "dueno1")
+    assert client.get(f"{API}/acceso").status_code == 403
+    assert client.post(f"{API}/acceso", json={"clave": CLAVE}).status_code == 403
+    assert _subir(client).status_code == 403
+    assert client.get("/ajustes/base-de-datos", follow_redirects=False).status_code == 303
+
+    _login(client, "admin")
+    assert 'href="/ajustes/base-de-datos"' in client.get("/ajustes").text
+    assert "gestionBaseDatos()" in client.get("/ajustes/base-de-datos").text
+
+
+def test_sin_clave_en_el_entorno_queda_deshabilitada(client, maestra, monkeypatch):
+    monkeypatch.setattr(settings, "CLAVE_GESTION_BD", None)
+    _login(client, "admin")
+
+    assert client.get(f"{API}/acceso").json()["configurada"] is False
+    assert client.post(f"{API}/acceso", json={"clave": "lo-que-sea"}).status_code == 503
+    assert _subir(client).status_code == 503
+
+
+# ── La segunda clave ────────────────────────────────────────────────────────
+
+
+def test_clave_incorrecta_se_audita_y_no_habilita(client, db, maestra, clave_configurada):
+    _login(client, "admin")
+
+    r = client.post(f"{API}/acceso", json={"clave": "otra"})
+    assert r.status_code == 401
+    assert settings.GESTION_BD_COOKIE_NAME not in r.cookies
+    assert len(_auditorias(db, servicio.ACCION_ACCESO_FALLIDO)) == 1
+    assert client.get(f"{API}/acceso").json()["habilitado"] is False
+
+
+def test_los_fallidos_repetidos_bloquean_aun_con_la_clave_buena(
+    client, maestra, clave_configurada
+):
+    _login(client, "admin")
+    for _ in range(servicio.MAX_FALLIDOS):
+        assert client.post(f"{API}/acceso", json={"clave": "otra"}).status_code == 401
+
+    assert client.post(f"{API}/acceso", json={"clave": CLAVE}).status_code == 429
+
+
+def test_clave_correcta_habilita_y_se_audita(client, db, maestra, clave_configurada):
+    _login(client, "admin")
+
+    r = client.post(f"{API}/acceso", json={"clave": CLAVE})
+    assert r.status_code == 200
+    assert r.json()["token"]
+    assert len(_auditorias(db, servicio.ACCION_ACCESO)) == 1
+
+    estado = client.get(f"{API}/acceso").json()
+    assert estado["habilitado"] is True and estado["expira_en"]
+
+    assert client.delete(f"{API}/acceso").status_code == 204
+    assert client.get(f"{API}/acceso").json()["habilitado"] is False
+
+
+# ── Importaciones ───────────────────────────────────────────────────────────
+
+
+def test_importar_exige_el_permiso(client, maestra, clave_configurada):
+    _login(client, "admin")
+    assert _subir(client).status_code == 403
+
+
+def test_el_permiso_es_del_usuario_que_lo_pidio(
+    client, db, maestra, crear_usuario, clave_configurada
+):
+    crear_usuario("admin2", ROL_CUENTA_MAESTRA)
+    db.commit()
+    _login(client, "admin")
+    token = client.post(f"{API}/acceso", json={"clave": CLAVE}).json()["token"]
+    client.cookies.clear()
+
+    _login(client, "admin2")
+    assert _subir(client, headers={"X-Gestion-BD-Token": token}).status_code == 403
+
+
+def test_solo_acepta_xlsx_validos(client, maestra, clave_configurada):
+    _login(client, "admin")
+    client.post(f"{API}/acceso", json={"clave": CLAVE})
+
+    assert _subir(client, nombre="viejo.xls").status_code == 422
+    assert _subir(client, contenido=b"no es un excel").status_code == 409
+    assert _subir(client, tipo="clientes").status_code == 422
+
+
+# ── Importar proveedores ────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def con_permiso(client, maestra, clave_configurada):
+    _login(client, "admin")
+    assert client.post(f"{API}/acceso", json={"clave": CLAVE}).status_code == 200
+    return maestra
+
+
+def _proveedores(db):
+    return {p.nombre: p for p in db.execute(select(Proveedor)).scalars()}
+
+
+def test_crea_los_proveedores_con_su_dolar(client, db, con_permiso):
+    archivo = _xlsx([("Proveedor", "Dólar"), ("ATLAS ACERO", 1400), ("  AGAIN ", 1100.5), ("ZACKY", "1500")])
+
+    r = _subir(client, contenido=archivo)
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "creados": 3, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": [],
+    }
+
+    provs = _proveedores(db)
+    assert {n: str(p.dolar_actual) for n, p in provs.items()} == {
+        "ATLAS ACERO": "1400.00", "AGAIN": "1100.50", "ZACKY": "1500.00",
+    }
+    assert all(p.estado == EstadoProveedor.ACTIVO for p in provs.values())
+    historial = db.execute(select(ProveedorDolarHistorial)).scalars().all()
+    assert len(historial) == 3
+    assert len(_auditorias(db, "proveedor.crear")) == 3
+    assert len(_auditorias(db, "gestion_bd.importar_proveedores")) == 1
+
+
+def test_un_existente_no_se_duplica_y_actualiza_su_dolar(client, db, con_permiso):
+    from app.services.proveedores import crear_proveedor
+
+    crear_proveedor(db, con_permiso, "Atlás  acero", 1300)
+    crear_proveedor(db, con_permiso, "Again", 1100)
+    db.commit()
+
+    r = _subir(client, contenido=_xlsx([("ATLAS ACERO", 1400), ("AGAIN", 1100), ("NUEVO", 900)]))
+    assert r.json()["creados"] == 1
+    assert r.json()["actualizados"] == 1
+    assert r.json()["sin_cambios"] == 1
+
+    provs = _proveedores(db)
+    assert len(provs) == 3
+    assert provs["Atlás acero"].dolar_actual == 1400
+    ultimo = db.execute(
+        select(ProveedorDolarHistorial)
+        .where(ProveedorDolarHistorial.proveedor_id == provs["Atlás acero"].id)
+        .order_by(ProveedorDolarHistorial.id.desc())
+    ).scalars().first()
+    assert ultimo.origen == OrigenCambioDolar.IMPORTACION_EXCEL
+
+    # Volver a subir el mismo archivo no cambia nada.
+    r = _subir(client, contenido=_xlsx([("ATLAS ACERO", 1400), ("AGAIN", 1100), ("NUEVO", 900)]))
+    assert r.json() | {"inactivos": [], "errores": []} == {
+        "creados": 0, "actualizados": 0, "sin_cambios": 3, "inactivos": [], "errores": [],
+    }
+
+
+def test_con_un_error_no_se_importa_nada(client, db, con_permiso):
+    archivo = _xlsx([
+        ("Proveedor", "Dólar"),
+        ("BUENO", 1400),
+        ("TEXTO", "mil"),
+        ("CERO", 0),
+        (None, 1500),
+        ("bueno", 1300),
+    ])
+
+    r = _subir(client, contenido=archivo)
+    assert r.status_code == 200
+    errores = {e["fila"]: e["error"] for e in r.json()["errores"]}
+    assert set(errores) == {3, 4, 5, 6}
+    assert "repetido" in errores[6]
+    assert _proveedores(db) == {}
+
+
+def test_toma_la_hoja_proveedores_y_lee_sin_encabezado(client, db, con_permiso):
+    archivo = _xlsx([("ATLAS", 1400)], hojas_antes=["Cómo se lee"])
+
+    assert _subir(client, contenido=archivo).json()["creados"] == 1
+    assert set(_proveedores(db)) == {"ATLAS"}
+
+
+def test_un_inactivo_actualiza_el_dolar_y_sigue_inactivo(client, db, con_permiso):
+    from app.services.proveedores import crear_proveedor
+
+    prov = crear_proveedor(db, con_permiso, "VIEJO", 1000)
+    prov.estado = EstadoProveedor.DESACTIVADO
+    db.commit()
+
+    r = _subir(client, contenido=_xlsx([("VIEJO", 1200)]))
+    assert r.json()["actualizados"] == 1
+    assert r.json()["inactivos"] == ["VIEJO"]
+    db.refresh(prov)
+    assert prov.dolar_actual == 1200 and prov.estado == EstadoProveedor.DESACTIVADO
+
+
+# ── Importar categorías ─────────────────────────────────────────────────────
+
+ENCABEZADO_CATEGORIAS = ("Nivel 1", "Nivel 2", "Nivel 3", "Nivel 4", "Nivel 5", "Niveles", "Código")
+
+
+def _categorias_xlsx(*filas, encabezado=True):
+    datos = ([ENCABEZADO_CATEGORIAS] if encabezado else []) + list(filas)
+    return _xlsx(datos, hoja_datos="Una fila por última rama")
+
+
+def _rama(*nombres, codigo):
+    return tuple(nombres) + (None,) * (5 - len(nombres)) + (len(nombres), codigo)
+
+
+ARBOL = (
+    _rama("Aros", "Plata 925", "Circón", "Redondo", codigo="01.01.01.01"),
+    _rama("Aros", "Plata 925", "Circón", "Corazón", codigo="01.01.01.02"),
+    _rama("Aros", "Plata 925", "Argollas", codigo="01.01.02"),
+    _rama("Aros", "Acero", codigo="01.02"),
+    _rama("Complementos", codigo="02"),
+)
+
+
+def _arbol(db):
+    """{ruta 'A › B': (nivel, orden)} de todas las categorías."""
+    todas = {c.id: c for c in db.execute(select(Categoria)).scalars()}
+
+    def ruta(c):
+        return (ruta(todas[c.parent_id]) + " › " if c.parent_id else "") + c.nombre
+
+    return {ruta(c): (c.nivel, c.orden) for c in todas.values()}
+
+
+def test_crea_el_arbol_sin_duplicar_los_niveles_compartidos(client, db, con_permiso):
+    r = _subir(client, "categorias", _categorias_xlsx(*ARBOL))
+    assert r.status_code == 200, r.text
+    assert r.json()["creados"] == 8 and r.json()["errores"] == []
+
+    assert _arbol(db) == {
+        "Aros": (1, 1),
+        "Aros › Plata 925": (2, 1),
+        "Aros › Plata 925 › Circón": (3, 1),
+        "Aros › Plata 925 › Circón › Redondo": (4, 1),
+        "Aros › Plata 925 › Circón › Corazón": (4, 2),
+        "Aros › Plata 925 › Argollas": (3, 2),
+        "Aros › Acero": (2, 2),
+        "Complementos": (1, 2),
+    }
+    assert len(_auditorias(db, "categoria.crear")) == 8
+    assert len(_auditorias(db, "gestion_bd.importar_categorias")) == 1
+
+
+def test_resubir_no_duplica_y_corrige_el_orden(client, db, con_permiso):
+    _subir(client, "categorias", _categorias_xlsx(*ARBOL))
+
+    r = _subir(client, "categorias", _categorias_xlsx(*ARBOL))
+    assert r.json()["creados"] == 0 and r.json()["actualizados"] == 0
+    assert r.json()["sin_cambios"] == 8
+
+    reordenado = list(ARBOL)
+    reordenado[4] = _rama("Complementos", codigo="05")
+    r = _subir(client, "categorias", _categorias_xlsx(*reordenado))
+    assert r.json()["actualizados"] == 1
+    assert _arbol(db)["Complementos"] == (1, 5)
+
+
+def test_reutiliza_una_categoria_existente(client, db, con_permiso):
+    from app.services.categorias import crear_categoria
+
+    crear_categoria(db, con_permiso, "aros", orden=1)
+    db.commit()
+
+    r = _subir(client, "categorias", _categorias_xlsx(_rama("Aros", "Acero", codigo="01.01")))
+    assert r.json() | {"errores": []} == {
+        "creados": 1, "actualizados": 0, "sin_cambios": 1, "inactivos": [], "errores": [],
+    }
+    assert set(_arbol(db)) == {"aros", "aros › Acero"}
+
+
+def test_categorias_con_un_error_no_importa_nada(client, db, con_permiso):
+    archivo = _categorias_xlsx(
+        _rama("Aros", "Acero", codigo="01.01"),                       # 2 ok
+        ("Aros", None, None, None, None, 6, "01"),                    # 3 F fuera de rango
+        ("Aros", None, "Hueco", None, None, 3, "01.02.01"),           # 4 hueco
+        _rama("Aros", "Plata", codigo="01.02.03"),                    # 5 pares de más
+        _rama("Aros", "Oro", codigo="02.03"),                         # 6 Aros con otro código
+        _rama("Anillos", "Oro", codigo="01.01"),                      # 7 código de otra rama
+        _rama("Aros", "Acero", codigo="01.01"),                       # 8 repetida
+    )
+    r = _subir(client, "categorias", archivo)
+    assert r.status_code == 200
+    errores = {e["fila"]: e["error"] for e in r.json()["errores"]}
+    assert set(errores) == {3, 4, 5, 6, 7, 8}
+    assert "repetida" in errores[8]
+    assert _arbol(db) == {}
+
+
+# ============================================================================
+# PRODUCTOS (migración del sistema viejo)
+# ============================================================================
+
+ENCABEZADO_PRODUCTOS = (
+    "Código", "Descripción del producto", "SKU proveedor", "Proveedor",
+    "Nivel 1", "Nivel 2", "Nivel 3", "Nivel 4", "Nivel 5", "Precio USD", "Stock inicial",
+)
+
+
+def _productos_xlsx(*filas):
+    return _xlsx(filas=(ENCABEZADO_PRODUCTOS, *filas), hoja_datos="Productos")
+
+
+def _prod(codigo, descripcion="Aro plata", proveedor="atlas", rama=("Aros", "Plata 925"),
+          precio=10, stock=3, sku_prov="AT-1"):
+    niveles = tuple(rama) + (None,) * (5 - len(rama))
+    return (codigo, descripcion, sku_prov, proveedor, *niveles, precio, stock)
+
+
+@pytest.fixture
+def base_productos(db, con_permiso, crear_punto_de_venta):
+    """Un proveedor con dólar 1000, la rama Aros › Plata 925, un CD y un local."""
+    from decimal import Decimal
+
+    from app.models.punto_de_venta import TipoPuntoVenta
+    from app.services.categorias import crear_categoria
+    from app.services.proveedores import crear_proveedor
+
+    proveedor = crear_proveedor(db, con_permiso, nombre="ATLAS", dolar_actual=Decimal("1000"))
+    aros = crear_categoria(db, con_permiso, "Aros", orden=1)
+    plata = crear_categoria(db, con_permiso, "Plata 925", parent_id=aros.id, orden=1)
+    cd = crear_punto_de_venta("CD", "CD Central", tipo=TipoPuntoVenta.CD)
+    crear_punto_de_venta("LOC", "Local")
+    db.commit()
+    return {"proveedor": proveedor, "categoria": plata, "cd": cd}
+
+
+def con_permiso_usuario(db):
+    from app.models.usuario import Usuario
+
+    return db.execute(select(Usuario).where(Usuario.username == "admin")).scalar_one()
+
+
+def _producto(db, sku):
+    from app.models.producto import Producto
+
+    db.expire_all()
+    return db.execute(select(Producto).where(Producto.sku == sku)).unique().scalar_one_or_none()
+
+
+def _stock(db, producto, punto_id):
+    from app.models.stock import Stock
+
+    base = next(v for v in producto.variantes if v.es_base)
+    return db.execute(
+        select(Stock.cantidad).where(Stock.variante_id == base.id, Stock.punto_de_venta_id == punto_id)
+    ).scalar_one()
+
+
+def test_migra_el_producto_con_su_codigo(client, db, base_productos):
+    from decimal import Decimal
+
+    from app.core.codigos import digito_verificador
+    from app.services.productos import calcular_precio_venta
+
+    r = _subir(client, "productos", _productos_xlsx(_prod(31, "ARO PLATEADO", precio=27.85, stock=4)))
+    assert r.status_code == 200, r.text
+    assert r.json() | {"errores": []} == {
+        "creados": 1, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": [],
+    }
+
+    p = _producto(db, "00031")
+    assert p.descripcion == "ARO PLATEADO"
+    assert p.sku_proveedor == "AT-1"
+    assert p.proveedor_id == base_productos["proveedor"].id
+    assert p.categoria_id == base_productos["categoria"].id
+    assert p.precio_usd == Decimal("27.85")
+    # El mismo cálculo que el formulario de alta.
+    assert p.precio_venta == calcular_precio_venta(db, Decimal("27.85"), Decimal("1000"))
+    assert p.codigo_etiqueta == "00031" + digito_verificador("00031")
+    assert _stock(db, p, base_productos["cd"].id) == 4
+    assert len(_auditorias(db, "producto.crear")) == 1
+    assert len(_auditorias(db, "gestion_bd.importar_productos")) == 1
+
+
+def test_el_alta_manual_posterior_sigue_con_la_secuencia(client, db, base_productos):
+    from app.core.codigos import es_sku_migrado
+    from app.services.productos import crear_producto
+
+    _subir(client, "productos", _productos_xlsx(_prod(31)))
+    nuevo = crear_producto(
+        db, con_permiso_usuario(db), base_productos["categoria"].id,
+        base_productos["proveedor"].id, 5, "Aro nuevo",
+    )
+    assert not es_sku_migrado(nuevo.sku)
+    assert nuevo.sku[0].isalpha()
+
+
+def test_las_descripciones_repetidas_llevan_el_codigo(client, db, base_productos):
+    r = _subir(client, "productos", _productos_xlsx(
+        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros",)),
+    ))
+    assert r.json()["creados"] == 3, r.text
+    assert _producto(db, "00031").descripcion == "Aro perla"
+    assert _producto(db, "00048").descripcion == "ARO PERLA (48)"
+    # Otra categoría: no es duplicado.
+    assert _producto(db, "00050").descripcion == "Aro perla"
+
+    r = _subir(client, "productos", _productos_xlsx(
+        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros",)),
+    ))
+    assert r.json()["sin_cambios"] == 3 and r.json()["actualizados"] == 0
+
+
+def test_resubir_actualiza_sin_sumar_stock(client, db, base_productos):
+    from decimal import Decimal
+
+    _subir(client, "productos", _productos_xlsx(_prod(31, stock=4), _prod(32, "Aro oro", stock=2)))
+
+    r = _subir(client, "productos", _productos_xlsx(
+        _prod(31, "Aro plata lisa", precio=12.5, rama=("Aros",), sku_prov=None, stock=99),
+        _prod(32, "Aro oro", stock=2),
+    ))
+    assert r.json() | {"errores": []} == {
+        "creados": 0, "actualizados": 1, "sin_cambios": 1, "inactivos": [], "errores": [],
+    }
+    p = _producto(db, "00031")
+    assert p.descripcion == "Aro plata lisa"
+    assert p.precio_usd == Decimal("12.50")
+    assert p.sku_proveedor is None
+    assert p.categoria.nombre == "Aros"
+    assert _stock(db, p, base_productos["cd"].id) == 4
+
+
+def test_productos_con_un_error_no_importa_nada(client, db, base_productos):
+    from app.services.proveedores import crear_proveedor
+    from decimal import Decimal
+
+    baja = crear_proveedor(db, con_permiso_usuario(db), nombre="VIEJO", dolar_actual=Decimal("900"))
+    baja.estado = EstadoProveedor.DESACTIVADO
+    db.commit()
+
+    r = _subir(client, "productos", _productos_xlsx(
+        _prod(31),                                           # 2 ok
+        _prod(32, precio=0),                                 # 3 precio 0
+        _prod(33, proveedor="NADIE"),                        # 4 proveedor inexistente
+        _prod(34, rama=("Aros", "Oro")),                     # 5 rama inexistente
+        _prod(35, rama=("Aros", None, "Liso")),              # 6 hueco
+        _prod(31, "Otro"),                                   # 7 código repetido
+        _prod(36, stock=-1),                                 # 8 stock negativo
+        _prod(37, proveedor="viejo"),                        # 9 proveedor dado de baja
+        _prod(0),                                            # 10 código fuera de rango
+        _prod(38, precio=1.234),                             # 11 más de 2 decimales
+    ))
+    assert r.status_code == 200
+    errores = {e["fila"]: e["error"] for e in r.json()["errores"]}
+    assert set(errores) == set(range(3, 12))
+    assert "repetido" in errores[7]
+    assert _producto(db, "00031") is None
+
+
+def test_resubir_con_otro_proveedor_es_error(client, db, base_productos):
+    from app.services.proveedores import crear_proveedor
+    from decimal import Decimal
+
+    _subir(client, "productos", _productos_xlsx(_prod(31)))
+    crear_proveedor(db, con_permiso_usuario(db), nombre="OTRO", dolar_actual=Decimal("900"))
+    db.commit()
+
+    r = _subir(client, "productos", _productos_xlsx(_prod(31, proveedor="otro")))
+    assert r.json()["errores"][0]["fila"] == 2
+    assert "no se cambia" in r.json()["errores"][0]["error"]

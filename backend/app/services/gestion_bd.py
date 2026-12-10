@@ -1,0 +1,721 @@
+"""
+Gestión de la base de datos: importaciones masivas desde Excel.
+
+Es la operación más delicada del sistema (carga datos en bloque), así que
+tiene dos barreras además de la sesión:
+
+  1. Solo la Cuenta Maestra (lo exige la API con `requiere_cuenta_maestra`).
+  2. Una segunda clave, `CLAVE_GESTION_BD`, que vive solo en el entorno.
+     Al ingresarla se emite un permiso de corta duración (JWT de tipo
+     `gestion_bd`, atado al usuario) que piden los endpoints de importación.
+
+Cada intento de acceso —bueno o malo— queda auditado, y los fallidos
+recientes bloquean nuevos intentos para frenar la fuerza bruta.
+
+Importaciones implementadas: proveedores y categorías. Productos se
+completa cuando esté su especificación (hoy responde "pendiente").
+"""
+
+import hmac
+import re
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.auditoria import registrar_auditoria
+from app.core.codigos import CodigoInvalido, sku_migrado
+from app.core.utils import ahora_db, normalizar_texto, sin_tildes
+from app.models.auditoria import Auditoria
+from app.models.categoria import NIVEL_MAXIMO, Categoria
+from app.models.producto import Producto
+from app.models.proveedor import EstadoProveedor, OrigenCambioDolar, Proveedor
+from app.models.usuario import Usuario
+from app.services.auth import TokenInvalido, _crear_token, verificar_token
+from app.services.categorias import crear_categoria, editar_categoria
+from app.services.productos import _validar_descripcion, crear_producto, editar_producto
+from app.services.proveedores import _aplicar_cambio_dolar, crear_proveedor
+from app.services.roles import ReglaDeNegocio
+from config import settings
+
+TIPO_TOKEN = "gestion_bd"
+TIPOS_IMPORTACION = ("proveedores", "categorias", "productos")
+
+ACCION_ACCESO = "gestion_bd.acceso"
+ACCION_ACCESO_FALLIDO = "gestion_bd.acceso_fallido"
+
+# Fuerza bruta: tantos fallidos en esa ventana bloquean hasta que venzan.
+MAX_FALLIDOS = 5
+VENTANA_FALLIDOS = timedelta(minutes=15)
+
+
+class NoConfigurada(Exception):
+    """Falta `CLAVE_GESTION_BD` en el entorno: la sección está deshabilitada."""
+
+
+class ClaveIncorrecta(Exception):
+    """La segunda clave no coincide."""
+
+
+class Bloqueado(Exception):
+    """Demasiados intentos fallidos recientes."""
+
+
+def configurada() -> bool:
+    return bool(settings.CLAVE_GESTION_BD)
+
+
+def duracion() -> timedelta:
+    return timedelta(minutes=settings.GESTION_BD_MINUTOS)
+
+
+def _fallidos_recientes(db: Session, usuario_id: int) -> int:
+    return db.execute(
+        select(func.count(Auditoria.id)).where(
+            Auditoria.usuario_id == usuario_id,
+            Auditoria.accion == ACCION_ACCESO_FALLIDO,
+            Auditoria.timestamp >= ahora_db() - VENTANA_FALLIDOS,
+        )
+    ).scalar_one()
+
+
+def verificar_clave(
+    db: Session, usuario_id: int, clave: str, ip_origen: str | None = None
+) -> str:
+    """
+    Comprueba la segunda clave y devuelve el token de permiso.
+
+    El intento fallido se audita ANTES de lanzar la excepción: quien llama
+    tiene que confirmar la transacción igual, o el bloqueo no contaría nada.
+
+    Raises:
+        NoConfigurada, Bloqueado, ClaveIncorrecta.
+    """
+    if not configurada():
+        raise NoConfigurada("La gestión de la base de datos no está configurada en el servidor")
+
+    if _fallidos_recientes(db, usuario_id) >= MAX_FALLIDOS:
+        raise Bloqueado(
+            "Demasiados intentos fallidos. Esperá unos minutos antes de volver a probar"
+        )
+
+    # compare_digest no corta en el primer carácter distinto: no deja
+    # adivinar la clave midiendo cuánto tarda la respuesta.
+    correcta = hmac.compare_digest(
+        clave.encode("utf-8"), settings.CLAVE_GESTION_BD.encode("utf-8")
+    )
+    registrar_auditoria(
+        db,
+        accion=ACCION_ACCESO if correcta else ACCION_ACCESO_FALLIDO,
+        entidad="gestion_bd",
+        usuario_id=usuario_id,
+        ip_origen=ip_origen,
+    )
+    if not correcta:
+        raise ClaveIncorrecta("Clave incorrecta")
+
+    return _crear_token({"sub": str(usuario_id)}, duracion(), TIPO_TOKEN)
+
+
+def permiso_vigente(token: str | None, usuario_id: int) -> dict | None:
+    """
+    Payload del permiso si es válido y es de este usuario; si no, None.
+
+    Atarlo al usuario impide que un token copiado sirva con otra sesión.
+    """
+    if not token:
+        return None
+    try:
+        payload = verificar_token(token, tipo=TIPO_TOKEN)
+    except TokenInvalido:
+        return None
+    return payload if payload.get("sub") == str(usuario_id) else None
+
+
+def _abrir_excel(contenido: bytes):
+    from openpyxl import load_workbook
+
+    try:
+        return load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    except Exception as exc:  # noqa: BLE001 - zip roto, otro formato, etc.
+        raise ReglaDeNegocio("El archivo no es un Excel .xlsx válido") from exc
+
+
+def importar(
+    db: Session, autor: Usuario, tipo: str, contenido: bytes, ip_origen: str | None = None
+) -> dict:
+    """
+    Procesa el .xlsx de una importación.
+
+    Raises:
+        ReglaDeNegocio: tipo desconocido o archivo que no es un .xlsx válido.
+    """
+    if tipo not in TIPOS_IMPORTACION:
+        raise ReglaDeNegocio(f"Tipo de importación desconocido: {tipo}")
+    if tipo == "proveedores":
+        return importar_proveedores(db, autor, contenido, ip_origen)
+    if tipo == "categorias":
+        return importar_categorias(db, autor, contenido, ip_origen)
+    return importar_productos(db, autor, contenido, ip_origen)
+
+
+# ============================================================================
+# PROVEEDORES
+# ============================================================================
+
+# La hoja con los datos. Si el libro no la tiene, se usa la primera: el
+# archivo modelo trae además hojas de documentación que no se importan.
+HOJA_PROVEEDORES = "Proveedores"
+
+
+def _clave_nombre(nombre: str) -> str:
+    """Nombre comparable: sin espacios de más, sin tildes y en minúscula."""
+    return sin_tildes(normalizar_texto(nombre) or "").lower()
+
+
+def _es_numero(valor) -> bool:
+    if isinstance(valor, bool):
+        return False
+    if isinstance(valor, (int, float, Decimal)):
+        return True
+    try:
+        Decimal(str(valor).strip().replace(",", "."))
+    except (InvalidOperation, ValueError):
+        return False
+    return True
+
+
+def _filas(contenido: bytes, hoja_preferida: str, columnas: int, col_numero: int) -> list[tuple]:
+    """
+    Filas de datos de un Excel de importación, como `(número de fila, valores)`.
+
+    - Usa la hoja `hoja_preferida` si existe y si no la primera: los archivos
+      modelo traen a veces hojas de documentación que no se importan.
+    - Las columnas se toman por posición y no por título: los títulos del
+      modelo traen saltos de línea y cualquier variación los rompería.
+    - Saltea las filas vacías, y la primera si es un encabezado: lo es si la
+      columna `col_numero` (que en los datos siempre es un número) no lo es.
+    """
+    wb = _abrir_excel(contenido)
+    try:
+        hoja = wb[hoja_preferida] if hoja_preferida in wb.sheetnames else wb.worksheets[0]
+        filas = list(hoja.iter_rows(min_col=1, max_col=columnas, values_only=True))
+    finally:
+        wb.close()
+
+    resultado = []
+    for numero, fila in enumerate(filas, start=1):
+        valores = (tuple(fila) + (None,) * columnas)[:columnas]
+        if all(c is None or str(c).strip() == "" for c in valores):
+            continue
+        if numero == 1 and not _es_numero(valores[col_numero]):
+            continue
+        resultado.append((numero, valores))
+    return resultado
+
+
+def _leer_proveedores(contenido: bytes) -> list[dict]:
+    """Filas del Excel de proveedores: columna A el nombre, B el dólar."""
+    return [
+        {"fila": numero, "nombre": nombre, "dolar": dolar}
+        for numero, (nombre, dolar) in _filas(contenido, HOJA_PROVEEDORES, 2, col_numero=1)
+    ]
+
+
+def importar_proveedores(
+    db: Session, autor: Usuario, contenido: bytes, ip_origen: str | None = None
+) -> dict:
+    """
+    Crea los proveedores nuevos y actualiza el dólar de los que ya existen
+    (mismo nombre sin importar mayúsculas, tildes ni espacios). Así el mismo
+    archivo se puede volver a subir sin duplicar nada.
+
+    Es todo-o-nada, como la importación del dólar: si alguna fila tiene
+    error no se aplica nada y se devuelve la lista completa. Quien llama
+    hace el rollback en ese caso.
+
+    El alta y el cambio de dólar pasan por las mismas funciones que la
+    pantalla de proveedores, así que historial, auditoría y recálculo de
+    precios son los de siempre.
+    """
+    registros = _leer_proveedores(contenido)
+    if not registros:
+        raise ReglaDeNegocio("El archivo no tiene filas de proveedores")
+
+    errores: list[dict] = []
+    validos: list[tuple[str, str, Decimal]] = []
+    vistos: dict[str, int] = {}
+
+    for reg in registros:
+        fila = reg["fila"]
+        nombre = normalizar_texto(str(reg["nombre"])) if reg["nombre"] is not None else None
+        if not nombre:
+            errores.append({"fila": fila, "error": "Falta el nombre del proveedor"})
+            continue
+
+        clave = _clave_nombre(nombre)
+        if clave in vistos:
+            errores.append(
+                {"fila": fila, "error": f"'{nombre}' está repetido (ya aparece en la fila {vistos[clave]})"}
+            )
+            continue
+        vistos[clave] = fila
+
+        if not _es_numero(reg["dolar"]) or reg["dolar"] is None:
+            errores.append({"fila": fila, "error": f"El dólar de '{nombre}' no es un número"})
+            continue
+        dolar = Decimal(str(reg["dolar"]).strip().replace(",", "."))
+        if dolar <= 0:
+            errores.append({"fila": fila, "error": f"El dólar de '{nombre}' tiene que ser mayor a cero"})
+            continue
+
+        validos.append((clave, nombre, dolar))
+
+    if errores:
+        return {"creados": 0, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": errores}
+
+    # Todos los proveedores de una vez: son pocos, y comparar en Python
+    # evita una consulta por fila sin poder usar el índice del nombre.
+    existentes = {
+        _clave_nombre(p.nombre): p for p in db.execute(select(Proveedor)).scalars()
+    }
+
+    creados = actualizados = sin_cambios = 0
+    inactivos: list[str] = []
+    for clave, nombre, dolar in validos:
+        proveedor = existentes.get(clave)
+        if proveedor is None:
+            crear_proveedor(db, autor, nombre, dolar, ip_origen=ip_origen)
+            creados += 1
+            continue
+
+        cambio = _aplicar_cambio_dolar(
+            db, proveedor, dolar, autor, OrigenCambioDolar.IMPORTACION_EXCEL, ip_origen
+        )
+        if cambio is None:
+            sin_cambios += 1
+        else:
+            actualizados += 1
+        # El dólar se actualiza igual, pero no se reactiva: darlo de alta
+        # otra vez es una decisión aparte. Se avisa para que se vea.
+        if proveedor.estado != EstadoProveedor.ACTIVO:
+            inactivos.append(proveedor.nombre)
+
+    resultado = {
+        "creados": creados,
+        "actualizados": actualizados,
+        "sin_cambios": sin_cambios,
+        "inactivos": inactivos,
+        "errores": [],
+    }
+    registrar_auditoria(
+        db,
+        accion="gestion_bd.importar_proveedores",
+        entidad="proveedores",
+        usuario_id=autor.id,
+        estado_nuevo={k: v for k, v in resultado.items() if k != "errores"},
+        ip_origen=ip_origen,
+    )
+    return resultado
+
+
+# ============================================================================
+# CATEGORÍAS
+# ============================================================================
+
+HOJA_CATEGORIAS = "Categorias"
+_CODIGO = re.compile(r"^\d+(\.\d+)*$")
+
+
+def _leer_categorias(contenido: bytes) -> list[dict]:
+    """
+    Filas del Excel de categorías, una por última rama del árbol:
+    A–E los nombres de los niveles 1 a 5, F cuántos niveles tiene la fila y
+    G el código de orden (un número por nivel: `01.01.02.01`).
+    """
+    return [
+        {"fila": numero, "niveles": list(valores[:NIVEL_MAXIMO]),
+         "cantidad": valores[5], "codigo": valores[6]}
+        for numero, valores in _filas(contenido, HOJA_CATEGORIAS, 7, col_numero=5)
+    ]
+
+
+def _validar_fila_categoria(reg: dict) -> tuple[list[str], list[int]] | str:
+    """Nombres y órdenes de la rama, o el mensaje de error de la fila."""
+    cantidad = reg["cantidad"]
+    if isinstance(cantidad, float) and cantidad.is_integer():
+        cantidad = int(cantidad)
+    if isinstance(cantidad, str) and cantidad.strip().isdigit():
+        cantidad = int(cantidad.strip())
+    if not isinstance(cantidad, int) or isinstance(cantidad, bool) or not 1 <= cantidad <= NIVEL_MAXIMO:
+        return f"La cantidad de niveles (columna F) tiene que ser un número de 1 a {NIVEL_MAXIMO}"
+
+    nombres = [normalizar_texto(str(n)) if n is not None else None for n in reg["niveles"]]
+    if not all(nombres[:cantidad]):
+        return f"Dice {cantidad} nivel(es) pero falta el nombre de alguno de ellos"
+    if any(nombres[cantidad:]):
+        return f"Dice {cantidad} nivel(es) pero tiene nombres en niveles posteriores"
+
+    codigo = str(reg["codigo"] or "").strip()
+    if not _CODIGO.match(codigo):
+        return "El código (columna G) tiene que ser números separados por puntos, como 01.02.03"
+    ordenes = [int(parte) for parte in codigo.split(".")]
+    if len(ordenes) != cantidad:
+        return f"El código {codigo} tiene {len(ordenes)} nivel(es) y la fila dice {cantidad}"
+
+    return nombres[:cantidad], ordenes
+
+
+def _rutas_existentes(db: Session) -> dict[tuple, Categoria]:
+    """Todas las categorías de la base, por su ruta de nombres comparables."""
+    todas = {c.id: c for c in db.execute(select(Categoria)).scalars()}
+    rutas: dict[int, tuple] = {}
+
+    def ruta(c: Categoria) -> tuple:
+        if c.id not in rutas:
+            padre = todas.get(c.parent_id) if c.parent_id else None
+            rutas[c.id] = (ruta(padre) if padre else ()) + (_clave_nombre(c.nombre),)
+        return rutas[c.id]
+
+    return {ruta(c): c for c in todas.values()}
+
+
+def importar_categorias(
+    db: Session, autor: Usuario, contenido: bytes, ip_origen: str | None = None
+) -> dict:
+    """
+    Arma el árbol de categorías desde el Excel: cada fila es una rama
+    completa, y cada nivel de la rama se crea solo la primera vez que
+    aparece (las filas siguientes que comparten el comienzo lo reutilizan).
+    El orden de cada categoría sale del número de su nivel en el código.
+
+    Una categoría que ya existe en la misma ruta (sin importar mayúsculas,
+    tildes ni espacios) se reutiliza y, si su orden es otro, se corrige: el
+    mismo archivo se puede volver a subir sin duplicar nada.
+
+    Todo-o-nada, como proveedores. Alta y edición pasan por el service de
+    categorías: nivel máximo, nombres únicos entre hermanos y auditoría son
+    los de siempre.
+    """
+    registros = _leer_categorias(contenido)
+    if not registros:
+        raise ReglaDeNegocio("El archivo no tiene filas de categorías")
+
+    errores: list[dict] = []
+    ramas: list[tuple[list[str], list[int]]] = []
+    # Consistencia entre filas: una ruta tiene un solo código y un código
+    # una sola ruta. Se guarda en qué fila apareció primero, para el mensaje.
+    codigo_de_ruta: dict[tuple, tuple[str, int]] = {}
+    ruta_de_codigo: dict[str, tuple[tuple, int]] = {}
+    hojas: dict[tuple, int] = {}
+
+    for reg in registros:
+        fila = reg["fila"]
+        validada = _validar_fila_categoria(reg)
+        if isinstance(validada, str):
+            errores.append({"fila": fila, "error": validada})
+            continue
+        nombres, ordenes = validada
+        claves = tuple(_clave_nombre(n) for n in nombres)
+
+        if claves in hojas:
+            errores.append({"fila": fila, "error": f"La rama '{' › '.join(nombres)}' está repetida (fila {hojas[claves]})"})
+            continue
+        hojas[claves] = fila
+
+        error_fila = None
+        for nivel in range(1, len(nombres) + 1):
+            ruta = claves[:nivel]
+            codigo = ".".join(str(o) for o in ordenes[:nivel])
+            texto = " › ".join(nombres[:nivel])
+            previo = codigo_de_ruta.setdefault(ruta, (codigo, fila))
+            if previo[0] != codigo:
+                error_fila = f"'{texto}' tiene otro código que en la fila {previo[1]}"
+                break
+            otra = ruta_de_codigo.setdefault(codigo, (ruta, fila))
+            if otra[0] != ruta:
+                error_fila = f"El código de '{texto}' ya lo usa otra categoría en la fila {otra[1]}"
+                break
+        if error_fila:
+            errores.append({"fila": fila, "error": error_fila})
+            continue
+        ramas.append((nombres, ordenes))
+
+    if errores:
+        return {"creados": 0, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": errores}
+
+    existentes = _rutas_existentes(db)
+    # Cada categoría se cuenta una sola vez aunque aparezca en muchas ramas.
+    vistas: set[tuple] = set()
+    creados = actualizados = sin_cambios = 0
+
+    for nombres, ordenes in ramas:
+        padre_id = None
+        ruta: tuple = ()
+        for nombre, orden in zip(nombres, ordenes):
+            ruta += (_clave_nombre(nombre),)
+            categoria = existentes.get(ruta)
+            if categoria is None:
+                categoria = crear_categoria(
+                    db, autor, nombre, parent_id=padre_id, orden=orden, ip_origen=ip_origen
+                )
+                existentes[ruta] = categoria
+                creados += 1
+            elif ruta not in vistas:
+                if categoria.orden != orden:
+                    editar_categoria(db, autor, categoria.id, orden=orden, ip_origen=ip_origen)
+                    actualizados += 1
+                else:
+                    sin_cambios += 1
+            vistas.add(ruta)
+            padre_id = categoria.id
+
+    resultado = {
+        "creados": creados,
+        "actualizados": actualizados,
+        "sin_cambios": sin_cambios,
+        "inactivos": [],
+        "errores": [],
+    }
+    registrar_auditoria(
+        db,
+        accion="gestion_bd.importar_categorias",
+        entidad="categorias",
+        usuario_id=autor.id,
+        estado_nuevo={k: v for k, v in resultado.items() if k not in ("errores", "inactivos")},
+        ip_origen=ip_origen,
+    )
+    return resultado
+
+
+# ============================================================================
+# PRODUCTOS (migración del sistema viejo)
+# ============================================================================
+
+HOJA_PRODUCTOS = "Productos"
+_COLUMNAS_PRODUCTOS = 11
+_LARGO_SKU_PROVEEDOR = 30
+_CENTAVO = Decimal("0.01")
+
+
+def _leer_productos(contenido: bytes) -> list[dict]:
+    """
+    Filas del Excel de productos: A código del sistema viejo, B descripción,
+    C SKU del proveedor, D nombre del proveedor, E–I la rama de la categoría
+    (niveles 1 a 5, vacíos los que no llega), J precio USD, K stock inicial.
+    """
+    return [
+        {"fila": numero, "codigo": v[0], "descripcion": v[1], "sku_proveedor": v[2],
+         "proveedor": v[3], "niveles": list(v[4:9]), "precio": v[9], "stock": v[10]}
+        for numero, v in _filas(contenido, HOJA_PRODUCTOS, _COLUMNAS_PRODUCTOS, col_numero=0)
+    ]
+
+
+def _entero(valor) -> int | None:
+    """El valor como entero si lo es (también 31.0 o "31"), o None."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor
+    if isinstance(valor, float) and valor.is_integer():
+        return int(valor)
+    if isinstance(valor, str) and valor.strip().lstrip("-").isdigit():
+        return int(valor.strip())
+    return None
+
+
+def _validar_fila_producto(
+    reg: dict, proveedores: dict[str, Proveedor], rutas: dict[tuple, Categoria]
+) -> dict | str:
+    """Los datos listos para el alta, o el mensaje de error de la fila."""
+    codigo = _entero(reg["codigo"])
+    try:
+        sku = sku_migrado(codigo)
+    except CodigoInvalido as exc:
+        return str(exc)
+
+    try:
+        descripcion = _validar_descripcion(str(reg["descripcion"] or ""))
+    except ReglaDeNegocio as exc:
+        return str(exc)
+
+    sku_proveedor = normalizar_texto(str(reg["sku_proveedor"])) if reg["sku_proveedor"] is not None else None
+    if sku_proveedor and len(sku_proveedor) > _LARGO_SKU_PROVEEDOR:
+        return f"El SKU del proveedor no puede pasar de {_LARGO_SKU_PROVEEDOR} caracteres"
+
+    nombre_proveedor = normalizar_texto(str(reg["proveedor"] or ""))
+    if not nombre_proveedor:
+        return "Falta el proveedor"
+    proveedor = proveedores.get(_clave_nombre(nombre_proveedor))
+    if proveedor is None:
+        return f"No existe el proveedor '{nombre_proveedor}'"
+
+    niveles = [normalizar_texto(str(n)) if n is not None else None for n in reg["niveles"]]
+    while niveles and not niveles[-1]:
+        niveles.pop()
+    if not niveles:
+        return "Falta la categoría (columnas E a I)"
+    if not all(niveles):
+        return "La categoría tiene un nivel vacío en el medio (columnas E a I)"
+    categoria = rutas.get(tuple(_clave_nombre(n) for n in niveles))
+    if categoria is None:
+        return f"No existe la categoría '{' › '.join(niveles)}'"
+
+    if not _es_numero(reg["precio"]):
+        return "El precio USD tiene que ser un número"
+    precio = Decimal(str(reg["precio"]).strip().replace(",", "."))
+    if precio <= 0:
+        return "El precio USD tiene que ser mayor a cero"
+    if precio != precio.quantize(_CENTAVO):
+        return "El precio USD no puede tener más de 2 decimales"
+
+    stock = _entero(reg["stock"]) if reg["stock"] not in (None, "") else 0
+    if stock is None or stock < 0:
+        return "El stock inicial tiene que ser un número entero, cero o mayor"
+
+    return {
+        "codigo": codigo, "sku": sku, "descripcion": descripcion,
+        "sku_proveedor": sku_proveedor, "proveedor": proveedor,
+        "categoria": categoria, "precio": precio, "stock": stock,
+    }
+
+
+def importar_productos(
+    db: Session, autor: Usuario, contenido: bytes, ip_origen: str | None = None
+) -> dict:
+    """
+    Migra los productos del sistema viejo conservando su código: el número
+    de la columna A se completa con ceros a 5 dígitos (31 → `00031`) y ese es
+    el SKU, con su variante BASE, su dígito verificador y su DataMatrix. Las
+    altas posteriores siguen tomando el SKU de la secuencia, con letras, así
+    que los dos formatos no se pisan (ver `app/core/codigos.py`).
+
+    El alta pasa por `crear_producto`: precio en pesos con el dólar del
+    proveedor (como el formulario), variante BASE, stock en cada ubicación,
+    stock inicial ingresado al CD y auditoría.
+
+    - Si el código ya existe, se actualizan descripción, SKU del proveedor,
+      categoría y precio USD; el stock no se vuelve a sumar y el proveedor no
+      se cambia (si el archivo trae otro, es un error). Así el archivo se
+      puede volver a subir.
+    - El sistema no admite dos productos con la misma descripción, proveedor
+      y categoría. El primero conserva el nombre y a los siguientes se les
+      agrega el código al final: "Aro de acero (1234)". Se decide siempre en
+      el mismo orden, así que volver a subir el archivo da "sin cambios".
+
+    Todo-o-nada, como las otras importaciones.
+    """
+    registros = _leer_productos(contenido)
+    if not registros:
+        raise ReglaDeNegocio("El archivo no tiene filas de productos")
+
+    proveedores = {_clave_nombre(p.nombre): p for p in db.execute(select(Proveedor)).scalars()}
+    rutas = _rutas_existentes(db)
+    existentes = {
+        p.sku: p
+        for p in db.execute(select(Producto)).unique().scalars()
+    }
+
+    errores: list[dict] = []
+    validos: list[tuple[int, dict]] = []
+    fila_de_codigo: dict[int, int] = {}
+
+    for reg in registros:
+        fila = reg["fila"]
+        datos = _validar_fila_producto(reg, proveedores, rutas)
+        if isinstance(datos, str):
+            errores.append({"fila": fila, "error": datos})
+            continue
+        previa = fila_de_codigo.setdefault(datos["codigo"], fila)
+        if previa != fila:
+            errores.append({"fila": fila, "error": f"El código {datos['codigo']} está repetido (fila {previa})"})
+            continue
+
+        actual = existentes.get(datos["sku"])
+        if actual is not None and actual.proveedor_id != datos["proveedor"].id:
+            errores.append({"fila": fila, "error": (
+                f"El producto {datos['sku']} ya existe con el proveedor "
+                f"'{actual.proveedor.nombre}': el proveedor no se cambia"
+            )})
+            continue
+        if actual is None and datos["proveedor"].estado != EstadoProveedor.ACTIVO:
+            errores.append({"fila": fila, "error": f"El proveedor '{datos['proveedor'].nombre}' está dado de baja"})
+            continue
+        validos.append((fila, datos))
+
+    if errores:
+        return {"creados": 0, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": errores}
+
+    # Quién tiene cada descripción en cada proveedor y categoría: primero los
+    # productos de la base, después los del archivo en orden de fila.
+    def clave(descripcion: str, proveedor_id: int, categoria_id: int) -> tuple:
+        return (_clave_nombre(descripcion), proveedor_id, categoria_id)
+
+    duenio = {clave(p.descripcion, p.proveedor_id, p.categoria_id): p.sku for p in existentes.values()}
+
+    creados = actualizados = sin_cambios = 0
+    for fila, d in validos:
+        k = clave(d["descripcion"], d["proveedor"].id, d["categoria"].id)
+        if duenio.setdefault(k, d["sku"]) != d["sku"]:
+            d["descripcion"] = f"{d['descripcion']} ({d['codigo']})"
+            duenio.setdefault(clave(d["descripcion"], d["proveedor"].id, d["categoria"].id), d["sku"])
+
+        try:
+            actual = existentes.get(d["sku"])
+            if actual is None:
+                crear_producto(
+                    db, autor,
+                    categoria_id=d["categoria"].id,
+                    proveedor_id=d["proveedor"].id,
+                    precio_usd=d["precio"],
+                    descripcion=d["descripcion"],
+                    sku_proveedor=d["sku_proveedor"],
+                    stock_inicial=d["stock"],
+                    ip_origen=ip_origen,
+                    sku=d["sku"],
+                )
+                creados += 1
+                continue
+
+            cambios: dict = {}
+            if actual.descripcion != d["descripcion"]:
+                cambios["descripcion"] = d["descripcion"]
+            if actual.sku_proveedor != d["sku_proveedor"]:
+                # "" y no None: None en `editar_producto` es "no lo toques".
+                cambios["sku_proveedor"] = d["sku_proveedor"] or ""
+            if actual.categoria_id != d["categoria"].id:
+                cambios["categoria_id"] = d["categoria"].id
+            if actual.precio_usd != d["precio"]:
+                cambios["precio_usd"] = d["precio"]
+            if cambios:
+                editar_producto(db, autor, actual.id, ip_origen=ip_origen, **cambios)
+                actualizados += 1
+            else:
+                sin_cambios += 1
+        except ReglaDeNegocio as exc:
+            # Lo que solo se descubre al aplicar (ej. una descripción con el
+            # código agregado que igual choca): se informa como error de la
+            # fila y quien llama deshace todo.
+            errores.append({"fila": fila, "error": str(exc)})
+
+    if errores:
+        return {"creados": 0, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": errores}
+
+    resultado = {
+        "creados": creados,
+        "actualizados": actualizados,
+        "sin_cambios": sin_cambios,
+        "inactivos": [],
+        "errores": [],
+    }
+    registrar_auditoria(
+        db,
+        accion="gestion_bd.importar_productos",
+        entidad="productos",
+        usuario_id=autor.id,
+        estado_nuevo={k: v for k, v in resultado.items() if k not in ("errores", "inactivos")},
+        ip_origen=ip_origen,
+    )
+    return resultado

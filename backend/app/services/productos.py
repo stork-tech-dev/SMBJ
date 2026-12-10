@@ -26,6 +26,7 @@ from app.core.codigos import (
     codificar_sku,
     codigo_es_valido,
     digito_verificador,
+    es_sku_migrado,
 )
 from app.core.permisos import ROL_CUENTA_MAESTRA
 from app.core.utils import (
@@ -875,11 +876,22 @@ def crear_producto(
     stock_infinito: bool = False,
     stock_inicial: int | None = None,
     ip_origen: str | None = None,
+    sku: str | None = None,
 ) -> Producto:
     """
     Alta de producto. Genera el SKU, calcula el precio de venta y crea la
     variante BASE, todo en la misma transacción.
+
+    `sku` lo usa solo la migración del sistema viejo (gestión de la base de
+    datos), que conserva el código de cada producto (`00031`). El esquema de
+    la API no lo expone: el alta normal siempre toma el SKU de la secuencia.
     """
+    if sku is not None:
+        if not es_sku_migrado(sku):
+            raise ReglaDeNegocio(f"SKU migrado inválido: '{sku}'")
+        if db.execute(select(Producto.id).where(Producto.sku == sku)).first():
+            raise ReglaDeNegocio(f"Ya existe un producto con el código {sku}")
+
     # En el alta el valor de partida es False: un vendedor puede mandarlo
     # apagado —es lo que hace el formulario— pero no prenderlo.
     _validar_stock_infinito(autor, stock_infinito, actual=False)
@@ -901,7 +913,7 @@ def crear_producto(
     _validar_descripcion_unica(db, descripcion_limpia, categoria_id, proveedor_id)
 
     producto = Producto(
-        sku=_siguiente_sku(db),
+        sku=sku if sku is not None else _siguiente_sku(db),
         sku_proveedor=normalizar_texto(sku_proveedor),
         descripcion=descripcion_limpia,
         categoria_id=categoria_id,

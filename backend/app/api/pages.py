@@ -120,6 +120,13 @@ AJUSTES_SECCIONES = [
         "modulo": None,
         "solo_maestra": True,
     },
+    {
+        "nombre": "Gestión de la base de datos",
+        "descripcion": "Importar proveedores, categorías y productos desde Excel. Pide una segunda clave",
+        "url": "/ajustes/base-de-datos",
+        "modulo": None,
+        "solo_maestra": True,
+    },
 ]
 
 # Secciones que se muestran como tarjetas dentro de la página de
@@ -907,6 +914,20 @@ async def ajustes_impresoras(
     """Fichas de las impresoras Zebra y qué rollo imprime cada una."""
     return _pagina_de_maestra(
         request, db, usuario, "pages/ajustes/impresoras.html", "Impresoras", RUTA_HUB_AJUSTES
+    )
+
+
+@router.get("/ajustes/base-de-datos", response_class=HTMLResponse)
+async def ajustes_base_de_datos(
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+):
+    """
+    Importaciones masivas. La segunda clave la pide la pantalla contra la
+    API (`/api/v1/gestion-bd/acceso`), que es la que la exige de verdad.
+    """
+    return _pagina_de_maestra(
+        request, db, usuario, "pages/ajustes/base_datos.html",
+        "Gestión de la base de datos", RUTA_HUB_AJUSTES,
     )
 
 

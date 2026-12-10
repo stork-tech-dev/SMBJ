@@ -21,6 +21,7 @@ from app.api.v1 import (
     configuracion_ventas,
     dispositivos,
     etiquetas,
+    gestion_bd,
     health,
     notificaciones,
     operaciones_caja,
@@ -42,6 +43,7 @@ from app.api.v1 import (
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(ajustes.router)
+api_router.include_router(gestion_bd.router)
 api_router.include_router(auth.router)
 api_router.include_router(roles.router)
 api_router.include_router(usuarios.router)
