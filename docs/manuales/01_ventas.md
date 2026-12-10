@@ -213,7 +213,7 @@ Permite que un cliente devuelva uno o varios productos y se lleve otros distinto
 | Cambio por falla | El producto está fallado y no hay ticket a mano | Elegir un **autorizador** de la lista |
 | Gift card física | El cliente canjea una gift card de cartón/plástico | El código de cambio del ticket |
 
-> **Importante:** El código de cambio es el que el sistema generó al confirmar la venta original (4 caracteres, anotado en el ticket que se llevó el cliente; los de antes de octubre de 2026 tienen 8 y siguen sirviendo). Vence a los 30 días — si pasó ese plazo, el sistema avisa pero **no bloquea**: se puede seguir igual.
+> **Importante:** El código de cambio es el que el sistema generó al confirmar la venta original (4 caracteres, anotado en el ticket que se llevó el cliente; los de antes de octubre de 2026 tienen 8 y siguen sirviendo). También sirve el código del ticket de un **cambio anterior**, para volver a cambiar lo que el cliente se llevó (ver más abajo). El plazo habitual es de 30 días (se configura en Ajustes) — si pasó, el sistema avisa pero **no bloquea**: se puede seguir igual.
 
 ### Paso a paso
 
@@ -228,6 +228,25 @@ Permite que un cliente devuelva uno o varios productos y se lleve otros distinto
    - Si se lleva algo más barato, la diferencia queda **a favor del cliente pero no se le devuelve en dinero** — puede usarla para llevarse más productos en el momento, o la pierde. No mueve la caja.
 6. Confirmá. El sistema entrega un **código de cambio nuevo** para los productos que se lleva, por si en el futuro los quiere cambiar también.
 
+#### El aviso al ingresar el código
+
+Apenas cargás el código del ticket, el sistema revisa la historia de esos productos y, si hay algo para saber, muestra un **aviso** (es solo informativo: tocás **"Entendido"** y seguís):
+
+- **Si los productos ya se cambiaron antes**: aparece cada cambio anterior, del más viejo al más nuevo, con la **fecha**, el **local**, qué **devolvió** y qué **se llevó**, cada producto con su código y su foto. Así se ve, por ejemplo, que el collar que trae hoy lo había cambiado el mes pasado por un anillo.
+- **Si el ticket pasó el plazo**: dice cuántos días pasaron desde la venta (o desde el cambio que dio ese ticket) y cuál es el plazo habitual.
+
+Si es la primera vez que se cambian esos productos y el ticket está en plazo, no aparece ningún aviso.
+
+#### Volver a cambiar lo que se llevó en un cambio
+
+El código que entrega un cambio al confirmarse sirve como ticket para un cambio nuevo: el cliente puede volver a cambiar lo que se llevó, todas las veces que haga falta.
+
+- Se hace como **cambio común**.
+- Lo que devuelve vale **lo mismo que valía en ese cambio** (el precio de ese día).
+- El plazo cuenta desde el día de ese cambio.
+- Los puntos del cliente se ajustan sobre su compra original.
+- Si la venta original se anuló, los tickets de sus cambios ya no sirven. Y una venta cuyo cambio ya se volvió a cambiar **no se puede anular**.
+
 #### Si el cliente trae más de un ticket
 
 Se pueden juntar varios tickets en un mismo cambio: **lo que devuelve de todos se suma**, y la diferencia se calcula contra ese total. Así, con dos tickets de $1.000 y $500 puede llevarse algo de $2.000 pagando solo $500.
@@ -237,7 +256,7 @@ Se pueden juntar varios tickets en un mismo cambio: **lo que devuelve de todos s
 
 Reglas:
 
-- Todos los tickets van con el **mismo tipo de cambio** (común, promoción o gift card). Un código de retiro de mercadería de empleada se puede sumar en un cambio común.
+- Todos los tickets van con el **mismo tipo de cambio** (común, promoción o gift card). Un código de retiro de mercadería de empleada o el ticket de un cambio anterior se pueden sumar en un cambio común.
 - Tienen que ser compras **del mismo cliente**. Una compra sin cliente se puede juntar con cualquiera.
 - El aviso de plazo vencido sale por cada ticket que lo pasó (avisa, no bloquea).
 
@@ -285,6 +304,9 @@ Solo si el turno de ayer sigue abierto (no se cerró). Si ya se cerró el turno,
 
 **¿Qué pasa si el cambio de un producto tarda varios días y el precio subió?**
 Para cambio común y de promoción no importa: lo del ticket se toma al precio de lista **del día de la compra original** (en el de promoción, lo nuevo va a su precio actual al rearmar la promo). Para cambio por falla y gift card física sí importa, porque ahí se usa el precio **actual**.
+
+**¿Por qué en la computadora el código se revisa apenas lo agrego?**
+Para avisarte en el momento si no existe, si ya se usó, o si esos productos ya se cambiaron antes o el ticket pasó el plazo. Antes recién te enterabas al tocar "Iniciar".
 
 **¿El cliente puede pedir que le devuelvan la diferencia en efectivo si le queda a favor?**
 No. Si la diferencia queda a favor del cliente, se la puede usar para llevarse más productos en el momento, pero no se devuelve en dinero.
