@@ -86,6 +86,7 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
 
         claveItem(it) {
             if (it.venta_item_id) return it.venta_item_id;
+            if (it.cambio_item_nuevo_id) return `c${it.cambio_item_nuevo_id}`;
             return it.retiro_mercaderia_id ? `r${it.retiro_mercaderia_id}` : `v${it.variante_id}`;
         },
 
@@ -137,6 +138,9 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
             try {
                 const params = new URLSearchParams({ codigo });
                 const ticket = await pedir(`${URL_CAMBIOS}/ticket?${params}`);
+                // Popup informativo: cambios anteriores y plazo. Decide el
+                // macro `modal_historial_cambio` si hay algo que avisar.
+                window.dispatchEvent(new CustomEvent('historial-ticket', { detail: { codigo, ...ticket } }));
                 const disponibles = ticket.items.filter((i) => i.disponible);
                 if (!disponibles.length) {
                     window.toast('Todos los productos de ese ticket ya se devolvieron', 'error');
@@ -198,6 +202,7 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
                                 variante_id: it.variante_id,
                                 venta_item_id: it.venta_item_id,
                                 retiro_mercaderia_id: it.retiro_mercaderia_id,
+                                cambio_item_nuevo_id: it.cambio_item_nuevo_id,
                             }),
                         });
                     } catch (e) {

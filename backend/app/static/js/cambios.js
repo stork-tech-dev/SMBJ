@@ -150,18 +150,34 @@ function nuevoCambio(codigoInicial = '') {
 
         // ── Paso 0: iniciar cambio ──────────────────────────────────────────
 
+        /* Consulta el ticket (valida el código en el momento) y despacha el
+           popup informativo de cambios anteriores y plazo: si hay algo que
+           avisar lo decide el macro `modal_historial_cambio`. */
+        async consultarTicket(codigo) {
+            const params = new URLSearchParams({ codigo });
+            const ticket = await window.pedir(`${URL_CAMBIOS}/ticket?${params}`);
+            window.dispatchEvent(new CustomEvent('historial-ticket', { detail: { codigo, ...ticket } }));
+            return ticket;
+        },
+
         /* Suma el código tipeado a la lista: el cliente puede traer varios
-           tickets y lo devuelto de todos suma. Lo valida el backend al
-           iniciar. */
-        agregarCodigo() {
+           tickets y lo devuelto de todos suma. Devuelve si quedó cargado. */
+        async agregarCodigo() {
             const codigo = this.form.codigo_cambio.trim().toUpperCase();
-            if (!codigo) return;
+            if (!codigo) return false;
             if (this.form.codigos.includes(codigo)) {
                 window.toast(`El ticket ${codigo} ya está cargado`, 'error');
-                return;
+                return false;
+            }
+            try {
+                await this.consultarTicket(codigo);
+            } catch (e) {
+                window.toast(e.message, 'error');
+                return false;
             }
             this.form.codigos = [...this.form.codigos, codigo];
             this.form.codigo_cambio = '';
+            return true;
         },
 
         quitarCodigo(codigo) {
@@ -173,6 +189,7 @@ function nuevoCambio(codigoInicial = '') {
             const codigo = this.otroCodigo.trim().toUpperCase();
             if (!codigo) return;
             try {
+                await this.consultarTicket(codigo);
                 const cambio = await window.pedir(`${URL_CAMBIOS}/${this.cambioId}/origenes`, {
                     method: 'POST',
                     body: JSON.stringify({ codigo_cambio: codigo }),
@@ -191,7 +208,7 @@ function nuevoCambio(codigoInicial = '') {
                 return;
             }
             // Lo que quedó tipeado sin tocar "Agregar" también cuenta.
-            if (this.form.codigo_cambio.trim()) this.agregarCodigo();
+            if (this.form.codigo_cambio.trim() && !(await this.agregarCodigo())) return;
             if (this.form.tipo !== 'falla' && !this.form.codigos.length) {
                 window.toast('Ingresá el código de cambio del ticket', 'error');
                 return;

@@ -1,0 +1,109 @@
+{# ===========================================================================
+   Macro: popup informativo al ingresar el código de cambio del ticket.
+
+   Avisa dos cosas, sin bloquear el cambio:
+     - si los productos del ticket ya se cambiaron antes: cada cambio
+       anterior con su fecha, qué se devolvió y qué se llevó (código e
+       imagen), del más viejo al más nuevo;
+     - si el ticket pasó el plazo habitual de cambio de Ajustes.
+
+   Se abre solo: la pantalla, después de pedir `GET /api/v1/cambios/ticket`,
+   despacha el evento con la respuesta y el código, y la regla de cuándo
+   mostrarlo vive acá, una sola vez para mobile y escritorio:
+
+     window.dispatchEvent(new CustomEvent('historial-ticket', {
+         detail: { codigo, ...ticket },
+     }));
+
+   Uso:
+     {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
+     {{ modal_historial_cambio() }}
+   =========================================================================== #}
+
+{% macro modal_historial_cambio() %}
+<div x-data="{
+        abierto: false,
+        t: { historial: [], items: [] },
+        desde: { venta: 'la venta', retiro: 'el retiro', cambio: 'el cambio' },
+        abrir(ticket) {
+            if (!ticket.historial.length && !ticket.fuera_de_plazo) return;
+            this.t = ticket;
+            this.abierto = true;
+        },
+        fecha(iso) {
+            return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        },
+     }"
+     @historial-ticket.window="abrir($event.detail)"
+     @keydown.escape.window="abierto = false"
+     x-cloak>
+    <div x-show="abierto"
+         class="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+         role="dialog" aria-modal="true" aria-labelledby="historial-cambio-titulo">
+        <div class="w-full max-w-lg max-h-[90vh] flex flex-col bg-surface border border-borde rounded-input shadow-xl">
+
+            <div class="flex items-start justify-between gap-3 px-6 pt-5">
+                <h2 id="historial-cambio-titulo" class="text-lg font-semibold text-texto"
+                    x-text="t.historial.length
+                        ? `Ticket ${t.codigo}: ya tuvo ${t.historial.length} cambio${t.historial.length > 1 ? 's' : ''}`
+                        : `Ticket ${t.codigo}: fuera de plazo`"></h2>
+                <button type="button" @click="abierto = false" aria-label="Cerrar"
+                        class="min-w-11 min-h-11 -mr-3 -mt-2 text-texto-muted hover:text-texto text-2xl leading-none">&times;</button>
+            </div>
+
+            <div class="px-6 py-4 space-y-4 overflow-y-auto">
+                {# Plazo #}
+                <p x-show="t.fuera_de_plazo"
+                   class="rounded-input bg-warning/10 border border-warning/40 px-4 py-3 text-sm text-texto">
+                    ⚠ Pasaron <strong x-text="t.dias"></strong> días desde
+                    <span x-text="desde[t.origen]"></span> del ticket
+                    (<span x-text="t.fecha ? fecha(t.fecha) : ''"></span>).
+                    El plazo habitual es de <span x-text="t.plazo"></span> días.
+                    Podés continuar igual.
+                </p>
+
+                <p x-show="!t.historial.length" class="text-sm text-texto-muted">
+                    Es la primera vez que se cambian los productos de este ticket.
+                </p>
+
+                {# Cambios anteriores, del más viejo al más nuevo #}
+                <ol x-show="t.historial.length" class="space-y-3">
+                    <template x-for="h in t.historial" :key="h.cambio_id">
+                        <li class="rounded-input border border-borde p-3 space-y-2">
+                            <p class="text-sm font-semibold text-texto">
+                                <span x-text="fecha(h.fecha)"></span>
+                                <span x-show="h.punto_de_venta" class="font-normal text-texto-muted"
+                                      x-text="'· ' + h.punto_de_venta"></span>
+                            </p>
+                            <template x-for="lado in [['Devolvió', h.devueltos], ['Se llevó', h.nuevos]]" :key="lado[0]">
+                                <div>
+                                    <p class="text-xs font-medium text-texto-header" x-text="lado[0]"></p>
+                                    <template x-for="(p, i) in lado[1]" :key="lado[0] + i">
+                                        <div class="mt-1 flex items-center gap-3">
+                                            <div class="w-12 h-12 shrink-0 rounded-input bg-input grid place-items-center overflow-hidden">
+                                                <img x-show="p.foto_url" :src="p.foto_url" alt=""
+                                                     class="w-full h-full object-contain">
+                                            </div>
+                                            <div class="min-w-0">
+                                                <p class="text-sm font-medium text-texto" x-text="p.codigo"></p>
+                                                <p class="text-sm text-texto-muted truncate" x-text="p.descripcion"></p>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+                        </li>
+                    </template>
+                </ol>
+            </div>
+
+            <div class="flex justify-end px-6 pb-5">
+                <button type="button" @click="abierto = false"
+                        class="h-boton min-h-11 px-5 rounded-input bg-primary text-white text-base font-medium hover:bg-primary-hover">
+                    Entendido
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endmacro %}

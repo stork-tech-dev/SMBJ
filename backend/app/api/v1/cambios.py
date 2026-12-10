@@ -75,6 +75,7 @@ def _item_devuelto_response(item: CambioItemDevuelto) -> ItemDevueltoResponse:
         variante_descripcion=_desc_variante(variante),
         variante_sku=variante.codigo_con_verificador,
         precio_reconocido=item.precio_reconocido,
+        cambio_item_nuevo_id=item.cambio_item_nuevo_id,
         en_promocion=item.en_promocion,
         tipo_promo=item.tipo_promo.value if item.tipo_promo else None,
         material_id=item.material_id,
@@ -105,8 +106,10 @@ def _respuesta_cambio(cambio: Cambio) -> CambioResponse:
         estado=cambio.estado,
         origenes=[
             OrigenCambioResponse(
+                tipo=o.tipo_origen,
                 venta_id=o.venta_id,
                 retiro_mercaderia_id=o.retiro_mercaderia_id,
+                cambio_previo_id=o.cambio_previo_id,
                 codigo=o.codigo,
             )
             for o in cambio.origenes
@@ -243,7 +246,8 @@ def agregar_item_devuelto(
     cambio = _obtener(db, cambio_id)
     try:
         item, avisos = servicio.agregar_item_devuelto(
-            db, cambio, datos.variante_id, datos.venta_item_id, datos.retiro_mercaderia_id
+            db, cambio, datos.variante_id, datos.venta_item_id, datos.retiro_mercaderia_id,
+            datos.cambio_item_nuevo_id,
         )
     except (NoEncontrado, ReglaDeNegocio) as exc:
         db.rollback()
@@ -359,10 +363,15 @@ def ticket(
     _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
 ):
     """
-    Lo que se compró con ese código de cambio (o el producto del retiro de
-    mercadería), para elegir en la primera pantalla qué se devuelve. Mismas
-    validaciones que iniciar el cambio: 404 si el código no existe, 409 si ya
-    se usó o la venta fue anulada. Declarado antes de `/{cambio_id}`.
+    Lo que se compró con ese código de cambio (el producto del retiro de
+    mercadería, o lo que se llevó el cliente si es el ticket de un cambio),
+    para elegir en la primera pantalla qué se devuelve. Mismas validaciones
+    que iniciar el cambio: 404 si el código no existe, 409 si ya se usó o la
+    venta fue anulada. Declarado antes de `/{cambio_id}`.
+
+    Trae además lo que la pantalla muestra en un popup informativo: el
+    historial de cambios anteriores de esos productos y si el ticket pasó el
+    plazo habitual de cambio (`dias_plazo_cambio` de Ajustes).
     """
     try:
         return servicio.items_del_ticket(db, codigo)

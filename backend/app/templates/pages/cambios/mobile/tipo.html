@@ -6,6 +6,7 @@
 {% extends "pages/ventas/mobile/_base.html" %}
 
 {% from "components/icons.html" import icono %}
+{% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 
 {% block contenido_mobile %}
 <div x-data="cambioTipo({{ punto_de_venta_id_num }}, '{{ codigo_inicial }}')" x-init="init()">
@@ -125,6 +126,8 @@
                    font-medium hover:bg-primary-hover disabled:opacity-60">
         <span x-text="enviando ? 'Iniciando…' : 'Continuar'"></span>
     </button>
+
+    {{ modal_historial_cambio() }}
 </div>
 {% endblock %}
 

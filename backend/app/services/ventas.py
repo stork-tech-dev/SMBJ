@@ -1353,6 +1353,18 @@ def _cambios_confirmados_de(db: Session, venta: Venta) -> list:
     ).unique().scalars())
 
 
+def _volvio_a_cambiarse(db: Session, cambio_id: int) -> bool:
+    """Si el ticket de ese cambio ya se usó en otro cambio confirmado (cadena)."""
+    from app.models.cambio import Cambio, CambioOrigen, EstadoCambio
+
+    return db.execute(
+        select(CambioOrigen.id)
+        .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
+        .where(CambioOrigen.cambio_previo_id == cambio_id, Cambio.estado == EstadoCambio.CONFIRMADO)
+        .limit(1)
+    ).first() is not None
+
+
 def _unidades_en_poder_del_cliente(venta: Venta, cambios: list) -> dict[int, int]:
     """
     Lo que el cliente tiene hoy de esta venta, por variante: los ítems que no
@@ -1360,9 +1372,9 @@ def _unidades_en_poder_del_cliente(venta: Venta, cambios: list) -> dict[int, int
     vuelve al stock al anular. Lo devuelto en un cambio ya volvió al stock
     en ese momento: contarlo de nuevo lo duplicaría.
 
-    No hay cadenas que seguir: el código de cambio de lo nuevo
-    (`codigo_cambio_nuevo`) no sirve de ticket para otro cambio, así que lo
-    que se llevó en un cambio no pudo haberse devuelto después.
+    No sigue cadenas: si lo que se llevó en un cambio se volvió a cambiar
+    con el ticket de ese cambio, `anular_venta` no llega hasta acá (lo
+    bloquea), así que lo llevado en estos cambios sigue en poder del cliente.
     """
     devueltos = {
         item.venta_item_id for cambio in cambios for item in cambio.items_devueltos
@@ -1425,7 +1437,8 @@ def anular_venta(
     llevó en el cambio, no lo que ya devolvió. Los puntos se sacan por el
     neto de la venta, que el cambio ya ajustó. Una venta que se juntó con
     otro ticket en un cambio no se anula: lo nuevo se pagó también con ese
-    otro ticket y no hay forma de partirlo.
+    otro ticket y no hay forma de partirlo. Tampoco una cuyo cambio ya se
+    volvió a cambiar con el ticket de ese cambio (cadena).
     """
     bloquear_ventas(db, [venta.id])
     if venta.estado == EstadoVenta.ANULADA:
@@ -1451,6 +1464,12 @@ def anular_venta(
                 f"La venta {venta.numero} se juntó con otro ticket en el cambio "
                 f"#{cambio.id}: no se puede anular, porque lo que se llevó el "
                 "cliente se pagó también con ese otro ticket"
+            )
+        if _volvio_a_cambiarse(db, cambio.id):
+            raise ReglaDeNegocio(
+                f"Lo que el cliente se llevó en el cambio #{cambio.id} ya se volvió a "
+                f"cambiar con el ticket de ese cambio: la venta {venta.numero} no se "
+                "puede anular"
             )
 
     antes = snapshot(venta)

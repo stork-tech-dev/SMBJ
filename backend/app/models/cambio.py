@@ -6,7 +6,9 @@ de productos nuevos al cliente. Hay cuatro tipos con reglas de valuación
 distintas — ver services/cambios.py.
 
 `cambio_origenes` son los tickets que trae el cliente: uno o varios códigos
-de cambio (ventas o retiros de mercadería) cuyo valor se suma.
+de cambio (ventas, retiros de mercadería o cambios anteriores) cuyo valor se
+suma. Que el ticket de un cambio sirva para otro es lo que arma las cadenas:
+venta → cambio 1 → cambio 2…
 `cambio_items_devueltos` y `cambio_items_nuevos` son los dos lados del
 intercambio. La diferencia entre sus totales determina si el cliente paga
 (diferencia > 0) o si queda a favor (diferencia < 0, que no se devuelve
@@ -149,7 +151,8 @@ class Cambio(Base):
 
     # Los tickets que trae el cliente (ninguno en un cambio por falla).
     origenes: Mapped[list["CambioOrigen"]] = relationship(
-        back_populates="cambio", cascade="all, delete-orphan", order_by="CambioOrigen.id"
+        back_populates="cambio", cascade="all, delete-orphan", order_by="CambioOrigen.id",
+        foreign_keys="CambioOrigen.cambio_id",
     )
     punto_de_venta: Mapped["PuntoDeVenta"] = relationship()
     usuario: Mapped["Usuario"] = relationship(foreign_keys=[usuario_id])
@@ -177,26 +180,36 @@ class Cambio(Base):
     def retiros_origen(self) -> list["RetiroMercaderia"]:
         return [o.retiro_mercaderia for o in self.origenes if o.retiro_mercaderia is not None]
 
+    @property
+    def cambios_previos_origen(self) -> list["Cambio"]:
+        """Los cambios anteriores cuyo ticket trajo el cliente (cadena)."""
+        return [o.cambio_previo for o in self.origenes if o.cambio_previo is not None]
+
 
 class CambioOrigen(Base):
     """
-    Un ticket que el cliente trae al cambio: el código de cambio de una venta
-    o el de un retiro de mercadería de empleada. Un cambio puede juntar
-    varios —lo devuelto de todos suma— para llevarse algo de más valor.
+    Un ticket que el cliente trae al cambio: el código de cambio de una venta,
+    el de un retiro de mercadería de empleada o el de un cambio anterior (lo
+    que se llevó en ese cambio, que ahora vuelve a cambiar). Un cambio puede
+    juntar varios —lo devuelto de todos suma— para llevarse algo de más valor.
 
-    Exactamente uno de los dos orígenes por fila, y el mismo ticket no entra
+    Exactamente uno de los tres orígenes por fila, y el mismo ticket no entra
     dos veces en el mismo cambio.
     """
 
     __tablename__ = "cambio_origenes"
     __table_args__ = (
         CheckConstraint(
-            "(venta_id IS NULL) <> (retiro_mercaderia_id IS NULL)",
+            "(venta_id IS NOT NULL)::int + (retiro_mercaderia_id IS NOT NULL)::int"
+            " + (cambio_previo_id IS NOT NULL)::int = 1",
             name="ck_cambio_origenes_un_origen",
         ),
         UniqueConstraint("cambio_id", "venta_id", name="uq_cambio_origenes_venta"),
         UniqueConstraint(
             "cambio_id", "retiro_mercaderia_id", name="uq_cambio_origenes_retiro"
+        ),
+        UniqueConstraint(
+            "cambio_id", "cambio_previo_id", name="uq_cambio_origenes_cambio_previo"
         ),
     )
 
@@ -215,20 +228,34 @@ class CambioOrigen(Base):
         nullable=True,
         index=True,
     )
+    # Cambio anterior cuyo ticket (`codigo_cambio_nuevo`) trajo el cliente.
+    cambio_previo_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("cambios.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now()
     )
 
-    cambio: Mapped["Cambio"] = relationship(back_populates="origenes")
+    cambio: Mapped["Cambio"] = relationship(back_populates="origenes", foreign_keys=[cambio_id])
     venta: Mapped["Venta | None"] = relationship()
     retiro_mercaderia: Mapped["RetiroMercaderia | None"] = relationship()
+    cambio_previo: Mapped["Cambio | None"] = relationship(foreign_keys=[cambio_previo_id])
+
+    @property
+    def tipo_origen(self) -> str:
+        """"venta", "retiro" o "cambio"."""
+        if self.venta_id is not None:
+            return "venta"
+        return "retiro" if self.retiro_mercaderia_id is not None else "cambio"
 
     @property
     def codigo(self) -> str | None:
         """El código de cambio del ticket."""
         if self.venta is not None:
             return self.venta.codigo_cambio
-        return self.retiro_mercaderia.codigo_cambio if self.retiro_mercaderia else None
+        if self.retiro_mercaderia is not None:
+            return self.retiro_mercaderia.codigo_cambio
+        return self.cambio_previo.codigo_cambio_nuevo if self.cambio_previo else None
 
 
 class CambioItemDevuelto(Base):
@@ -257,6 +284,16 @@ class CambioItemDevuelto(Base):
         BigInteger,
         ForeignKey("retiros_mercaderia.id", ondelete="RESTRICT"),
         nullable=True,
+    )
+
+    # La unidad que el cliente se había llevado en un cambio anterior y ahora
+    # devuelve (cambio en cadena). Impide devolverla dos veces y permite
+    # seguir la cadena hacia atrás.
+    cambio_item_nuevo_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("cambio_items_nuevos.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
     )
 
     variante_id: Mapped[int] = mapped_column(
@@ -291,6 +328,7 @@ class CambioItemDevuelto(Base):
     cambio: Mapped["Cambio"] = relationship(back_populates="items_devueltos")
     variante: Mapped["Variante"] = relationship()
     venta_item: Mapped["VentaItem | None"] = relationship()
+    cambio_item_nuevo: Mapped["CambioItemNuevo | None"] = relationship()
     material: Mapped["Categoria | None"] = relationship()
 
 

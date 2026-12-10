@@ -154,6 +154,96 @@ def _ids_retiros_origen(db: Session, cambio: Cambio) -> list[int]:
     ).scalars())
 
 
+def _ids_cambios_previos_origen(db: Session, cambio: Cambio) -> list[int]:
+    """Los cambios anteriores cuyos tickets trajo el cliente (cadena)."""
+    return list(db.execute(
+        select(CambioOrigen.cambio_previo_id).where(
+            CambioOrigen.cambio_id == cambio.id,
+            CambioOrigen.cambio_previo_id.is_not(None),
+        ).order_by(CambioOrigen.id)
+    ).scalars())
+
+
+# ── Cambios en cadena ───────────────────────────────────────────────────────
+# El ticket de un cambio (`codigo_cambio_nuevo`) sirve para volver a cambiar
+# lo que el cliente se llevó: venta → cambio 1 → cambio 2… Lo devuelto en
+# cadena se reconoce al precio con el que entró en el cambio anterior, y el
+# cliente y los puntos son los de la venta raíz.
+
+
+def _cambio_items_ya_devueltos(excepto_cambio_id: int | None = None):
+    """
+    Subconsulta: unidades llevadas en un cambio que ya se devolvieron en otro
+    cambio CONFIRMADO. Mismo criterio que `_venta_items_ya_devueltos`.
+    """
+    consulta = (
+        select(CambioItemDevuelto.cambio_item_nuevo_id)
+        .join(Cambio, CambioItemDevuelto.cambio_id == Cambio.id)
+        .where(
+            CambioItemDevuelto.cambio_item_nuevo_id.is_not(None),
+            Cambio.estado == EstadoCambio.CONFIRMADO,
+        )
+    )
+    if excepto_cambio_id is not None:
+        consulta = consulta.where(Cambio.id != excepto_cambio_id)
+    return consulta
+
+
+def _ventas_raiz(db: Session, cambio_id: int, _vistos: set[int] | None = None) -> list[Venta]:
+    """
+    Las ventas de los tickets del cambio, siguiendo la cadena hacia atrás:
+    si un ticket es de un cambio anterior, cuentan las ventas de ese. En el
+    orden de los tickets, sin repetir. Consulta la base: un origen recién
+    agregado en la misma sesión no está en `cambio.origenes`.
+    """
+    vistos = _vistos if _vistos is not None else set()
+    if cambio_id in vistos:
+        return []
+    vistos.add(cambio_id)
+    resultado: list[Venta] = []
+    for origen in db.execute(
+        select(CambioOrigen).where(CambioOrigen.cambio_id == cambio_id).order_by(CambioOrigen.id)
+    ).scalars():
+        if origen.venta_id is not None:
+            ventas = [db.get(Venta, origen.venta_id)]
+        elif origen.cambio_previo_id is not None:
+            ventas = _ventas_raiz(db, origen.cambio_previo_id, vistos)
+        else:
+            ventas = []
+        resultado += [v for v in ventas if v not in resultado]
+    return resultado
+
+
+def cadena_de(db: Session, cambio_id: int) -> list[Cambio]:
+    """
+    El cambio y todos los anteriores de su cadena (los cambios cuyos tickets
+    trajo el cliente, y así hacia atrás), del más viejo al más nuevo.
+    """
+    pendientes, vistos = [cambio_id], set()
+    while pendientes:
+        actual = pendientes.pop()
+        if actual in vistos:
+            continue
+        vistos.add(actual)
+        pendientes += db.execute(
+            select(CambioOrigen.cambio_previo_id).where(
+                CambioOrigen.cambio_id == actual, CambioOrigen.cambio_previo_id.is_not(None)
+            )
+        ).scalars().all()
+    return list(db.execute(
+        select(Cambio).where(Cambio.id.in_(vistos)).order_by(Cambio.created_at, Cambio.id)
+    ).scalars())
+
+
+def _venta_de_puntos(ventas: list[Venta]) -> Venta | None:
+    """
+    La venta a la que se refieren los puntos de lo nuevo de un cambio: la
+    primera de sus ventas raíz con cliente. La misma regla al sumarlos y, en
+    el cambio siguiente de la cadena, al restarlos por lo que se devuelve.
+    """
+    return next((v for v in ventas if v.cliente_id is not None), None)
+
+
 def _venta_item_disponible(db: Session, cambio: Cambio, variante_id: int) -> int:
     """
     El ítem de alguna de las ventas de origen para esta variante que todavía
@@ -449,12 +539,13 @@ def obtener_cambio(db: Session, cambio_id: int) -> Cambio:
 
 def _origen_por_codigo(
     db: Session, codigo_cambio: str
-) -> tuple[Venta | None, RetiroMercaderia | None]:
+) -> tuple[Venta | None, RetiroMercaderia | None, Cambio | None]:
     """
-    La venta del código de cambio del ticket o, si no hay, el retiro de
-    mercadería de empleada con ese código (sesión 09: un producto para regalo
-    que quien lo recibió viene a cambiar, como un cambio común al precio de
-    lista). NoEncontrado si no es ninguno de los dos.
+    El origen del código de cambio del ticket: una venta, un retiro de
+    mercadería de empleada (sesión 09: un producto para regalo que quien lo
+    recibió viene a cambiar, como un cambio común al precio de lista) o un
+    cambio confirmado (lo que el cliente se llevó en ese cambio, que vuelve a
+    cambiar). Exactamente uno de los tres; NoEncontrado si no es ninguno.
     """
     codigo_clean = codigo_cambio.strip().upper()
     venta = db.execute(
@@ -466,14 +557,54 @@ def _origen_por_codigo(
         )
     ).unique().scalar_one_or_none()
     if venta is not None:
-        return venta, None
+        return venta, None, None
 
     retiro = db.execute(
         select(RetiroMercaderia).where(RetiroMercaderia.codigo_cambio == codigo_clean)
     ).scalar_one_or_none()
-    if retiro is None:
+    if retiro is not None:
+        return None, retiro, None
+
+    # Solo confirmado: el código se genera al confirmar, pero un cambio que se
+    # canceló después no tiene nada en poder del cliente.
+    previo = db.execute(
+        select(Cambio).where(
+            Cambio.codigo_cambio_nuevo == codigo_clean,
+            Cambio.estado == EstadoCambio.CONFIRMADO,
+        )
+    ).scalar_one_or_none()
+    if previo is None:
         raise NoEncontrado(f"No hay ninguna venta con el código '{codigo_clean}'")
-    return None, retiro
+    return None, None, previo
+
+
+def _validar_cambio_origen(db: Session, previo: Cambio) -> None:
+    """
+    El ticket de un cambio sirve mientras las ventas de las que viene la
+    cadena sigan confirmadas: anulada la venta, lo que el cliente se llevó
+    en sus cambios ya volvió al stock.
+    """
+    for venta in _ventas_raiz(db, previo.id):
+        if venta.estado != EstadoVenta.CONFIRMADA:
+            raise ReglaDeNegocio(
+                f"La venta {venta.numero} de la que viene este cambio fue anulada: "
+                "el ticket ya no sirve"
+            )
+
+
+def _fecha_del_ticket(
+    venta: Venta | None, retiro: RetiroMercaderia | None, previo: Cambio | None
+):
+    """Desde cuándo corre el plazo: la venta, el retiro o el cambio que emitió el ticket."""
+    if venta is not None:
+        return venta.created_at
+    if retiro is not None:
+        return retiro.timestamp
+    return previo.created_at
+
+
+def _dias_desde(fecha) -> int:
+    return (ahora_db().date() - fecha.date()).days
 
 
 def _validar_venta_origen(venta: Venta) -> None:
@@ -493,6 +624,57 @@ def _descripcion(variante: Variante) -> str:
     return descripcion
 
 
+def _producto_de(variante: Variante) -> dict:
+    """Lo que el popup muestra de un producto: descripción, código y foto."""
+    return {
+        "variante_id": variante.id,
+        "descripcion": _descripcion(variante),
+        "codigo": variante.codigo_con_verificador,
+        "foto_url": variante.foto_url,
+    }
+
+
+def _historial(db: Session, previo: Cambio | None, columna, origen_id: int) -> list[dict]:
+    """
+    Los cambios anteriores relacionados con el ticket, del más viejo al más
+    nuevo: la cadena hacia atrás si el ticket es de un cambio, y los otros
+    cambios confirmados que ya usaron este mismo ticket (otros productos del
+    ticket, cambiados otro día). Por cada uno, cuándo, dónde, qué devolvió y
+    qué se llevó.
+    """
+    ids = {c.id for c in cadena_de(db, previo.id)} if previo is not None else set()
+    ids |= set(db.execute(
+        select(CambioOrigen.cambio_id)
+        .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
+        .where(columna == origen_id, Cambio.estado == EstadoCambio.CONFIRMADO)
+    ).scalars())
+    if not ids:
+        return []
+
+    cambios = db.execute(
+        select(Cambio)
+        .where(Cambio.id.in_(ids))
+        .options(
+            joinedload(Cambio.items_devueltos).joinedload(CambioItemDevuelto.variante)
+            .joinedload(Variante.producto),
+            joinedload(Cambio.items_nuevos).joinedload(CambioItemNuevo.variante)
+            .joinedload(Variante.producto),
+            joinedload(Cambio.punto_de_venta),
+        )
+        .order_by(Cambio.created_at, Cambio.id)
+    ).unique().scalars().all()
+    return [
+        {
+            "cambio_id": c.id,
+            "fecha": c.created_at,
+            "punto_de_venta": c.punto_de_venta.nombre if c.punto_de_venta else None,
+            "devueltos": [_producto_de(i.variante) for i in sorted(c.items_devueltos, key=lambda i: i.id)],
+            "nuevos": [_producto_de(i.variante) for i in sorted(c.items_nuevos, key=lambda i: i.id)],
+        }
+        for c in cambios
+    ]
+
+
 def items_del_ticket(db: Session, codigo_cambio: str) -> dict:
     """
     Los productos del ticket del código de cambio, para elegir en la primera
@@ -500,37 +682,59 @@ def items_del_ticket(db: Session, codigo_cambio: str) -> dict:
     se puede devolver (`disponible`): una unidad ya devuelta en otro cambio
     no cancelado no vuelve a ofrecerse. Mismas validaciones que
     `iniciar_cambio`, para que el error aparezca apenas se ingresa el código.
-    """
-    venta, retiro = _origen_por_codigo(db, codigo_cambio)
 
-    def _item(variante, venta_item_id, precio, disponible, retiro_id=None):
+    Trae también lo que la pantalla avisa en un popup (informativo, no
+    bloquea): el `historial` de cambios anteriores de esos productos y si el
+    ticket pasó el plazo habitual de cambio de Ajustes.
+    """
+    venta, retiro, previo = _origen_por_codigo(db, codigo_cambio)
+
+    def _item(variante, precio, disponible, venta_item_id=None, retiro_id=None, item_nuevo_id=None):
         return {
             "venta_item_id": venta_item_id,
             "retiro_mercaderia_id": retiro_id,
-            "variante_id": variante.id,
-            "descripcion": _descripcion(variante),
-            "codigo": variante.codigo_con_verificador,
-            "foto_url": variante.foto_url,
+            "cambio_item_nuevo_id": item_nuevo_id,
+            **_producto_de(variante),
             "precio": precio,
             "disponible": disponible,
         }
 
     if retiro is not None:
         variante = _variante(db, retiro.variante_id)
-        return {
-            "origen": "retiro",
-            "items": [_item(variante, None, retiro.precio_lista,
-                            not _retiro_ya_devuelto(db, retiro.id), retiro.id)],
-        }
-
-    _validar_venta_origen(venta)
-    usados = set(db.execute(_venta_items_ya_devueltos()).scalars())
-    return {
-        "origen": "venta",
-        "items": [
-            _item(vi.variante, vi.id, vi.precio_unitario, vi.id not in usados)
+        origen = "retiro"
+        items = [_item(variante, retiro.precio_lista, not _retiro_ya_devuelto(db, retiro.id),
+                       retiro_id=retiro.id)]
+        historial = _historial(db, None, CambioOrigen.retiro_mercaderia_id, retiro.id)
+    elif previo is not None:
+        _validar_cambio_origen(db, previo)
+        usados = set(db.execute(_cambio_items_ya_devueltos()).scalars())
+        origen = "cambio"
+        items = [
+            _item(i.variante, i.precio_actual, i.id not in usados, item_nuevo_id=i.id)
+            for i in sorted(previo.items_nuevos, key=lambda i: i.id)
+        ]
+        historial = _historial(db, previo, CambioOrigen.cambio_previo_id, previo.id)
+    else:
+        _validar_venta_origen(venta)
+        usados = set(db.execute(_venta_items_ya_devueltos()).scalars())
+        origen = "venta"
+        items = [
+            _item(vi.variante, vi.precio_unitario, vi.id not in usados, venta_item_id=vi.id)
             for vi in sorted(venta.items, key=lambda i: i.id)
-        ],
+        ]
+        historial = _historial(db, None, CambioOrigen.venta_id, venta.id)
+
+    fecha = _fecha_del_ticket(venta, retiro, previo)
+    dias = _dias_desde(fecha)
+    plazo = servicio_configuracion.dias_plazo_cambio(db)
+    return {
+        "origen": origen,
+        "items": items,
+        "fecha": fecha,
+        "dias": dias,
+        "plazo": plazo,
+        "fuera_de_plazo": dias > plazo,
+        "historial": historial,
     }
 
 
@@ -549,13 +753,23 @@ def _cliente_de_ventas(ventas: list[Venta]) -> int | None:
     return next(iter(clientes), None)
 
 
+def _aviso_plazo(codigo: str, dias: int, plazo: int, desde: str) -> list[str]:
+    if dias <= plazo:
+        return []
+    return [
+        f"{codigo}: pasaron {dias} días desde {desde} (el plazo habitual es "
+        f"{plazo} días). Podés continuar igual o cancelar."
+    ]
+
+
 def _sumar_origen(
     db: Session, cambio: Cambio, codigo_cambio: str, plazo: int
 ) -> list[str]:
     """
     Suma un ticket al cambio, con todas sus validaciones, y devuelve los
     avisos de plazo (no bloquean). La regla de mismo cliente se controla
-    contra los tickets que el cambio ya tiene.
+    contra los tickets que el cambio ya tiene, siguiendo las cadenas hasta
+    sus ventas.
     """
     if not (codigo_cambio or "").strip():
         raise ReglaDeNegocio("Ingresá el código de cambio del ticket")
@@ -563,8 +777,8 @@ def _sumar_origen(
         raise ReglaDeNegocio("El cambio por falla no lleva ticket")
 
     codigo = codigo_cambio.strip().upper()
-    venta, retiro = _origen_por_codigo(db, codigo)
-    avisos: list[str] = []
+    venta, retiro, previo = _origen_por_codigo(db, codigo)
+    dias = _dias_desde(_fecha_del_ticket(venta, retiro, previo))
 
     if retiro is not None:
         if cambio.tipo != TipoCambio.COMUN:
@@ -573,41 +787,47 @@ def _sumar_origen(
             )
         if retiro.id in _ids_retiros_origen(db, cambio):
             raise ReglaDeNegocio(f"El ticket {codigo} ya está en este cambio")
-        dias = (ahora_db().date() - retiro.timestamp.date()).days
-        if dias > plazo:
-            avisos.append(
-                f"{codigo}: pasaron {dias} días desde el retiro (el plazo habitual es "
-                f"{plazo} días). Podés continuar igual o cancelar."
-            )
+        avisos = _aviso_plazo(codigo, dias, plazo, "el retiro")
         db.add(CambioOrigen(cambio_id=cambio.id, retiro_mercaderia_id=retiro.id,
                             created_at=ahora_db()))
-    else:
-        _validar_venta_origen(venta)
-        ids = _ids_ventas_origen(db, cambio)
-        if venta.id in ids:
-            raise ReglaDeNegocio(f"El ticket {codigo} ya está en este cambio")
-        otras = list(db.execute(select(Venta).where(Venta.id.in_(ids))).scalars()) if ids else []
-        _cliente_de_ventas([*otras, venta])
-        if cambio.tipo == TipoCambio.PROMOCION:
-            # El cambio rearma la promoción del ticket: tiene que haber una de
-            # grupo, y con varios tickets, la misma en todos.
-            promo = _promocion_de(venta)
-            if promo is None:
-                raise ReglaDeNegocio(
-                    f"El ticket {codigo} no tuvo un 2x1 ni un 3x2: hacé un cambio común"
-                )
-            if any(o.promocion_id != promo.id for o in otras):
-                raise ReglaDeNegocio(
-                    "Los tickets de un cambio de promoción tienen que ser de la misma promoción"
-                )
-        dias = (ahora_db().date() - venta.created_at.date()).days
-        if dias > plazo:
-            avisos.append(
-                f"{codigo}: pasaron {dias} días desde la venta (el plazo habitual es "
-                f"{plazo} días). Podés continuar igual o cancelar."
-            )
-        db.add(CambioOrigen(cambio_id=cambio.id, venta_id=venta.id, created_at=ahora_db()))
+        db.flush()
+        return avisos
 
+    if previo is not None:
+        if cambio.tipo != TipoCambio.COMUN:
+            raise ReglaDeNegocio(
+                "Ese código es del ticket de un cambio: se vuelve a cambiar como cambio común"
+            )
+        if previo.id == cambio.id or previo.id in _ids_cambios_previos_origen(db, cambio):
+            raise ReglaDeNegocio(f"El ticket {codigo} ya está en este cambio")
+        _validar_cambio_origen(db, previo)
+        _cliente_de_ventas([*_ventas_raiz(db, cambio.id), *_ventas_raiz(db, previo.id)])
+        avisos = _aviso_plazo(codigo, dias, plazo, "el cambio")
+        db.add(CambioOrigen(cambio_id=cambio.id, cambio_previo_id=previo.id,
+                            created_at=ahora_db()))
+        db.flush()
+        return avisos
+
+    _validar_venta_origen(venta)
+    ids = _ids_ventas_origen(db, cambio)
+    if venta.id in ids:
+        raise ReglaDeNegocio(f"El ticket {codigo} ya está en este cambio")
+    otras = list(db.execute(select(Venta).where(Venta.id.in_(ids))).scalars()) if ids else []
+    _cliente_de_ventas([*_ventas_raiz(db, cambio.id), venta])
+    if cambio.tipo == TipoCambio.PROMOCION:
+        # El cambio rearma la promoción del ticket: tiene que haber una de
+        # grupo, y con varios tickets, la misma en todos.
+        promo = _promocion_de(venta)
+        if promo is None:
+            raise ReglaDeNegocio(
+                f"El ticket {codigo} no tuvo un 2x1 ni un 3x2: hacé un cambio común"
+            )
+        if any(o.promocion_id != promo.id for o in otras):
+            raise ReglaDeNegocio(
+                "Los tickets de un cambio de promoción tienen que ser de la misma promoción"
+            )
+    avisos = _aviso_plazo(codigo, dias, plazo, "la venta")
+    db.add(CambioOrigen(cambio_id=cambio.id, venta_id=venta.id, created_at=ahora_db()))
     db.flush()
     return avisos
 
@@ -710,9 +930,14 @@ def agregar_item_devuelto(
     variante_id: int,
     venta_item_id: int | None = None,
     retiro_mercaderia_id: int | None = None,
+    cambio_item_nuevo_id: int | None = None,
 ) -> tuple[CambioItemDevuelto, list[str]]:
     """
     Agrega un ítem devuelto al cambio pendiente.
+
+    La unidad que el cliente se llevó en un cambio anterior (ticket de un
+    cambio) llega con `cambio_item_nuevo_id`; sin él, si la variante es la de
+    una unidad de esos tickets todavía no devuelta, se toma esa.
 
     Para tipos comun/promocion/gift_card_fisica: hace falta el ítem de una de
     las ventas de los tickets. Si no llega `venta_item_id` (el buscador de
@@ -730,6 +955,20 @@ def agregar_item_devuelto(
     avisos: list[str] = []
     variante = _variante(db, variante_id)
     venta_item = None
+
+    if cambio_item_nuevo_id is not None:
+        return _agregar_devuelto_de_cambio(db, cambio, variante, cambio_item_nuevo_id)
+    if venta_item_id is None and retiro_mercaderia_id is None:
+        unidad = _cambio_item_disponible(db, cambio, variante_id)
+        if unidad is not None:
+            return _agregar_devuelto_de_cambio(db, cambio, variante, unidad)
+        if _ids_cambios_previos_origen(db, cambio) and not (
+            _ids_ventas_origen(db, cambio) or _ids_retiros_origen(db, cambio)
+        ):
+            raise ReglaDeNegocio(
+                "Ese producto no es uno de los que se llevó el cliente en los cambios "
+                "del ticket, o ya se devolvió"
+            )
 
     retiros = _ids_retiros_origen(db, cambio)
     if retiro_mercaderia_id is not None:
@@ -765,20 +1004,9 @@ def agregar_item_devuelto(
         ).first():
             raise ReglaDeNegocio("Ese producto ya se devolvió en otro cambio confirmado")
 
-    # Contar cambios previos de esta variante
-    cambios_previos = db.execute(
-        select(CambioItemDevuelto)
-        .join(Cambio, CambioItemDevuelto.cambio_id == Cambio.id)
-        .where(
-            CambioItemDevuelto.variante_id == variante_id,
-            Cambio.estado == EstadoCambio.CONFIRMADO,
-        )
-    ).scalars().all()
-
-    if cambios_previos:
-        n = len(cambios_previos)
-        avisos.append(f"Este producto ya fue cambiado {n} vez{'es' if n > 1 else ''} antes.")
-
+    # Una unidad de una venta todavía no se cambió nunca: el aviso de
+    # "ya fue cambiado" es de las unidades en cadena
+    # (`_agregar_devuelto_de_cambio`).
     material = _material_de_variante(db, variante)
 
     # Valor reconocido — necesitamos una variante nueva de referencia para
@@ -855,6 +1083,79 @@ def _agregar_devuelto_de_retiro(
     db.add(item)
     db.flush()
     return item, []
+
+
+def _cambio_item_disponible(db: Session, cambio: Cambio, variante_id: int) -> int | None:
+    """
+    La unidad de esa variante que el cliente se llevó en alguno de los
+    cambios de los tickets y que todavía no devolvió (ni está ya en este
+    cambio). None si no hay: puede ser un producto de una venta del cambio.
+    """
+    previos = _ids_cambios_previos_origen(db, cambio)
+    if not previos:
+        return None
+    en_este = select(CambioItemDevuelto.cambio_item_nuevo_id).where(
+        CambioItemDevuelto.cambio_id == cambio.id,
+        CambioItemDevuelto.cambio_item_nuevo_id.is_not(None),
+    )
+    return db.execute(
+        select(CambioItemNuevo.id)
+        .where(
+            CambioItemNuevo.cambio_id.in_(previos),
+            CambioItemNuevo.variante_id == variante_id,
+            CambioItemNuevo.id.not_in(_cambio_items_ya_devueltos()),
+            CambioItemNuevo.id.not_in(en_este),
+        )
+        .order_by(CambioItemNuevo.id)
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def _agregar_devuelto_de_cambio(
+    db: Session, cambio: Cambio, variante: Variante, item_nuevo_id: int
+) -> tuple[CambioItemDevuelto, list[str]]:
+    """
+    Ítem devuelto que el cliente se había llevado en un cambio anterior
+    (cambio en cadena). Se reconoce el precio con el que entró en ese cambio
+    —el de lista de ese día—, igual que un cambio común reconoce el de lista
+    de la compra. Avisa cuántas veces ya se cambió (no bloquea).
+    """
+    unidad = db.get(CambioItemNuevo, item_nuevo_id)
+    if unidad is None:
+        raise NoEncontrado("Producto del cambio anterior no encontrado")
+    if unidad.cambio_id not in _ids_cambios_previos_origen(db, cambio):
+        raise ReglaDeNegocio("Ese producto no es de ninguno de los tickets del cambio")
+    if unidad.variante_id != variante.id:
+        raise ReglaDeNegocio("Ese producto no es el que se llevó el cliente en ese cambio")
+    if db.execute(
+        select(CambioItemDevuelto.id).where(
+            CambioItemDevuelto.cambio_id == cambio.id,
+            CambioItemDevuelto.cambio_item_nuevo_id == unidad.id,
+        ).limit(1)
+    ).first():
+        raise ReglaDeNegocio("Ese producto ya está entre los devueltos de este cambio")
+    if db.execute(
+        _cambio_items_ya_devueltos().where(CambioItemDevuelto.cambio_item_nuevo_id == unidad.id)
+    ).first():
+        raise ReglaDeNegocio("Ese producto ya se devolvió en otro cambio confirmado")
+
+    material = _material_de_variante(db, variante)
+    item = CambioItemDevuelto(
+        cambio_id=cambio.id,
+        venta_item_id=None,
+        cambio_item_nuevo_id=unidad.id,
+        variante_id=variante.id,
+        precio_reconocido=Decimal(unidad.precio_actual),
+        en_promocion=False,
+        tipo_promo=None,
+        material_id=material.id if material else None,
+    )
+    db.add(item)
+    db.flush()
+
+    veces = len(cadena_de(db, unidad.cambio_id))
+    aviso = f"Este producto ya se cambió {veces} vez{'es' if veces > 1 else ''} antes."
+    return item, [aviso]
 
 
 def agregar_item_nuevo(
@@ -951,6 +1252,18 @@ def _controlar_que_no_se_devolvio_antes(db: Session, cambio: Cambio) -> None:
             raise ReglaDeNegocio(
                 "El producto de ese retiro de mercadería ya se devolvió en otro cambio confirmado"
             )
+    en_cadena = [i.cambio_item_nuevo_id for i in cambio.items_devueltos if i.cambio_item_nuevo_id]
+    if en_cadena:
+        repetidos = set(db.execute(
+            _cambio_items_ya_devueltos(excepto_cambio_id=cambio.id)
+            .where(CambioItemDevuelto.cambio_item_nuevo_id.in_(en_cadena))
+        ).scalars())
+        if repetidos:
+            codigos = [
+                i.variante.codigo_con_verificador
+                for i in cambio.items_devueltos if i.cambio_item_nuevo_id in repetidos
+            ]
+            raise ReglaDeNegocio(f"{', '.join(codigos)} ya se devolvió en otro cambio confirmado")
     ids = _en_este_cambio(db, cambio)
     if not ids:
         return
@@ -991,8 +1304,10 @@ def confirmar_cambio(
     # Un pendiente no reserva nada: su venta pudo anularse mientras tanto, y
     # la anulación ya devolvió todo al stock. Confirmarlo lo devolvería otra vez.
     # Con el lock de esas ventas, una anulación simultánea espera a que esto termine.
-    bloquear_ventas(db, [v.id for v in cambio.ventas_origen])
-    for venta in cambio.ventas_origen:
+    # Las ventas raíz: también las de las cadenas de los tickets de cambios.
+    raices = _ventas_raiz(db, cambio.id)
+    bloquear_ventas(db, [v.id for v in raices])
+    for venta in raices:
         if venta.estado != EstadoVenta.CONFIRMADA:
             raise ReglaDeNegocio(
                 f"La venta {venta.numero} del ticket fue anulada: el cambio no se "
@@ -1076,13 +1391,21 @@ def confirmar_cambio(
     # a esa venta) y se le suman los de lo nuevo.
     from app.models.cliente import TipoPunto
 
-    ventas_origen = cambio.ventas_origen
+    # Con tickets de cambios, las ventas son las raíz de cada cadena. Lo
+    # devuelto en cadena resta contra la venta que recibió los puntos de lo
+    # nuevo en ese cambio anterior (`_venta_de_puntos`).
+    ventas_origen = raices
     cliente_id = _cliente_de_ventas(ventas_origen)
     if cliente_id is not None:
         devuelto_por_venta: dict[int, Decimal] = {}
         for item in cambio.items_devueltos:
+            vid = None
             if item.venta_item is not None:
                 vid = item.venta_item.venta_id
+            elif item.cambio_item_nuevo is not None:
+                venta_puntos = _venta_de_puntos(_ventas_raiz(db, item.cambio_item_nuevo.cambio_id))
+                vid = venta_puntos.id if venta_puntos else None
+            if vid is not None:
                 devuelto_por_venta[vid] = devuelto_por_venta.get(vid, Decimal("0")) + item.precio_reconocido
         for venta in ventas_origen:
             if venta.cliente_id is None:
@@ -1103,7 +1426,7 @@ def confirmar_cambio(
                 )
         puntos_nuevos = servicio_clientes.puntos_por_venta(db, calculo["total_nuevo"])
         if puntos_nuevos > 0:
-            primera = next(v for v in ventas_origen if v.cliente_id is not None)
+            primera = _venta_de_puntos(ventas_origen)
             servicio_clientes.registrar_movimiento_puntos(
                 db,
                 autor,
@@ -1120,18 +1443,25 @@ def confirmar_cambio(
     # largo, un solo alfabeto y la unicidad contra los tres orígenes.
     codigo_nuevo = generar_codigo_cambio(db)
 
-    # ── Actualizar contador de cambios previos en la venta origen ───────────
-    # Cambios confirmados que comparten alguno de los tickets de este.
-    ids_ventas = [v.id for v in ventas_origen]
-    previos = db.execute(
-        select(func.count(func.distinct(Cambio.id)))
-        .join(CambioOrigen, CambioOrigen.cambio_id == Cambio.id)
-        .where(
-            CambioOrigen.venta_id.in_(ids_ventas),
-            Cambio.estado == EstadoCambio.CONFIRMADO,
-            Cambio.id != cambio.id,
-        )
-    ).scalar_one() if ids_ventas else 0
+    # ── Contador de cambios previos ─────────────────────────────────────────
+    # Cambios confirmados que comparten alguno de los tickets de este, más
+    # los anteriores de las cadenas de sus tickets de cambio.
+    previos_ids: set[int] = set()
+    for columna, ids in (
+        (CambioOrigen.venta_id, _ids_ventas_origen(db, cambio)),
+        (CambioOrigen.retiro_mercaderia_id, _ids_retiros_origen(db, cambio)),
+        (CambioOrigen.cambio_previo_id, _ids_cambios_previos_origen(db, cambio)),
+    ):
+        if ids:
+            previos_ids |= set(db.execute(
+                select(Cambio.id)
+                .join(CambioOrigen, CambioOrigen.cambio_id == Cambio.id)
+                .where(columna.in_(ids), Cambio.estado == EstadoCambio.CONFIRMADO,
+                       Cambio.id != cambio.id)
+            ).scalars())
+    for previo_id in _ids_cambios_previos_origen(db, cambio):
+        previos_ids |= {c.id for c in cadena_de(db, previo_id)}
+    previos = len(previos_ids)
     cambio.contador_cambios_previos = previos
 
     # ── Cerrar el cambio ────────────────────────────────────────────────────

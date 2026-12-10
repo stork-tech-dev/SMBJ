@@ -6,6 +6,7 @@ pero tienen reglas de valuación distintas — eso vive en services/cambios.py.
 """
 
 from datetime import datetime
+from typing import Literal
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,10 +33,12 @@ class IniciarCambioRequest(BaseModel):
 
 class ItemDevueltoRequest(BaseModel):
     variante_id: int
-    # La unidad de qué ticket: el ítem de la venta o el retiro de
-    # mercadería. Sin ninguno, el servicio la busca en los tickets del cambio.
+    # La unidad de qué ticket: el ítem de la venta, el retiro de mercadería
+    # o lo que se llevó en un cambio anterior (ticket de un cambio). Sin
+    # ninguno, el servicio la busca en los tickets del cambio.
     venta_item_id: int | None = None
     retiro_mercaderia_id: int | None = None
+    cambio_item_nuevo_id: int | None = None
 
 
 class AgregarOrigenRequest(BaseModel):
@@ -76,6 +79,8 @@ class ItemDevueltoResponse(BaseModel):
     # El código de la etiqueta, con dígito verificador ("AAA01").
     variante_sku: str
     precio_reconocido: Decimal
+    # Si es lo que el cliente se llevó en un cambio anterior (cadena).
+    cambio_item_nuevo_id: int | None = None
     en_promocion: bool
     tipo_promo: str | None
     material_id: int | None
@@ -108,10 +113,12 @@ class StockEnCambioResponse(BaseModel):
 
 
 class OrigenCambioResponse(BaseModel):
-    """Un ticket del cambio: una venta o un retiro de mercadería."""
+    """Un ticket del cambio: una venta, un retiro de mercadería o un cambio anterior."""
 
+    tipo: Literal["venta", "retiro", "cambio"]
     venta_id: int | None
     retiro_mercaderia_id: int | None
+    cambio_previo_id: int | None = None
     codigo: str | None
 
 
@@ -171,10 +178,11 @@ class VentaParaCambioResponse(BaseModel):
 class TicketItem(BaseModel):
     """Un producto del ticket del código de cambio."""
 
-    # None si el código es de un retiro de mercadería (no hay venta): ahí
-    # va `retiro_mercaderia_id`.
+    # Uno de los tres según el origen del ticket: el ítem de la venta, el
+    # retiro de mercadería o la unidad que se llevó en el cambio anterior.
     venta_item_id: int | None
     retiro_mercaderia_id: int | None = None
+    cambio_item_nuevo_id: int | None = None
     variante_id: int
     descripcion: str
     codigo: str
@@ -184,6 +192,35 @@ class TicketItem(BaseModel):
     disponible: bool
 
 
+class ProductoHistorial(BaseModel):
+    variante_id: int
+    descripcion: str
+    # El código de la etiqueta, con dígito verificador.
+    codigo: str
+    foto_url: str | None
+
+
+class CambioHistorial(BaseModel):
+    """Un cambio anterior de los productos del ticket."""
+
+    cambio_id: int
+    fecha: datetime
+    punto_de_venta: str | None
+    devueltos: list[ProductoHistorial]
+    nuevos: list[ProductoHistorial]
+
+
 class TicketCambioResponse(BaseModel):
-    origen: str  # "venta" | "retiro"
+    origen: Literal["venta", "retiro", "cambio"]
     items: list[TicketItem]
+    # Para el popup informativo al ingresar el código (no bloquea):
+    # desde cuándo corre el plazo (la venta, el retiro o el cambio que emitió
+    # el ticket), cuántos días pasaron y el plazo habitual de Ajustes.
+    fecha: datetime
+    dias: int
+    plazo: int
+    fuera_de_plazo: bool
+    # Cambios anteriores de estos productos, del más viejo al más nuevo: la
+    # cadena hacia atrás y los otros cambios que ya usaron este ticket.
+    # Vacío si es la primera vez.
+    historial: list[CambioHistorial] = []

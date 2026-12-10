@@ -5,6 +5,7 @@
 {% from "components/icons.html" import icono %}
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
+{% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
@@ -422,6 +423,9 @@
        igual que el carrito de la venta. #}
     {{ modal_confirmacion(estado='sinStock', advertencia='sinStock.advertencia',
                           etiqueta_confirmar="'Agregar igual'", tono='primario') }}
+
+    {# Al cargar el código: cambios anteriores de esos productos y plazo. #}
+    {{ modal_historial_cambio() }}
 
 </div>
 {% endblock %}
