@@ -376,6 +376,23 @@ def test_api_la_vendedora_ve_el_mail_enmascarado(client, db, vendedora, vender, 
     assert fila["codigo_ultimos"] is None
     assert client.post(f"/api/v1/gift-cards/{fila['id']}/reenviar").status_code == 403
 
+    # Con el mail enmascarado, el filtro busca el mail completo: una parte no
+    # sirve para adivinar mails ajenos.
+    assert client.get("/api/v1/gift-cards?mail=maria").json()["total"] == 0
+    assert client.get("/api/v1/gift-cards?mail=Maria@Gmail.com").json()["total"] == 1
+    envios = client.get(f"/api/v1/gift-cards/{fila['id']}").json()["envios"]
+    assert all(e["ultimo_error"] is None for e in envios)
+
+
+def test_mails_repetidos_enmascarado_para_quien_no_administra(db, autor, config, vender):
+    from app.services import reportes_gift_cards
+
+    vender()
+    vender()
+    hoy = ahora().date()
+    assert reportes_gift_cards.mails_repetidos(db, hoy, hoy)["filas"][0]["mail"] == "ma***@gmail.com"
+    assert reportes_gift_cards.mails_repetidos(db, hoy, hoy, enmascarar=False)["filas"][0]["mail"] == "maria@gmail.com"
+
 
 def test_api_cortesia_y_configuracion(client, db, autor, config):
     db.commit()

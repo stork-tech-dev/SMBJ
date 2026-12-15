@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core import giftcards as gc_core
-from app.core.utils import ahora
+from app.core.utils import ahora, enmascarar_email
 from app.models.gift_card import (
     ESTADO_VENCIDA,
     EstadoGiftCard,
@@ -185,8 +185,11 @@ def claves_fallidas(
     }
 
 
-def mails_repetidos(db: Session, desde: date, hasta: date) -> dict:
-    """Mails con más de una gift card emitida en el rango (vendidas y de regalo)."""
+def mails_repetidos(db: Session, desde: date, hasta: date, enmascarar: bool = True) -> dict:
+    """
+    Mails con más de una gift card emitida en el rango (vendidas y de regalo).
+    El mail va enmascarado salvo para quien administra gift cards.
+    """
     repetidos = (
         select(GiftCard.mail_comprador)
         .where(GiftCard.fecha_emision.between(desde, hasta))
@@ -201,7 +204,8 @@ def mails_repetidos(db: Session, desde: date, hasta: date) -> dict:
         .order_by(GiftCard.mail_comprador, GiftCard.fecha_emision)
     ).scalars():
         fila = filas.setdefault(gc.mail_comprador, {
-            "mail": gc.mail_comprador, "cantidad": 0, "valor": CERO, "locales": [],
+            "mail": enmascarar_email(gc.mail_comprador) if enmascarar else gc.mail_comprador,
+            "cantidad": 0, "valor": CERO, "locales": [],
         })
         fila["cantidad"] += 1
         fila["valor"] += gc.valor

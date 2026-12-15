@@ -99,7 +99,9 @@ def _detalle(db: Session, gc: GiftCard, administra: bool) -> GiftCardDetalle:
             EnvioResponse(
                 id=e.id, motivo=e.motivo.value,
                 mail=e.mail_destino if administra else enmascarar_email(e.mail_destino),
-                estado=e.estado.value, intentos=e.intentos, ultimo_error=e.ultimo_error,
+                estado=e.estado.value, intentos=e.intentos,
+                # El error del proveedor puede traer el mail completo.
+                ultimo_error=e.ultimo_error if administra else None,
                 created_at=e.created_at, enviado_en=e.enviado_en,
             )
             for e in gc.envios
@@ -187,11 +189,12 @@ def listar(
     Vendidas y de regalo. El mail va enmascarado salvo para quien administra
     gift cards (y solo ellos ven los últimos 4 del código).
     """
+    administra = servicio.puede_administrar(db, usuario)
     filas, total = servicio.listar(
         db, scope, origen=origen, estado=estado, punto_de_venta_id=punto_de_venta_id,
-        usuario_id=usuario_id, mail=mail, desde=desde, hasta=hasta, pagina=pagina, tamano=tamano,
+        usuario_id=usuario_id, mail=mail, mail_exacto=not administra,
+        desde=desde, hasta=hasta, pagina=pagina, tamano=tamano,
     )
-    administra = servicio.puede_administrar(db, usuario)
     return RespuestaPaginada[GiftCardResumen](
         total=total, pagina=pagina, tamano=tamano,
         resultados=[GiftCardResumen(**resumen(gc, administra)) for gc in filas],

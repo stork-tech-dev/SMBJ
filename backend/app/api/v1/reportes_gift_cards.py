@@ -17,6 +17,7 @@ from app.core.permisos import Modulo, requiere_permiso
 from app.reports import reportes_gift_cards_excel as excel
 from app.reports.tabla_excel import respuesta_xlsx
 from app.schemas import reportes_gift_cards as esquemas
+from app.services import gift_cards as servicio_gc
 from app.services import reportes_gift_cards as servicio
 from app.services import stock as servicio_stock
 
@@ -115,16 +116,19 @@ def claves_fallidas_exportar(
 def mails_repetidos(
     rango: tuple[date, date] = Depends(rango_de_fechas),
     db: Session = Depends(get_db),
-    _=Depends(_PERMISO),
+    usuario=Depends(_PERMISO),
 ):
-    return {**servicio.mails_repetidos(db, *rango), **_opciones(db)}
+    """El mail va enmascarado salvo para quien administra gift cards."""
+    enmascarar = not servicio_gc.puede_administrar(db, usuario)
+    return {**servicio.mails_repetidos(db, *rango, enmascarar), **_opciones(db)}
 
 
 @router.get("/mails-repetidos/exportar", response_class=Response, summary="Exportar: mails")
 def mails_repetidos_exportar(
     rango: tuple[date, date] = Depends(rango_de_fechas),
     db: Session = Depends(get_db),
-    _=Depends(_PERMISO),
+    usuario=Depends(_PERMISO),
 ):
-    return respuesta_xlsx(excel.xls_mails_repetidos(servicio.mails_repetidos(db, *rango)),
+    enmascarar = not servicio_gc.puede_administrar(db, usuario)
+    return respuesta_xlsx(excel.xls_mails_repetidos(servicio.mails_repetidos(db, *rango, enmascarar)),
                           "gift-cards-mails-repetidos")

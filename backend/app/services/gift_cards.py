@@ -728,6 +728,7 @@ def listar(
     punto_de_venta_id: int | None = None,
     usuario_id: int | None = None,
     mail: str | None = None,
+    mail_exacto: bool = False,
     desde: date | None = None,
     hasta: date | None = None,
     pagina: int = 1,
@@ -737,6 +738,10 @@ def listar(
     Vendidas y de regalo, más nuevas primero. Un vendedor ve solo las de su
     local; las de regalo (sin local) solo quien ve todos los locales. La
     fecha filtra por emisión (o por alta, si todavía está pendiente).
+
+    `mail_exacto`: para quien ve los mails enmascarados, el filtro busca el
+    mail completo y no una parte, así no sirve para adivinar mails ajenos
+    letra por letra.
     """
     if scope.restringido and scope.sin_asignacion:
         return [], 0
@@ -757,7 +762,9 @@ def listar(
         consulta = consulta.where(estado_efectivo_sql(ahora().date()) == estado)
     if usuario_id is not None:
         consulta = consulta.where(GiftCard.usuario_id == usuario_id)
-    if mail:
+    if mail and mail_exacto:
+        consulta = consulta.where(GiftCard.mail_comprador == mail.strip().lower())
+    elif mail:
         consulta = consulta.where(GiftCard.mail_comprador.ilike(f"%{mail.strip().lower()}%"))
     fecha = func.coalesce(GiftCard.fecha_emision, func.date(GiftCard.created_at))
     if desde is not None:
