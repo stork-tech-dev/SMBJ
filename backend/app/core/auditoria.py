@@ -38,6 +38,10 @@ CAMPOS_SENSIBLES = frozenset(
         "token",
         "access_token",
         "refresh_token",
+        # Gift cards: la clave nunca sale de la credencial.
+        "clave",
+        "clave_hash",
+        "clave_cifrada",
     }
 )
 

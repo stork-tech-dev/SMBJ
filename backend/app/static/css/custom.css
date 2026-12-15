@@ -80,6 +80,18 @@
     --sidebar-width: 290px;
     --header-height: 75px;
     --layout-max: 1440px;
+
+    /* --- PDF de la gift card (reports/giftcard_*.html) ---
+       Colores aproximados de las muestras del cliente. Mallorca: hueso y
+       gris cálido plano, textos blancos en la tarjeta. */
+    --gc-fondo: #f4f2ed;
+    --gc-borde: #f4f2ed;
+    --gc-tarjeta-desde: #a3a39b;
+    --gc-tarjeta-hasta: #a3a39b;
+    --gc-tarjeta-texto: #ffffff;
+    --gc-detalle: #a3a39b;             /* círculos de los pasos y líneas */
+    --gc-recuadro: #f4f2ed;            /* fondo del bloque de canje */
+    --gc-texto: #3a3a36;
 }
 
 /* Pantallas táctiles: el Principio 6 exige un área de toque de 44x44px.
@@ -142,6 +154,16 @@ canvas {
        Mallorca: es el dorado de la marca. Las variables ya estaban
        separadas, así que soporta las dos formas sin cambios. */
     --color-sidebar-bg: #cba770;
+
+    /* PDF de la gift card: crema con borde dorado, tarjeta en degradé. */
+    --gc-fondo: #fdfbf5;
+    --gc-borde: #c9ad75;
+    --gc-tarjeta-desde: #d8c79a;
+    --gc-tarjeta-hasta: #b89c66;
+    --gc-tarjeta-texto: #2b2418;
+    --gc-detalle: #c9ad75;
+    --gc-recuadro: #f3ecdc;
+    --gc-texto: #2b2418;
 }
 
 /* Modo oscuro: mismas variables, otros valores. Nada más cambia. */
@@ -342,7 +364,8 @@ select.campo-linea {
     --reservado-home: 26.5rem;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: clamp(3.5rem, calc((100dvh - var(--reservado-home) - 2 * var(--gap-accesos)) / 3), 9rem);
+    /* Cuatro filas (siete tarjetas desde la gift card): entran sin scrollear. */
+    grid-auto-rows: clamp(3.5rem, calc((100dvh - var(--reservado-home) - 3 * var(--gap-accesos)) / 4), 9rem);
     gap: var(--gap-accesos);
 }
 

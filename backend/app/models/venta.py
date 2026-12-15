@@ -40,6 +40,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.cliente import Cliente
+    from app.models.gift_card import GiftCard
     from app.models.medio_pago import MedioDePago, PlanCuotas
     from app.models.producto import Variante
     from app.models.promocion import Promocion
@@ -61,6 +62,17 @@ class EstadoVenta(str, enum.Enum):
     EN_CURSO = "en_curso"
     CONFIRMADA = "confirmada"
     ANULADA = "anulada"
+
+
+class TipoVenta(str, enum.Enum):
+    """
+    Una venta de gift card es una venta propia, sin productos y con una sola
+    gift card: anularla es anular la gift card, sin revertir productos, y sus
+    totales no se mezclan con los de mercadería.
+    """
+
+    PRODUCTOS = "productos"
+    GIFT_CARD = "gift_card"
 
 
 def _enum(tipo, nombre):
@@ -215,6 +227,13 @@ class Venta(Base):
         BigInteger, ForeignKey("dispositivos.id", ondelete="RESTRICT"), nullable=False, index=True
     )
 
+    tipo: Mapped[TipoVenta] = mapped_column(
+        _enum(TipoVenta, "tipo_venta"),
+        nullable=False,
+        server_default=TipoVenta.PRODUCTOS.value,
+        index=True,
+    )
+
     estado: Mapped[EstadoVenta] = mapped_column(
         _enum(EstadoVenta, "estado_venta"),
         nullable=False,
@@ -286,6 +305,12 @@ class Venta(Base):
     pagos: Mapped[list["VentaPago"]] = relationship(
         back_populates="venta", cascade="all, delete-orphan", order_by="VentaPago.id"
     )
+    # Solo en las ventas de tipo gift_card (una por venta).
+    gift_card: Mapped["GiftCard | None"] = relationship(back_populates="venta", uselist=False)
+
+    @property
+    def es_gift_card(self) -> bool:
+        return self.tipo == TipoVenta.GIFT_CARD
 
     @property
     def medios_pago(self) -> list[str]:

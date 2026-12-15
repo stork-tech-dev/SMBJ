@@ -62,7 +62,13 @@ def fecha(valor, con_hora: bool = False) -> str:
     return valor.strftime("%d/%m/%Y %H:%M" if con_hora else "%d/%m/%Y")
 
 
+def pesos_enteros(valor) -> str:
+    """`35000` → `$ 35.000`: montos redondos, como el valor de una gift card."""
+    return "$ " + f"{int(Decimal(valor or 0)):,}".replace(",", ".")
+
+
 templates.env.filters["pesos"] = pesos
+templates.env.filters["pesos_enteros"] = pesos_enteros
 templates.env.filters["fecha"] = fecha
 
 # Variables disponibles en todos los templates sin pasarlas en cada

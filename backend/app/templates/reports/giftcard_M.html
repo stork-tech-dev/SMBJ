@@ -1,0 +1,7 @@
+{# Gift card de Mallorca: hueso sin borde, tarjeta gris plana con textos
+   blancos, DataMatrix a la izquierda entre líneas. Ver _giftcard_base.html. #}
+{% extends "reports/_giftcard_base.html" %}
+
+{% block estilo_canje %}
+    .canje { border-top: 0.4mm solid var(--gc-detalle); border-bottom: 0.4mm solid var(--gc-detalle); }
+{% endblock %}

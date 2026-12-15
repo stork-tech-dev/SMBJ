@@ -42,15 +42,21 @@ function notificaciones() {
             }
         },
 
+        /* Marca como leída y, si la notificación lleva adónde ir
+           (`metadata.url`, ej. el detalle de una gift card con el mail
+           rebotado), navega ahí. */
         async leer(n) {
-            if (n.leida) return;
-            try {
-                await window.pedir(`${API_NOTIFICACIONES}/${n.id}/leer`, { method: 'PATCH' });
-                n.leida = true;
-                this.noLeidas = Math.max(0, this.noLeidas - 1);
-            } catch (e) {
-                window.toast(e.message, 'error');
+            const url = n.metadata_?.url;
+            if (!n.leida) {
+                try {
+                    await window.pedir(`${API_NOTIFICACIONES}/${n.id}/leer`, { method: 'PATCH' });
+                    n.leida = true;
+                    this.noLeidas = Math.max(0, this.noLeidas - 1);
+                } catch (e) {
+                    window.toast(e.message, 'error');
+                }
             }
+            if (url && url.startsWith('/')) window.location.href = url;
         },
 
         async leerTodas() {

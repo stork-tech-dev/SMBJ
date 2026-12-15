@@ -1,0 +1,158 @@
+{# ===========================================================================
+   PDF de la gift card virtual: página 1 la tarjeta, página 2 los términos.
+
+   Lo arma `reports/giftcard_pdf.py` y NO se guarda en disco (lleva la
+   clave). `giftcard_S.html` y `giftcard_M.html` extienden esta base y solo
+   cambian lo propio de cada marca (título, ubicación del código, adornos);
+   los colores salen de la paleta (`--gc-*` en custom.css, por `data-empresa`).
+
+   Contexto: marca, letra_empresa, gc, codigo (formateado), clave
+   (formateada), datamatrix (SVG), qr (SVG), terminos [(título, texto)].
+   =========================================================================== #}
+{% from "components/marca.html" import marca as logo %}
+{% macro datos_canje() %}
+<div class="dato-rotulo">CLAVE</div>
+<div class="clave">{{ clave }}</div>
+<div class="dato-rotulo">CÓDIGO</div>
+<div class="codigo">{{ codigo }}</div>
+<div class="pasos">
+    {% for paso in marca.pasos %}
+    <div class="paso"><span class="n">{{ loop.index }}</span><span>{{ paso }}</span></div>
+    {% endfor %}
+</div>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="es" data-empresa="{{ letra_empresa }}">
+<head>
+<meta charset="utf-8">
+<title>Gift card {{ marca.nombre }}</title>
+<style>
+    @page { size: A4 portrait; margin: 12mm; }
+    html, body { background: var(--gc-fondo); }
+    body {
+        font-family: "DejaVu Sans", sans-serif;
+        color: var(--gc-texto);
+        font-size: 9.5pt;
+        margin: 0;
+    }
+    .serif { font-family: "DejaVu Serif", Georgia, serif; }
+    .hoja {
+        height: 270mm;
+        box-sizing: border-box;
+        padding: 10mm 12mm;
+        position: relative;
+        {% block borde_hoja %}{% endblock %}
+    }
+    .salto { page-break-before: always; }
+    .logo { height: 13mm; text-align: center; }
+    .logo svg { height: 13mm; width: auto; }
+    .rotulo { text-align: center; letter-spacing: 4pt; font-size: 9pt; margin-top: 4mm; }
+    .titulo { text-align: center; font-size: 20pt; margin: 2mm 0 7mm; letter-spacing: 1pt; }
+
+    .tarjeta {
+        width: 150mm; height: 86mm; margin: 0 auto 8mm;
+        border-radius: 5mm;
+        background: linear-gradient(135deg, var(--gc-tarjeta-desde), var(--gc-tarjeta-hasta));
+        color: var(--gc-tarjeta-texto);
+        position: relative; overflow: hidden;
+        box-sizing: border-box; padding: 9mm 10mm;
+    }
+    .tarjeta .logo { text-align: left; height: 10mm; }
+    .tarjeta .logo svg { height: 10mm; }
+    .tarjeta .gc { letter-spacing: 3pt; font-size: 9pt; margin-top: 3mm; }
+    .tarjeta .etiqueta { font-size: 7.5pt; letter-spacing: 2pt; margin-top: 9mm; }
+    .tarjeta .valor { font-size: 30pt; font-weight: bold; }
+    .tarjeta .vence { position: absolute; right: 10mm; bottom: 9mm; text-align: right; }
+    .tarjeta .vence .fecha { font-size: 13pt; font-weight: bold; }
+    {% block adornos_tarjeta %}{% endblock %}
+
+    .canje { width: 150mm; margin: 0 auto; display: flex; gap: 8mm; align-items: center;
+             box-sizing: border-box; padding: 6mm; }
+    {% block estilo_canje %}{% endblock %}
+    .canje .codigo-dm { flex: 0 0 auto; }
+    .canje .datos { flex: 1 1 auto; }
+    .canje .dato-rotulo { font-size: 7.5pt; letter-spacing: 2pt; margin-top: 2mm; }
+    .canje .clave { font-size: 22pt; font-weight: bold; letter-spacing: 3pt; }
+    .canje .codigo { font-size: 13pt; font-weight: bold; letter-spacing: 2pt; }
+    .pasos { margin-top: 4mm; }
+    .paso { margin-top: 2mm; font-size: 9pt; }
+    .paso .n { display: inline-block; width: 6mm; height: 6mm; border-radius: 3mm;
+               background: var(--gc-detalle); color: var(--gc-fondo); text-align: center;
+               line-height: 6mm; font-size: 8pt; font-weight: bold; margin-right: 3mm;
+               vertical-align: middle; }
+
+    .condiciones { width: 150mm; margin: 7mm auto 0; font-size: 8pt; line-height: 1.45; }
+    .pie { position: absolute; left: 12mm; right: 12mm; bottom: 10mm;
+           display: flex; justify-content: space-between; align-items: flex-end; font-size: 8pt; }
+    .pie .qr { display: flex; gap: 3mm; align-items: center; }
+    .pie .derecha { text-align: right; }
+
+    .tyc h1 { text-align: center; font-size: 18pt; margin: 6mm 0 1mm; font-weight: normal; }
+    .tyc .sub { text-align: center; letter-spacing: 3pt; font-size: 8.5pt; margin-bottom: 7mm; }
+    .tyc ol { padding-left: 6mm; margin: 0; }
+    .tyc li { margin-bottom: 2.6mm; line-height: 1.45; font-size: 9pt; }
+</style>
+</head>
+<body>
+
+<div class="hoja">
+    <div class="logo">{{ logo(letra_empresa, clases='') }}</div>
+    <div class="rotulo">GIFT CARD</div>
+    <div class="titulo serif">{% block titulo %}{{ marca.titulo }}{% endblock %}</div>
+
+    <div class="tarjeta">
+        {% block arcos %}{% endblock %}
+        <div class="logo">{{ logo(letra_empresa, clases='') }}</div>
+        <div class="gc">GIFT CARD</div>
+        <div class="etiqueta">VALOR</div>
+        <div class="valor serif">{{ gc.valor | pesos_enteros }}</div>
+        <div class="vence">
+            <div class="etiqueta">VÁLIDA HASTA</div>
+            <div class="fecha">{{ gc.fecha_vencimiento | fecha }}</div>
+        </div>
+    </div>
+
+    <div class="canje">
+        {% block canje %}
+        <div class="codigo-dm">{{ datamatrix | safe }}</div>
+        <div class="datos">{{ datos_canje() }}</div>
+        {% endblock %}
+    </div>
+
+    <div class="condiciones">
+        <strong>Condiciones.</strong> Se usa una sola vez, en una sola compra; lo que
+        sobra no se devuelve ni queda como saldo. No se cambia por efectivo. Es al
+        portador y no se reemplaza si se pierde o la roban. Vence el
+        {{ gc.fecha_vencimiento | fecha }}. Términos completos en la página 2.
+    </div>
+
+    <div class="pie">
+        <div class="qr">
+            {{ qr | safe }}
+            <div><strong>NUESTROS LOCALES</strong><br>{{ marca.url_sucursales }}</div>
+        </div>
+        <div class="derecha">
+            Emitida el {{ gc.fecha_emision | fecha }}<br>
+            <strong>Guardá la clave: sin ella no se puede usar.</strong>
+        </div>
+    </div>
+</div>
+
+<div class="hoja salto tyc">
+    <div class="logo">{{ logo(letra_empresa, clases='') }}</div>
+    <h1 class="serif">Términos y condiciones</h1>
+    <div class="sub">GIFT CARD {{ marca.nombre | upper }}</div>
+    <ol>
+        {% for titulo, texto in terminos %}
+        <li><strong>{{ titulo }}</strong> {{ texto }}</li>
+        {% endfor %}
+    </ol>
+    <div class="pie">
+        <div>Código {{ codigo }}</div>
+        <div class="derecha">Emitida el {{ gc.fecha_emision | fecha }}</div>
+    </div>
+</div>
+
+</body>
+</html>
+

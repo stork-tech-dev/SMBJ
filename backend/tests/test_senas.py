@@ -151,7 +151,7 @@ def test_el_home_ofrece_senas_y_la_pantalla_carga(client, db, autor, dispositivo
 
     home = client.get("/ventas").text
     assert 'href="/senas"' in home
-    assert home.count('class="acceso-rapido ') == 6
+    assert home.count('class="acceso-rapido ') == 7  # + Gift card (sesión 12)
 
     pantalla = client.get("/senas").text
     assert "senaNueva()" in pantalla

@@ -753,8 +753,12 @@ window.webcamCapture = function () {
    cada pantalla. Los dos leen el mismo recorte del cuadro: el cuadrado del
    recuadro guía, que es donde la vendedora apunta y donde está el código.
 
+   Con `conQr` lee también QR: el canje de gift cards (sesión 12) tiene que
+   reconocer el QR de sucursales del PDF para avisar que no es la gift card.
+
    Uso (ver components/boton_escanear.html):
      const codigo = await window.escanearCodigo();
+     const lectura = await window.escanearCodigo({ conQr: true });
    -------------------------------------------------------------------------- */
 
 const ZXING_URL = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
@@ -778,12 +782,13 @@ function cargarZXing() {
 }
 
 /* Devuelve `async (canvas) => texto | null` con el motor disponible. */
-async function prepararDetector() {
+async function prepararDetector(conQr = false) {
     if ('BarcodeDetector' in window) {
         try {
             const formatos = await window.BarcodeDetector.getSupportedFormats();
-            if (formatos.includes('data_matrix')) {
-                const detector = new window.BarcodeDetector({ formats: ['data_matrix'] });
+            const pedidos = conQr ? ['data_matrix', 'qr_code'] : ['data_matrix'];
+            if (pedidos.every((f) => formatos.includes(f))) {
+                const detector = new window.BarcodeDetector({ formats: pedidos });
                 return async (canvas) => {
                     const hallados = await detector.detect(canvas);
                     return hallados.length ? hallados[0].rawValue : null;
@@ -794,7 +799,14 @@ async function prepararDetector() {
         }
     }
     const ZXing = await cargarZXing();
-    const lector = new ZXing.DataMatrixReader();
+    let lector = new ZXing.DataMatrixReader();
+    if (conQr) {
+        lector = new ZXing.MultiFormatReader();
+        const pistas = new Map();
+        pistas.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,
+                   [ZXing.BarcodeFormat.DATA_MATRIX, ZXing.BarcodeFormat.QR_CODE]);
+        lector.setHints(pistas);
+    }
     return async (canvas) => {
         try {
             const imagen = new ZXing.BinaryBitmap(
@@ -808,7 +820,7 @@ async function prepararDetector() {
     };
 }
 
-window.escanearCodigo = function () {
+window.escanearCodigo = function ({ conQr = false } = {}) {
     return new Promise((resolve, reject) => {
         const error = camaraNoDisponible();
         if (error) {
@@ -838,13 +850,15 @@ window.escanearCodigo = function () {
         ayuda.className = 'px-6 pt-4 text-center text-base text-texto';
         // Que quede centrado importa: el detector de ZXing arranca del medio del recorte, y si
         // cae sobre el número de al lado no encuentra el código.
-        ayuda.textContent = 'Centrá el cuadradito de la etiqueta en el recuadro';
+        ayuda.textContent = conQr
+            ? 'Centrá el código del PDF en el recuadro'
+            : 'Centrá el cuadradito de la etiqueta en el recuadro';
         card.insertBefore(ayuda, card.lastChild);
 
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-        prepararDetector()
+        prepararDetector(conQr)
             .then((detectar) => {
                 let ultimo = 0;
                 const ciclo = async (ahora) => {

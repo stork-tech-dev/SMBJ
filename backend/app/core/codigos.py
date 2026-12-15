@@ -273,3 +273,48 @@ def armar_codigo_completo(letra_empresa: str, sku: str, sufijo: str | None) -> s
         )
 
     return f"{prefijo}{sufijo_limpio}"
+
+
+# ============================================================================
+# DATAMATRIX (SVG)
+# ============================================================================
+
+
+def grilla_datamatrix(contenido: str) -> list[list[int]]:
+    """La grilla de módulos del DataMatrix (ISO/IEC 16022) de `contenido`."""
+    from ppf.datamatrix import DataMatrix
+
+    return DataMatrix(contenido).matrix
+
+
+def svg_datamatrix(contenido: str, modulo_mm: float, margen_modulos: int = 0) -> str:
+    """
+    DataMatrix de `contenido` en SVG, con el tamaño real en milímetros.
+
+    De la librería se usa solo la grilla; el SVG se arma acá porque el suyo
+    dibuja en px, con trazos y sin `viewBox`. Este declara su tamaño con un
+    `viewBox` en milímetros (1 unidad = 1 mm), así ningún motor lo recorta ni
+    lo reescala, y cada módulo negro es un cuadrado relleno: un solo <path>
+    con un subtrazado por módulo.
+
+    `margen_modulos` agrega la zona de silencio (blanca) alrededor, en
+    módulos: la etiqueta no la lleva (la da el papel), un PDF sí.
+    """
+    grilla = grilla_datamatrix(contenido)
+    filas, columnas = len(grilla), len(grilla[0])
+    m = modulo_mm
+    borde = margen_modulos * m
+    trazos = "".join(
+        f"M{borde + x * m:g} {borde + y * m:g}h{m:g}v{m:g}h-{m:g}z"
+        for y, fila in enumerate(grilla)
+        for x, negro in enumerate(fila)
+        if negro
+    )
+    ancho = columnas * m + 2 * borde
+    alto = filas * m + 2 * borde
+    fondo = f'<rect width="{ancho:g}" height="{alto:g}" fill="#fff"/>' if borde else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{ancho:g}mm" height="{alto:g}mm" '
+        f'viewBox="0 0 {ancho:g} {alto:g}" shape-rendering="crispEdges">'
+        f'{fondo}<path d="{trazos}" fill="#000"/></svg>'
+    )

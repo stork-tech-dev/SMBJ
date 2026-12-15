@@ -1,0 +1,35 @@
+{# Claves mal puestas al canjear: cuándo, dónde y quién. #}
+{% extends "pages/reportes/gift_cards/_base.html" %}
+{% import "pages/reportes/caja/_clases.html" as c %}
+
+{% block tabla %}
+<thead>
+    <tr>
+        <th class="{{ c.th }} pl-8">Fecha y hora</th>
+        <th class="{{ c.th }}">Local</th>
+        <th class="{{ c.th }}">Usuario</th>
+        <th class="{{ c.th }} pr-8">Gift card</th>
+    </tr>
+</thead>
+<tbody>
+    <template x-for="(f, i) in datos.filas" :key="i">
+        <tr class="{{ c.fila }}">
+            <td class="{{ c.td }} pl-8 whitespace-nowrap" x-text="fechaHora(f.timestamp)"></td>
+            <td class="{{ c.td }}" x-text="f.punto_de_venta"></td>
+            <td class="{{ c.td }}" x-text="f.usuario"></td>
+            <td class="{{ c.td }} pr-8 font-mono" x-text="'····' + f.codigo_ultimos"></td>
+        </tr>
+    </template>
+</tbody>
+<tfoot>
+    <template x-for="u in datos.por_usuario" :key="u.usuario">
+        <tr class="{{ c.fila_subtotal }}">
+            <td class="{{ c.td }} pl-8" colspan="3" x-text="'Total ' + u.usuario"></td>
+            <td class="{{ c.td }} pr-8" x-text="u.cantidad"></td>
+        </tr>
+    </template>
+    <tr x-show="!datos.filas.length">
+        <td colspan="4" class="px-8 py-16 text-center text-texto-muted">Ninguna clave mal puesta en esas fechas.</td>
+    </tr>
+</tfoot>
+{% endblock %}

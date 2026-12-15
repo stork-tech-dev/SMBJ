@@ -1,0 +1,16 @@
+{# Mail con la gift card en PDF. Lo arma `services/giftcard_mail.py`.
+   HTML simple y sin colores propios: cada cliente de correo lo muestra a su
+   manera, y lo que importa va en el PDF adjunto. #}
+<!DOCTYPE html>
+<html lang="es">
+<body style="font-family: Arial, sans-serif; font-size: 15px; line-height: 1.5;">
+    <p>¡Hola!</p>
+    <p>Te enviamos una <strong>gift card de {{ marca.nombre }}</strong> por
+       <strong>{{ gc.valor | pesos_enteros }}</strong>, válida hasta el
+       <strong>{{ gc.fecha_vencimiento | fecha }}</strong>.</p>
+    <p>Adjuntamos tu gift card en PDF. Guardá la clave: sin ella no se puede usar.</p>
+    <p>Para usarla, acercate a cualquiera de nuestros locales con el PDF:
+       <a href="{{ marca.url_sucursales }}">{{ marca.url_sucursales }}</a></p>
+    <p>{{ marca.nombre }}</p>
+</body>
+</html>

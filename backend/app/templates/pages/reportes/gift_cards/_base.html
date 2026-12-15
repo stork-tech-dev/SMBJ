@@ -1,0 +1,119 @@
+{# ===========================================================================
+   Molde de los Reportes de Gift Cards (sesión 12): encabezado con
+   "Exportar a Excel", criterio, filtros y el bloque `tabla` que completa
+   cada reporte sobre `datos` (respuesta de /api/v1/reportes/gift-cards/{slug}).
+
+   La ruta pasa `titulo`, `slug`, `criterio` y `filtros` (los que lleva este
+   reporte: rango, local, usuario, estado, origen). Tablas chicas: recargan
+   en cada cambio, sin botón Buscar (como Productividad).
+   =========================================================================== #}
+{% extends "base.html" %}
+
+{% from "components/encabezado.html" import encabezado %}
+{% from "components/icons.html" import icono %}
+{% from "components/filtro_rango.html" import filtro_rango %}
+
+{% block contenido %}
+<div x-data="reporteGiftCards('{{ slug }}', {{ filtros | tojson | forceescape }})" x-init="iniciar()">
+
+    {% call encabezado(titulo, volver_url='/reportes/gift-cards', volver_texto='Reportes de Gift Cards') %}
+        <a :href="urlExportar()"
+           class="h-control px-4 rounded-input text-sm font-semibold text-primary bg-primary/10
+                  hover:bg-primary/15 inline-flex items-center gap-2">
+            {{ icono('descarga', clases='w-4 h-4') }}
+            Exportar a Excel
+        </a>
+    {% endcall %}
+
+    <p class="mt-4 max-w-3xl text-sm text-texto-muted">{{ criterio }}</p>
+
+    <div class="flex flex-wrap items-end gap-4 mt-6">
+        {% if 'rango' in filtros %}
+        {{ filtro_rango('filtros.fecha_desde', 'filtros.fecha_hasta', 'cargar()') }}
+        {% endif %}
+        {% if 'local' in filtros %}
+        <div class="flex flex-col gap-1">
+            <label for="f-local" class="text-sm font-semibold text-texto-header">Local</label>
+            <div class="relative">
+                <select id="f-local" x-model="filtros.punto_de_venta_id" @change="cargar()"
+                        class="campo-linea appearance-none pr-10 w-full sm:w-[12rem]">
+                    <option value="">Todos</option>
+                    <template x-for="l in locales" :key="l.id">
+                        <option :value="l.id" x-text="l.nombre"></option>
+                    </template>
+                </select>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">{{ icono('chevron') }}</span>
+            </div>
+        </div>
+        {% endif %}
+        {% if 'usuario' in filtros %}
+        <div class="flex flex-col gap-1">
+            <label for="f-usuario" class="text-sm font-semibold text-texto-header">Vendedora</label>
+            <div class="relative">
+                <select id="f-usuario" x-model="filtros.usuario_id" @change="cargar()"
+                        class="campo-linea appearance-none pr-10 w-full sm:w-[12rem]">
+                    <option value="">Todas</option>
+                    <template x-for="u in usuarios" :key="u.id">
+                        <option :value="u.id" x-text="u.nombre"></option>
+                    </template>
+                </select>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">{{ icono('chevron') }}</span>
+            </div>
+        </div>
+        {% endif %}
+        {% if 'estado' in filtros %}
+        <div class="flex flex-col gap-1">
+            <label for="f-estado" class="text-sm font-semibold text-texto-header">Estado</label>
+            <div class="relative">
+                <select id="f-estado" x-model="filtros.estado" @change="cargar()"
+                        class="campo-linea appearance-none pr-10 w-full sm:w-[10rem]">
+                    <option value="">Todos</option>
+                    <option value="activa">Activa</option>
+                    <option value="usada">Usada</option>
+                    <option value="vencida">Vencida</option>
+                    <option value="anulada">Anulada</option>
+                </select>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">{{ icono('chevron') }}</span>
+            </div>
+        </div>
+        {% endif %}
+        {% if 'origen' in filtros %}
+        <div class="flex flex-col gap-1">
+            <label for="f-origen" class="text-sm font-semibold text-texto-header">Origen</label>
+            <div class="relative">
+                <select id="f-origen" x-model="filtros.origen" @change="cargar()"
+                        class="campo-linea appearance-none pr-10 w-full sm:w-[10rem]">
+                    <option value="">Todas</option>
+                    <option value="venta">Vendidas</option>
+                    <option value="cortesia">De regalo</option>
+                </select>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">{{ icono('chevron') }}</span>
+            </div>
+        </div>
+        {% endif %}
+        <button type="button" @click="limpiar()"
+                class="h-boton px-4 rounded-input text-sm text-texto-muted border border-borde
+                       hover:border-primary hover:text-primary">
+            Limpiar filtros
+        </button>
+    </div>
+
+    <p x-show="datos" x-cloak class="mt-4 text-sm text-texto-muted"
+       x-text="datos ? datos.filas.length + (datos.filas.length === 1 ? ' fila' : ' filas') : ''"></p>
+
+    <div class="mt-2 bg-surface rounded-[20px] tarjeta overflow-hidden">
+        <div class="overflow-x-auto">
+            <template x-if="datos">
+                <table class="w-full border-collapse text-base">
+                    {% block tabla %}{% endblock %}
+                </table>
+            </template>
+        </div>
+        <p x-show="cargando && !datos" class="px-8 py-16 text-center text-texto-muted">Cargando…</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ estatico('/js/reportes_gift_cards.js') }}"></script>
+{% endblock %}

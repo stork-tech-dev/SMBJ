@@ -98,6 +98,21 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "no-reply@soleil.local"
     SMTP_TLS: bool = True
 
+    # --- Mails de gift cards (sesión 12) ---
+    # postmark | smtp. Con smtp no se informan rebotes (solo para desarrollo).
+    # Si el proveedor elegido no está configurado, el mail se escribe en el log.
+    EMAIL_PROVEEDOR: str = "postmark"
+    POSTMARK_SERVER_TOKEN: str | None = None
+    # Secreto del webhook de entregas y rebotes (va en la URL que se carga en
+    # Postmark: /api/v1/webhooks/email?token=...). Sin definir, el webhook no existe (404).
+    EMAIL_WEBHOOK_TOKEN: str | None = None
+    GIFTCARD_MAIL_FROM: str = "giftcard@soleilbijouterie.com"
+    # Clave Fernet (base64 de 32 bytes) para guardar la clave de la gift card
+    # cifrada y poder reenviar el mismo PDF. Vive solo en el entorno: sin
+    # definir no se pueden emitir gift cards (503). Se genera con
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    GIFTCARD_CLAVE_KEY: str | None = None
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def DATABASE_URL(self) -> str:

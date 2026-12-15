@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
-from app.models.venta import EstadoVenta
+from app.models.venta import EstadoVenta, TipoVenta
 from app.schemas.clientes import ClienteAltaRapida, ClienteResumen
 from app.schemas.stock import PuntoResumen
 from app.schemas.promociones import PromocionResumen
@@ -308,6 +308,47 @@ class VentaPagoResponse(BaseModel):
     sena_consumido: Decimal | None = None
 
 
+class GiftCardDeVenta(BaseModel):
+    """
+    La gift card de una venta de gift card. Nunca lleva código ni clave. El
+    mail va completo solo mientras la venta está en curso (la vendedora lo
+    muestra para que el cliente lo confirme); después, enmascarado.
+    """
+
+    id: int
+    valor: Decimal
+    precio_final: Decimal
+    descuento: Decimal
+    motivo_descuento_id: int | None
+    porcentaje_modificado: bool
+    en_promocion: bool
+    estado: str
+    fecha_vencimiento: date | None
+    mail: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _desde_orm(cls, gc):
+        if not hasattr(gc, "mail_comprador"):
+            return gc
+        from app.core.utils import enmascarar_email
+        from app.models.gift_card import EstadoGiftCard
+
+        pendiente = gc.estado == EstadoGiftCard.PENDIENTE
+        return {
+            "id": gc.id,
+            "valor": gc.valor,
+            "precio_final": gc.precio_final,
+            "descuento": gc.descuento,
+            "motivo_descuento_id": gc.motivo_descuento_id,
+            "porcentaje_modificado": gc.porcentaje_modificado,
+            "en_promocion": gc.en_promocion,
+            "estado": gc.estado_efectivo,
+            "fecha_vencimiento": gc.fecha_vencimiento,
+            "mail": gc.mail_comprador if pendiente else enmascarar_email(gc.mail_comprador),
+        }
+
+
 class VentaResumen(BaseModel):
     """La fila del listado. Sin ítems: la tabla no los muestra."""
 
@@ -315,6 +356,10 @@ class VentaResumen(BaseModel):
 
     id: int
     numero: str
+    # productos | gift_card. Una venta de gift card no tiene ítems: lo que
+    # vende está en `gift_card`.
+    tipo: TipoVenta = TipoVenta.PRODUCTOS
+    gift_card: GiftCardDeVenta | None = None
     estado: EstadoVenta
     subtotal: Decimal
     descuento_total: Decimal
@@ -480,3 +525,20 @@ class ResumenDiarioFila(BaseModel):
 class ResumenDiarioResponse(BaseModel):
     filas: list[ResumenDiarioFila]
     opciones_locales: list[PuntoResumen]
+
+
+# ── Gift card (sesión 12) ───────────────────────────────────────────────────
+
+
+class VentaGiftCardDatos(BaseModel):
+    """Monto elegido (entero) y mail del comprador, al que va el PDF."""
+
+    monto: int = Field(gt=0)
+    mail: str = Field(min_length=3, max_length=255)
+
+
+class DescuentoGiftCard(BaseModel):
+    """Motivo (None lo saca) y porcentaje, con las reglas de un ítem."""
+
+    motivo_id: int | None = None
+    porcentaje: Decimal | None = None

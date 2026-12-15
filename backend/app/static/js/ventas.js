@@ -10,7 +10,7 @@
 const URL_VENTAS = '/api/v1/ventas';
 const URL_MEDIOS_CONFIG = '/api/v1/configuracion/medios-de-pago';
 
-function listadoVentas(puedeAnular = false) {
+function listadoVentas(puedeAnular = false, administraGiftCards = false) {
     // 'en-CA' produce YYYY-MM-DD en timezone local (no UTC), que es lo que
     // espera el input[type=date] y lo que coincide con la fecha del local.
     const hoy = () => new Date().toLocaleDateString('en-CA');
@@ -22,6 +22,7 @@ function listadoVentas(puedeAnular = false) {
         pagina: 1,
         tamano: 50,
         puedeAnular,
+        administraGiftCards,
 
         // Catálogos cargados una sola vez al abrir la pantalla.
         puntos: [],

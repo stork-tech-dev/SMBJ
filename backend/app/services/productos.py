@@ -1096,37 +1096,18 @@ def svg_etiqueta(codigo: str) -> str:
     cuadrado lo más grande que entre en el alto útil de la etiqueta, con
     módulo de puntos enteros de la Zebra, sin texto ni zona blanca propia.
 
-    De la librería se usa solo la grilla (`matrix`); el SVG se arma acá
-    porque el suyo dibuja en px, con trazos y sin `viewBox`. Este declara su
-    tamaño real con un `viewBox` en milímetros (1 unidad = 1 mm), así ningún
-    motor lo recorta ni lo reescala, y cada módulo negro es un cuadrado
-    relleno cuyos bordes caen justo en los puntos de la impresora.
+    El SVG lo arma `codigos.svg_datamatrix` (en milímetros reales); acá se
+    elige el módulo para que sus bordes caigan justo en los puntos de la
+    impresora.
     """
     import math
 
-    from ppf.datamatrix import DataMatrix
+    from app.core.codigos import grilla_datamatrix, svg_datamatrix
 
-    grilla = DataMatrix(codigo).matrix
-    filas, columnas = len(grilla), len(grilla[0])
-
-    puntos = math.floor(ALTO_UTIL_ETIQUETA_MM / (max(filas, columnas) * PUNTO_ZEBRA_MM))
+    grilla = grilla_datamatrix(codigo)
+    puntos = math.floor(ALTO_UTIL_ETIQUETA_MM / (max(len(grilla), len(grilla[0])) * PUNTO_ZEBRA_MM))
     puntos = max(1, min(MAX_PUNTOS_POR_MODULO, puntos))
-    modulo = puntos * PUNTO_ZEBRA_MM
-
-    # Un solo <path>: un subtrazado cuadrado por módulo negro.
-    trazos = "".join(
-        f"M{x * modulo:g} {y * modulo:g}h{modulo:g}v{modulo:g}h-{modulo:g}z"
-        for y, fila in enumerate(grilla)
-        for x, negro in enumerate(fila)
-        if negro
-    )
-    ancho = columnas * modulo
-    alto = filas * modulo
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{ancho:g}mm" height="{alto:g}mm" '
-        f'viewBox="0 0 {ancho:g} {alto:g}" shape-rendering="crispEdges">'
-        f'<path d="{trazos}" fill="#000"/></svg>'
-    )
+    return svg_datamatrix(codigo, modulo_mm=puntos * PUNTO_ZEBRA_MM)
 
 
 def barcode_svg(db: Session, variante_id: int) -> str:

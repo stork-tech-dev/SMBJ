@@ -132,7 +132,8 @@ def test_la_misma_unidad_no_se_devuelve_dos_veces(db, autor, local, hacer_venta,
         )
 
 
-@pytest.mark.parametrize("tipo", [TipoCambio.PROMOCION, TipoCambio.GIFT_CARD_FISICA])
+# La gift card física ya no lleva ticket (sesión 12): ver test_giftcard_canje.
+@pytest.mark.parametrize("tipo", [TipoCambio.PROMOCION])
 def test_el_ticket_de_un_cambio_solo_va_en_un_cambio_comun(db, autor, local, hacer_venta, productos, tipo):
     primero = _cambiar(db, autor, local, hacer_venta("Anillo", "1000").codigo_cambio, productos[0])
     with pytest.raises(ReglaDeNegocio, match="cambio común"):

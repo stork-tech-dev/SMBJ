@@ -16,10 +16,14 @@ cambios. Cancelar también.
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.device_deps import get_current_device
 from app.core.device_scope import DeviceScope, get_device_scope
 from app.core.permisos import Modulo, requiere_permiso
 from app.core.utils import ahora_db, ip_de_request
@@ -42,8 +46,11 @@ from app.schemas.cambios import (
     VentaParaCambioResponse,
 )
 from app.schemas.comunes import RespuestaPaginada
+from app.schemas.gift_cards import OpcionesGiftCard, OpcionFisica, OpcionPlataforma, PlataformaOpcion
 from app.schemas.medios_pago import MedioDisponible
+from app.api.v1.gift_cards import _http as http_gift_card
 from app.services import cambios as servicio
+from app.services import gift_cards as servicio_gift_cards
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 
 router = APIRouter(prefix="/cambios", tags=["cambios"])
@@ -131,6 +138,10 @@ def _respuesta_cambio(cambio: Cambio) -> CambioResponse:
         contador_cambios_previos=cambio.contador_cambios_previos,
         codigo_cambio_nuevo=cambio.codigo_cambio_nuevo,
         notas=cambio.notas,
+        valor_gift_card=cambio.valor_gift_card,
+        gift_card_vencimiento=cambio.gift_card.fecha_vencimiento if cambio.gift_card else None,
+        plataforma_id=cambio.plataforma_id,
+        plataforma_nombre=cambio.plataforma.nombre if cambio.plataforma else None,
         items_devueltos=[_item_devuelto_response(i) for i in cambio.items_devueltos],
         items_nuevos=[_item_nuevo_response(i) for i in cambio.items_nuevos],
         created_at=cambio.created_at,
@@ -189,17 +200,23 @@ def _obtener(db: Session, cambio_id: int) -> Cambio:
 def iniciar(
     datos: IniciarCambioRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
+    dispositivo=Depends(get_current_device),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
 ):
     """
     Crea un cambio en estado 'pendiente'. Validaciones:
-    - comun/promocion/gift_card_fisica: requiere uno o más códigos de cambio
-      válidos y activos, de compras del mismo cliente; lo devuelto suma.
+    - comun/promocion: requiere uno o más códigos de cambio válidos y
+      activos, de compras del mismo cliente; lo devuelto suma.
     - falla: requiere autorizador_id.
+    - gift_card_virtual: código + clave (404 código no reconocido, 403 clave
+      incorrecta, 409 usada/anulada/vencida/reemplazada/otra empresa, 429
+      demasiados intentos).
+    - gift_card_fisica: sin código; el valor fijo de la configuración.
+    - gift_card_plataforma: plataforma activa y monto consumido.
 
-    El response incluye una lista `avisos` si hay alertas (plazo vencido, etc.)
-    en el header `X-Avisos`.
+    Los avisos (plazo vencido, etc.) van en el header `X-Avisos` (JSON).
     """
     try:
         cambio, avisos = servicio.iniciar_cambio(
@@ -210,24 +227,33 @@ def iniciar(
             codigos_cambio=datos.codigos_cambio,
             autorizador_id=datos.autorizador_id,
             ip_origen=ip_de_request(request),
+            codigo_gift_card=datos.codigo_gift_card,
+            clave=datos.clave,
+            plataforma_id=datos.plataforma_id,
+            monto_consumido=datos.monto_consumido,
+            dispositivo_id=dispositivo.id if dispositivo else None,
         )
+    except servicio_gift_cards.ClaveIncorrecta as exc:
+        # El intento fallido se confirma igual: es lo que cuenta el límite.
+        db.commit()
+        raise http_gift_card(exc) from exc
     except NoEncontrado as exc:
         db.rollback()
         raise _404(exc) from exc
     except ReglaDeNegocio as exc:
         db.rollback()
         raise _409(exc) from exc
+    except (servicio_gift_cards.DemasiadosIntentos, servicio_gift_cards.NoConfigurada) as exc:
+        db.rollback()
+        raise http_gift_card(exc) from exc
 
     db.commit()
     db.refresh(cambio)
 
-    from fastapi.responses import JSONResponse
-    respuesta = _respuesta_cambio(cambio)
-    headers = {}
     if avisos:
-        import json
-        headers["X-Avisos"] = json.dumps(avisos, ensure_ascii=False)
-    return respuesta
+        # ASCII: los headers HTTP no admiten tildes; JSON.parse las restituye.
+        response.headers["X-Avisos"] = json.dumps(avisos)
+    return _respuesta_cambio(cambio)
 
 
 @router.post(
@@ -349,6 +375,35 @@ def stock_en_cambio(
         variante_id=variante.id,
         stock=servicio_stock.cantidad_en(db, variante.id, cambio.punto_de_venta_id),
         stock_infinito=variante.producto.stock_infinito,
+    )
+
+
+@router.get(
+    "/opciones-gift-card", response_model=OpcionesGiftCard, summary="Canjes habilitados"
+)
+def opciones_gift_card(
+    db: Session = Depends(get_db),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+):
+    """Qué canjes de gift card ofrece el paso Tipo, según la configuración."""
+    from app.models.turno import PlataformaGiftCard
+    from app.services import configuracion as servicio_configuracion
+
+    config = servicio_configuracion.config_gift_cards(db)
+    plataformas = db.execute(
+        select(PlataformaGiftCard).where(PlataformaGiftCard.activo.is_(True))
+        .order_by(PlataformaGiftCard.nombre)
+    ).scalars().all()
+    return OpcionesGiftCard(
+        virtual=True,
+        fisica=OpcionFisica(
+            habilitada=config["giftcard_fisica_habilitada"],
+            valor=config["giftcard_fisica_valor"],
+        ),
+        plataforma=OpcionPlataforma(
+            habilitada=config["giftcard_plataforma_habilitada"],
+            plataformas=[PlataformaOpcion(id=p.id, nombre=p.nombre) for p in plataformas],
+        ),
     )
 
 

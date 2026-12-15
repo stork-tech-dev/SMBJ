@@ -20,7 +20,9 @@ Reglas:
   - Las señas usadas en ventas son INFORMATIVAS: se muestran con su total
     pero no se cuentan ni suman (la plata entró cuando se dejó la seña, no en
     este turno). Lo resuelve `_es_informativo`, por la marca `es_sena`.
-  - Las gift cards físicas no aparecen (son ventas normales de producto).
+  - Los canjes de gift card (virtual, física y plataforma) van en la línea
+    informativa "Gift cards canjeadas": no es plata que entra. Su diferencia
+    cobrada sí suma, por su medio, como la de cualquier cambio.
   - La diferencia != 0 genera notificaciones para Dueños y Cuenta Maestra.
   - Todo se escribe en la misma transacción que el cierre del turno.
 """
@@ -129,6 +131,26 @@ def _diferencias_cambio_del_turno(turno_id: int, db: Session) -> dict[int, Decim
         .group_by(Cambio.medio_pago_diferencia_id)
     ).all()
     return {medio_id: monto or Decimal("0") for medio_id, monto in filas}
+
+
+# Línea informativa del arqueo con lo que reconocieron las gift cards
+# canjeadas en el turno. No es plata que entró: la venta de la gift card ya
+# entró por lo cobrado (o no entró, si fue de regalo).
+GRUPO_GIFT_CARDS = "Gift cards canjeadas"
+
+
+def gift_cards_canjeadas_del_turno(turno_id: int, db: Session) -> Decimal:
+    """Suma de `valor_gift_card` de los canjes confirmados del turno (los tres tipos)."""
+    from app.models.cambio import TIPOS_GIFT_CARD, Cambio, EstadoCambio
+
+    return db.execute(
+        select(func.coalesce(func.sum(Cambio.valor_gift_card), 0))
+        .where(
+            Cambio.turno_id == turno_id,
+            Cambio.estado == EstadoCambio.CONFIRMADO,
+            Cambio.tipo.in_(TIPOS_GIFT_CARD),
+        )
+    ).scalar_one()
 
 
 def _novedades_del_turno(turno_id: int, db: Session) -> Decimal:
@@ -314,6 +336,16 @@ def calcular_esperado(turno_id: int, db: Session) -> dict:
             grupos[key]["monto_esperado"] = max(
                 Decimal("0"), grupos[key]["monto_esperado"] + ajuste_efectivo
             )
+
+    canjeado = Decimal(gift_cards_canjeadas_del_turno(turno_id, db))
+    if canjeado > 0:
+        grupos[f"grupo:{GRUPO_GIFT_CARDS}"] = {
+            "medio_de_pago_id": None,
+            "medio_nombre": GRUPO_GIFT_CARDS,
+            "grupo_terminal": GRUPO_GIFT_CARDS,
+            "monto_esperado": canjeado,
+            "es_informativo": True,
+        }
 
     items = list(grupos.values())
     total_esperado = sum(

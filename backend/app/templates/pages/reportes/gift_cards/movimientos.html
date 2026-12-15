@@ -1,0 +1,63 @@
+{# Gift cards emitidas: vendidas y de regalo, con valor, cobrado y estado. #}
+{% extends "pages/reportes/gift_cards/_base.html" %}
+{% import "pages/reportes/caja/_clases.html" as c %}
+
+{% block tabla %}
+<thead>
+    <tr>
+        <th class="{{ c.th }} pl-8">Emisión</th>
+        <th class="{{ c.th }}">Origen</th>
+        <th class="{{ c.th }}">Local</th>
+        <th class="{{ c.th }}">Vendedora / Emitió</th>
+        <th class="{{ c.th_monto }}">Valor</th>
+        <th class="{{ c.th_monto }}">Cobrado</th>
+        <th class="{{ c.th }}">Estado</th>
+        <th class="{{ c.th }}">Vence</th>
+        <th class="{{ c.th }} pr-8">Uso / anulación</th>
+    </tr>
+</thead>
+<tbody>
+    <template x-for="f in datos.filas" :key="f.id">
+        <tr class="{{ c.fila }}">
+            <td class="{{ c.td }} pl-8 whitespace-nowrap" x-text="fechaDia(f.fecha_emision)"></td>
+            <td class="{{ c.td }}" x-text="origen(f.origen)" :title="f.motivo_emision || ''"></td>
+            <td class="{{ c.td }}" x-text="f.punto_de_venta || '—'"></td>
+            <td class="{{ c.td }}" x-text="f.usuario"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(f.valor)"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(f.cobrado)"></td>
+            <td class="{{ c.td }} font-medium" :class="colorEstado(f.estado)" x-text="estado(f.estado)"></td>
+            <td class="{{ c.td }} whitespace-nowrap" x-text="f.fecha_vencimiento ? fechaDia(f.fecha_vencimiento) : '—'"></td>
+            <td class="{{ c.td }} pr-8 text-sm"
+                x-text="f.fecha_uso ? fechaDia(f.fecha_uso) + ' · ' + (f.punto_de_venta_uso || '')
+                        : (f.fecha_anulacion ? 'Anulada el ' + fechaDia(f.fecha_anulacion) : '—')"></td>
+        </tr>
+    </template>
+</tbody>
+<tfoot>
+    <template x-for="s in datos.por_estado" :key="'e' + s.estado">
+        <tr class="{{ c.fila_subtotal }}">
+            <td class="{{ c.td }} pl-8" colspan="4" x-text="estado(s.estado) + ' (' + s.cantidad + ')'"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(s.valor)"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(s.cobrado)"></td>
+            <td colspan="3"></td>
+        </tr>
+    </template>
+    <template x-for="s in datos.por_origen" :key="'o' + s.origen">
+        <tr class="{{ c.fila_subtotal }}">
+            <td class="{{ c.td }} pl-8" colspan="4" x-text="origen(s.origen) + ' (' + s.cantidad + ')'"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(s.valor)"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(s.cobrado)"></td>
+            <td colspan="3"></td>
+        </tr>
+    </template>
+    <tr x-show="datos.filas.length" class="{{ c.fila_subtotal }}">
+        <td class="{{ c.td }} pl-8" colspan="4">Total</td>
+        <td class="{{ c.td_monto }}" x-text="pesos(datos.total_valor)"></td>
+        <td class="{{ c.td_monto }}" x-text="pesos(datos.total_cobrado)"></td>
+        <td colspan="3"></td>
+    </tr>
+    <tr x-show="!datos.filas.length">
+        <td colspan="9" class="px-8 py-16 text-center text-texto-muted">Sin gift cards emitidas en esas fechas.</td>
+    </tr>
+</tfoot>
+{% endblock %}

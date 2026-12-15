@@ -164,3 +164,16 @@ def sin_tildes_sql(columna):
     sugerencias), no para barrer la tabla entera.
     """
     return func.translate(columna, _CON_TILDE, _SIN_TILDE)
+
+
+def enmascarar_email(mail: str | None) -> str:
+    """
+    'maria@gmail.com' → 'ma***@gmail.com': lo que se muestra de un mail a
+    quien no tiene que verlo completo. Con un usuario de 1 o 2 caracteres
+    queda solo el primero ('jo@x.com' → 'j***@x.com').
+    """
+    if not mail or "@" not in mail:
+        return mail or ""
+    usuario, dominio = mail.split("@", 1)
+    visible = usuario[:2] if len(usuario) > 2 else usuario[:1]
+    return f"{visible}***@{dominio}"

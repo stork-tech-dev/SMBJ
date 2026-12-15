@@ -43,7 +43,7 @@ from app.models.punto_de_venta import PuntoDeVenta
 from app.models.stock import TipoMovimiento
 from app.models.turno import Turno
 from app.models.usuario import Usuario
-from app.models.venta import EstadoVenta, MotivoDescuento, Venta, VentaItem, VentaPago
+from app.models.venta import EstadoVenta, MotivoDescuento, TipoVenta, Venta, VentaItem, VentaPago
 from app.services import clientes as servicio_clientes
 from app.services import configuracion as servicio_configuracion
 from app.services import descuentos as servicio_descuentos
@@ -207,6 +207,7 @@ def listar_ventas(
     cliente_id: int | None = None,
     usuario_id: int | None = None,
     estado: EstadoVenta | None = None,
+    tipo: TipoVenta | None = None,
     numero: str | None = None,
     total_desde: Decimal | None = None,
     total_hasta: Decimal | None = None,
@@ -236,6 +237,7 @@ def listar_ventas(
         # total. `selectinload` trae los pagos en una segunda consulta
         # aparte (`WHERE venta_id IN (...)`), así que no toca la paginación.
         selectinload(Venta.pagos).joinedload(VentaPago.medio_de_pago),
+        selectinload(Venta.gift_card),
     )
 
     if scope.restringido:
@@ -249,6 +251,8 @@ def listar_ventas(
         consulta = consulta.where(Venta.usuario_id == usuario_id)
     if estado is not None:
         consulta = consulta.where(Venta.estado == estado)
+    if tipo is not None:
+        consulta = consulta.where(Venta.tipo == tipo)
     if numero:
         consulta = consulta.where(Venta.numero.ilike(f"%{numero.strip()}%"))
     if total_desde is not None:
@@ -309,6 +313,8 @@ def iniciar_venta(
 
     abierta = venta_en_curso(db, autor.id, punto_de_venta_id)
     if abierta is not None:
+        if abierta.es_gift_card:
+            raise ReglaDeNegocio(VENTA_SIN_CONCLUIR)
         return abierta
 
     venta = Venta(
@@ -338,6 +344,9 @@ def iniciar_venta(
         ip_origen=ip_origen,
     )
     return venta
+
+
+VENTA_SIN_CONCLUIR = "Tenés una venta sin concluir: terminala o descartala primero."
 
 
 def _exigir_en_curso(venta: Venta) -> None:
@@ -407,6 +416,8 @@ def agregar_item(
     promoción 2x1 tiene que poder dejar uno en $0 y cobrar el otro.
     """
     _exigir_en_curso(venta)
+    if venta.es_gift_card:
+        raise ReglaDeNegocio("Una venta de gift card no lleva productos: son dos ventas")
 
     variante = _variante_vendible(db, codigo, variante_id)
     producto = variante.producto
@@ -741,7 +752,7 @@ def elegir_promocion(
         return venta
 
     promocion = servicio_promociones.obtener_promocion(db, promocion_id)
-    aplicables = servicio_promociones.promociones_aplicables(db, venta.cliente_id)
+    aplicables = promociones_de_la_venta(db, venta)
     if promocion.id not in {p.id for p in aplicables}:
         raise ReglaDeNegocio(
             f"La promoción '{promocion.nombre}' no está vigente o no corresponde a "
@@ -755,6 +766,90 @@ def elegir_promocion(
 # ============================================================================
 # CÁLCULO
 # ============================================================================
+
+
+def cobrable(venta: Venta) -> Decimal:
+    """
+    Lo que hay que cobrar antes del recargo de cuotas: la suma de los ítems,
+    o lo cobrado por la gift card en una venta de gift card.
+    """
+    if venta.es_gift_card:
+        return Decimal(venta.gift_card.precio_final) if venta.gift_card else Decimal("0")
+    return redondear(sum((Decimal(i.precio_final) for i in venta.items), Decimal("0")))
+
+
+def _tiene_que_cobrar(venta: Venta) -> bool:
+    return venta.gift_card is not None if venta.es_gift_card else bool(venta.items)
+
+
+def promociones_de_la_venta(db: Session, venta: Venta) -> list[Promocion]:
+    """
+    Las promociones que se le pueden aplicar a esta venta. En una de gift
+    card, solo las de porcentaje sobre todo el catálogo: un 2x1 o una promo
+    de un producto no tienen sentido sobre una gift card.
+    """
+    aplicables = servicio_promociones.promociones_aplicables(db, venta.cliente_id)
+    if not venta.es_gift_card:
+        return aplicables
+    return [
+        p for p in aplicables
+        if p.tipo == TipoPromocion.PORCENTAJE
+        and servicio_promociones.productos_alcanzados(db, p) is None
+        and servicio_promociones.aplica_en_contexto(p, venta.punto_de_venta_id, medio_de_pago_id=None)
+    ]
+
+
+def _recalcular_gift_card(
+    db: Session, venta: Venta, promocion: Promocion | None, automatica: bool
+) -> Venta:
+    """
+    Importes de una venta de gift card. `subtotal` es el valor de la gift
+    card y `total` lo cobrado: un descuento o una promoción bajan lo que se
+    cobra, nunca el valor. El recargo por cuotas va sobre los pagos, como
+    siempre, y tampoco toca el valor.
+
+    Con descuento manual no hay promoción (como en un ítem). Sin él, la
+    promoción de porcentaje que más conviene, o la elegida a mano.
+    """
+    gc = venta.gift_card
+    redondeo = _redondeo(db)
+    valor = Decimal(gc.valor) if gc else Decimal("0")
+    elegida = None
+    if gc is not None and Decimal(gc.descuento) == 0:
+        candidatas = promociones_de_la_venta(db, venta)
+        if automatica:
+            elegida = max(
+                candidatas,
+                key=lambda p: (Decimal(str(p.porcentaje_descuento)), -p.id),
+                default=None,
+            )
+        elif promocion is not None and promocion.id in {p.id for p in candidatas}:
+            elegida = promocion
+    venta.promocion_id = elegida.id if elegida else None
+
+    if gc is not None:
+        gc.en_promocion = elegida is not None
+        if elegida is not None:
+            pct = Decimal(str(elegida.porcentaje_descuento)) / Decimal("100")
+            gc.precio_final = max(
+                redondear_hacia_abajo(valor * (Decimal("1") - pct), redondeo), redondeo
+            )
+        else:
+            gc.precio_final = servicio_descuentos.aplicar_descuentos(
+                valor, Decimal("0"), Decimal(gc.descuento), redondeo
+            )
+
+    a_cobrar = cobrable(venta)
+    venta.subtotal = redondear(valor)
+    venta.descuento_total = venta.subtotal - a_cobrar
+    if venta.pagos and a_cobrar != _suma_pagos(venta):
+        venta.pagos.clear()
+        db.flush()
+    venta.recargo_total = redondear(sum((Decimal(p.recargo) for p in venta.pagos), Decimal("0")))
+    venta.total = a_cobrar + venta.recargo_total
+    venta.updated_at = ahora_db()
+    db.flush()
+    return venta
 
 
 def _redondeo(db: Session) -> Decimal:
@@ -785,7 +880,11 @@ def _recalcular(
       3. Descuento de cumpleaños (fidelización) en lo que quedó sin promoción
          ni descuento manual.
       4. Se suman los importes.
+
+    Una venta de gift card no tiene ítems: va por `_recalcular_gift_card`.
     """
+    if venta.es_gift_card:
+        return _recalcular_gift_card(db, venta, promocion, automatica)
     redondeo = _redondeo(db)
     motivo_cumple = servicio_fidelizacion.motivo_cumpleanos(db)
 
@@ -1038,20 +1137,18 @@ def registrar_pagos(
     """
     _exigir_en_curso(venta)
 
-    if not venta.items:
+    if not _tiene_que_cobrar(venta):
         raise ReglaDeNegocio("La venta no tiene productos: no hay nada que cobrar")
     if len(pagos) > MAX_MEDIOS_DE_PAGO:
         raise ReglaDeNegocio(
             f"Una venta admite hasta {MAX_MEDIOS_DE_PAGO} medios de pago"
         )
 
-    cobrable = redondear(
-        sum((Decimal(i.precio_final) for i in venta.items), Decimal("0"))
-    )
+    a_cobrar = cobrable(venta)
 
-    nuevos: list[VentaPago] = _pagos_con_sena(db, venta, cobrable) if usar_sena else []
+    nuevos: list[VentaPago] = _pagos_con_sena(db, venta, a_cobrar) if usar_sena else []
     cubierto_por_sena = sum((p.monto for p in nuevos), Decimal("0"))
-    a_cubrir = cobrable - cubierto_por_sena
+    a_cubrir = a_cobrar - cubierto_por_sena
 
     if not pagos and a_cubrir > 0:
         raise ReglaDeNegocio("Hay que elegir al menos un medio de pago")
@@ -1103,7 +1200,7 @@ def registrar_pagos(
     db.flush()
 
     venta.recargo_total = redondear(sum((p.recargo for p in nuevos), Decimal("0")))
-    venta.total = cobrable + venta.recargo_total
+    venta.total = a_cobrar + venta.recargo_total
     venta.updated_at = ahora_db()
     db.flush()
     return venta
@@ -1155,10 +1252,10 @@ def _habilita_cuotas_sin_interes(venta: Venta) -> bool:
     no del producto, así que no tendría sentido exigir que TODOS los ítems lo
     tengan para reconocérselo.
     """
-    return any(
-        i.motivo_descuento is not None and i.motivo_descuento.habilita_cuotas_sin_interes
-        for i in venta.items
-    )
+    motivos = [i.motivo_descuento for i in venta.items]
+    if venta.gift_card is not None:
+        motivos.append(venta.gift_card.motivo_descuento)
+    return any(m is not None and m.habilita_cuotas_sin_interes for m in motivos)
 
 
 def _resolver_plan(
@@ -1224,13 +1321,12 @@ def confirmar_venta(
     # uno cerrado mientras la venta estaba en curso, bloquean el cobro.
     turno_para_operar(venta.punto_de_venta_id, db)
 
-    if not venta.items:
+    if not _tiene_que_cobrar(venta):
         raise ReglaDeNegocio("No se puede confirmar una venta sin productos")
     if not venta.pagos:
         raise ReglaDeNegocio("Hay que registrar los medios de pago antes de confirmar")
 
-    cobrable = redondear(sum((Decimal(i.precio_final) for i in venta.items), Decimal("0")))
-    if _suma_pagos(venta) != cobrable:
+    if _suma_pagos(venta) != cobrable(venta):
         raise ReglaDeNegocio(
             "Los medios de pago no cubren el total de la venta: volvé a registrarlos"
         )
@@ -1285,10 +1381,20 @@ def confirmar_venta(
     venta.puntos_acumulados = puntos
 
     # ---- Cierre ----------------------------------------------------------
+    # La venta de gift card también lleva código de cambio (lo exige el
+    # CHECK), aunque no se muestra: una gift card no se cambia.
     venta.codigo_cambio = generar_codigo_cambio(db)
     venta.estado = EstadoVenta.CONFIRMADA
     venta.updated_at = ahora_db()
     db.flush()
+
+    # ---- Gift card -------------------------------------------------------
+    # Se activa en la misma transacción: credencial y envío del mail (que
+    # sale después del commit).
+    if venta.es_gift_card:
+        from app.services import gift_cards as servicio_gift_cards
+
+        servicio_gift_cards.activar_por_venta(db, autor, venta, ip_origen=ip_origen)
 
     registrar_auditoria(
         db,
@@ -1449,7 +1555,13 @@ def anular_venta(
             "confirmadas"
         )
 
-    if autor.rol is not None and autor.rol.nombre == ROL_VENDEDOR:
+    if venta.es_gift_card:
+        # La regla del turno del Vendedor no aplica: una gift card la anula
+        # solo quien la administra, y una usada ya no se anula.
+        from app.services import gift_cards as servicio_gift_cards
+
+        servicio_gift_cards.controlar_anulacion_de_venta(db, autor, venta)
+    elif autor.rol is not None and autor.rol.nombre == ROL_VENDEDOR:
         turno_activo = obtener_turno_activo(venta.punto_de_venta_id, db)
         if turno_activo is None or venta.created_at < turno_activo.fecha_apertura:
             raise ReglaDeNegocio(
@@ -1530,6 +1642,9 @@ def anular_venta(
     venta.updated_at = ahora_db()
     db.flush()
 
+    if venta.es_gift_card:
+        servicio_gift_cards.dar_de_baja(db, autor, venta.gift_card, motivo, ip_origen=ip_origen)
+
     registrar_auditoria(
         db,
         usuario_id=autor.id,
@@ -1565,6 +1680,10 @@ def descartar_venta(
         estado_anterior=venta,
         ip_origen=ip_origen,
     )
+    # La gift card pendiente se va con su venta: nunca se activó.
+    if venta.gift_card is not None:
+        db.delete(venta.gift_card)
+        db.flush()
     db.delete(venta)
     db.flush()
 

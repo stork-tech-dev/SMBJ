@@ -6,6 +6,7 @@ Monta dos cosas:
   - `/`, `/login`  → el HTML servido con Jinja2 (mismo proceso, sin build)
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -25,8 +26,12 @@ async def lifespan(_: FastAPI):
     # Los modelos se importan acá para que queden registrados en Base
     # aunque nadie los haya importado todavía.
     import app.models  # noqa: F401
+    from app.services import giftcard_mail
 
+    # Reintentos de los mails de gift cards que no salieron (cada 5 minutos).
+    reintentos = asyncio.create_task(giftcard_mail.tarea_de_reintentos())
     yield
+    reintentos.cancel()
 
 
 # La documentación interactiva se publica solo fuera de producción. Swagger,

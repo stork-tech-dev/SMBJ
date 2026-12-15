@@ -40,11 +40,12 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.categoria import Categoria
+    from app.models.gift_card import GiftCard
     from app.models.operaciones_caja import RetiroMercaderia
     from app.models.medio_pago import MedioDePago, PlanCuotas
     from app.models.producto import Variante
     from app.models.punto_de_venta import PuntoDeVenta
-    from app.models.turno import Turno
+    from app.models.turno import PlataformaGiftCard, Turno
     from app.models.usuario import Usuario
     from app.models.venta import Venta, VentaItem
 
@@ -54,6 +55,18 @@ class TipoCambio(str, enum.Enum):
     PROMOCION = "promocion"
     FALLA = "falla"
     GIFT_CARD_FISICA = "gift_card_fisica"
+    # Canje de una gift card propia (código + clave) o de una plataforma
+    # externa (monto consumido). Ninguno de los canjes devuelve productos.
+    GIFT_CARD_VIRTUAL = "gift_card_virtual"
+    GIFT_CARD_PLATAFORMA = "gift_card_plataforma"
+
+
+# Los canjes: lo que entrega la clienta es una gift card, no productos.
+TIPOS_GIFT_CARD = (
+    TipoCambio.GIFT_CARD_VIRTUAL,
+    TipoCambio.GIFT_CARD_FISICA,
+    TipoCambio.GIFT_CARD_PLATAFORMA,
+)
 
 
 class EstadoCambio(str, enum.Enum):
@@ -142,6 +155,19 @@ class Cambio(Base):
 
     notas: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # --- Canjes de gift card ---
+    # La gift card propia canjeada (solo gift_card_virtual).
+    gift_card_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("gift_cards.id", ondelete="RESTRICT"), nullable=True
+    )  # único entre los no cancelados (índice parcial uq_cambios_gift_card_id)
+    # Lo que reconoce la gift card (virtual, física o plataforma). Ocupa el
+    # lugar del total devuelto al calcular la diferencia.
+    valor_gift_card: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # Solo gift_card_plataforma.
+    plataforma_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("plataformas_gift_card.id", ondelete="RESTRICT"), nullable=True
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now(), index=True
     )
@@ -164,6 +190,12 @@ class Cambio(Base):
         foreign_keys=[plan_cuotas_diferencia_id]
     )
     turno: Mapped["Turno | None"] = relationship()
+    gift_card: Mapped["GiftCard | None"] = relationship(foreign_keys=[gift_card_id])
+    plataforma: Mapped["PlataformaGiftCard | None"] = relationship()
+
+    @property
+    def es_canje_gift_card(self) -> bool:
+        return self.tipo in TIPOS_GIFT_CARD
 
     items_devueltos: Mapped[list["CambioItemDevuelto"]] = relationship(
         back_populates="cambio", cascade="all, delete-orphan"

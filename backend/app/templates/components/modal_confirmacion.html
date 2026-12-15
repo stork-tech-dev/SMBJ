@@ -17,6 +17,8 @@
                 muestra solo si tiene valor. Vacío = sin bloque de alerta.
      etiqueta_confirmar  expresión Alpine con el texto del botón. Por defecto
                 la constante 'Confirmar'.
+     etiqueta_cancelar   lo mismo para el botón Cancelar (ej. "Agregar otro
+                producto" en el sobrante de un canje de gift card).
      tono       'peligro' (rojo, por defecto) para lo que destruye o da de
                 baja; 'primario' para lo que aplica o guarda. Pintar de rojo
                 un botón de guardar dice "cuidado, esto rompe algo", que no
@@ -31,7 +33,8 @@
    =========================================================================== #}
 
 {% macro modal_confirmacion(estado='confirmacion', accion=None, advertencia='',
-                            etiqueta_confirmar="'Confirmar'", tono='peligro', cancelar=true) %}
+                            etiqueta_confirmar="'Confirmar'", tono='peligro', cancelar=true,
+                            etiqueta_cancelar="'Cancelar'") %}
 {% set clase_boton = 'bg-danger' if tono == 'peligro' else 'bg-primary hover:bg-primary-hover' %}
 {% set accion = accion or estado ~ '.accion()' %}
 <div x-show="{{ estado }}.abierta" x-cloak
@@ -69,7 +72,8 @@
             {% if cancelar %}
             <button type="button" @click="{{ estado }}.abierta = false"
                     class="h-boton px-5 rounded-input border border-borde
-                           hover:border-primary hover:text-primary">Cancelar</button>
+                           hover:border-primary hover:text-primary"
+                    x-text="{{ etiqueta_cancelar }}"></button>
             {% endif %}
             {# x-effect: sin Cancelar, el único botón toma el foco al abrir,
                así Enter también lo cierra. #}

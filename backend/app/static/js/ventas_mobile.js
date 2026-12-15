@@ -399,9 +399,18 @@ function carritoVenta(puedeDescontar = false) {
    Pantalla 5 — Finalización de compra
    ========================================================================== */
 
-function finalizarVenta() {
+function finalizarVenta(puedeDescontar = false) {
     return {
         ...ventaBase(),
+        // Venta de gift card (sesión 12): sin productos; el descuento con
+        // motivo va sobre la gift card y baja lo cobrado, no el valor.
+        motivosDescuento: [],
+        porcentajesDescuento: [],
+        descuentoGc: { motivo_id: null, porcentaje: null },
+
+        get esGiftCard() {
+            return this.venta?.tipo === 'gift_card';
+        },
         ...window.buscadorClientes(),
         // "+ Cliente nuevo": el alta en el momento, la misma que en señas.
         ...window.altaRapidaCliente(),
@@ -423,6 +432,14 @@ function finalizarVenta() {
             await this.cargarVenta();
             if (!this.venta) return;
 
+            if (this.esGiftCard) {
+                const gc = this.venta.gift_card;
+                this.descuentoGc = {
+                    motivo_id: gc.motivo_descuento_id,
+                    porcentaje: gc.motivo_descuento_id ? Number(gc.descuento) : null,
+                };
+                if (puedeDescontar) await this.cargarOpcionesDescuento();
+            }
             await this.cargarMedios();
             await this.cargarSenas();
 
@@ -571,8 +588,43 @@ function finalizarVenta() {
             return Math.round((this.aCubrir - asignado) * 100) / 100;
         },
 
+        /* --- Descuento de la gift card --- */
+
+        async cargarOpcionesDescuento() {
+            try {
+                const opciones = await pedir(`${API_VENTAS}/opciones-descuento`);
+                this.motivosDescuento = opciones.motivos;
+                this.porcentajesDescuento = opciones.porcentajes;
+            } catch (e) {
+                this.motivosDescuento = [];
+            }
+        },
+
+        alElegirMotivoGc() {
+            const motivo = this.motivosDescuento.find((m) => m.id === this.descuentoGc.motivo_id);
+            // Sin motivo se saca el descuento; con sugerido, se aplica ya.
+            this.descuentoGc.porcentaje = motivo?.porcentaje_sugerido ? Number(motivo.porcentaje_sugerido) : null;
+            if (!this.descuentoGc.motivo_id || this.descuentoGc.porcentaje) this.aplicarDescuentoGc();
+        },
+
+        async aplicarDescuentoGc() {
+            try {
+                this.venta = await pedir(`${API_VENTAS}/${this.venta.id}/gift-card/descuento`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        motivo_id: this.descuentoGc.motivo_id || null,
+                        porcentaje: this.descuentoGc.motivo_id ? this.descuentoGc.porcentaje : null,
+                    }),
+                });
+                await this.cargarMedios();
+                this.repartir(0);
+            } catch (e) {
+                window.toast(e.message, 'error');
+            }
+        },
+
         get puedeConfirmar() {
-            if (!this.venta?.items?.length) return false;
+            if (!this.venta?.items?.length && !this.esGiftCard) return false;
             // La seña cubre todo: no hay medios que elegir.
             if (this.aCubrir <= 0) return true;
             if (this.faltante !== 0) return false;
@@ -660,7 +712,7 @@ function finalizarVenta() {
                     method: 'POST',
                     body: '{}',
                 });
-                window.toast('Venta confirmada', 'exito');
+                window.toast(this.esGiftCard ? 'Gift card vendida' : 'Venta confirmada', 'exito');
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {
@@ -1031,7 +1083,7 @@ function consultaStockMobile(puntoDeVentaId, puedeVender = false) {
    Pantalla 8 — Anular venta
    ========================================================================== */
 
-function anularVenta(puntoDeVentaId) {
+function anularVenta(puntoDeVentaId, administraGiftCards = false) {
     return {
         puntoDeVentaId: Number(puntoDeVentaId) || 0,
         turno: null,
@@ -1060,6 +1112,9 @@ function anularVenta(puntoDeVentaId) {
                     fecha_desde: this.turno.fecha_apertura.slice(0, 10),
                     tamano: 50,
                 });
+                // Una gift card la anula solo quien la administra: para el
+                // resto, sus ventas no aparecen.
+                if (!administraGiftCards) params.set('tipo', 'productos');
                 const datos = await pedir(`${API_VENTAS}?${params}`);
                 this.ventas = datos.resultados;
             } catch (e) {
