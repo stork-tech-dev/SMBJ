@@ -206,6 +206,9 @@ Sí. Cada una se une al turno con "Unirme al turno". Todas las ventas quedan reg
 **¿Qué pasa si me equivoco en el efectivo inicial?**
 Una vez confirmado no se puede cambiar. El sistema registra el monto declarado al abrir; si hubo un error, anotalo en las notas del turno.
 
+**En el arqueo aparece "Gift cards canjeadas". ¿Hay que contarlas?**
+No. Es una línea informativa con lo que se canjeó con gift cards en el turno: esa plata entró cuando se vendieron, no ahora. Lo que el cliente pagó de diferencia en un canje sí entra a la caja, por el medio de pago que usó.
+
 **¿El arqueo ajusta el stock o las ventas?**
 No. El arqueo solo registra las diferencias de caja. No modifica ningún otro dato.
 

@@ -15,7 +15,7 @@ Al abrir la app desde el celular del local aparece la pantalla de inicio con:
 - **Estado del turno**: muestra si el turno está abierto o no. Va primero porque sin turno abierto no se puede vender.
 - **Alerta de venta sin concluir**: si hay una venta abierta que no se terminó de cobrar, aparece en rojo. Tocala para retomar. Solo aparece si esa venta tiene al menos un producto cargado.
 - **Botón "Nueva venta"**: solo aparece si no tenés ninguna venta sin concluir. Si la tenés, el botón se oculta a propósito — para seguirla usás la alerta roja, así no se te ocurre arrancar una segunda venta antes de cerrar la primera. Si el local no tiene turno iniciado, el botón se ve **apagado** (gris, no responde) con el aviso *"Iniciá el turno para vender"*; lo mismo pasa con el botón del carrito de la barra inferior.
-- Accesos rápidos: consulta de stock, recepción de mercadería, anulaciones y cambios (según tu permiso — ver más abajo).
+- Accesos rápidos: consulta de stock, recepción de mercadería, anulaciones, cambios, señas y venta de gift cards (según tu permiso — ver más abajo).
 
 ---
 
@@ -122,6 +122,23 @@ Si tenés permiso, en la pantalla de inicio aparece la tarjeta **"Anulaciones"**
 
 ---
 
+### Vender una gift card
+
+Desde la tarjeta **"Gift card"** de la pantalla de inicio (hace falta turno abierto, como en cualquier venta).
+
+1. Ingresá el **monto** (en pesos enteros; puede haber un mínimo y un máximo configurados) y el **mail del comprador**: a ese mail llega la gift card en PDF.
+2. Tocá **"Continuar"** y **confirmá con el cliente** el monto y el mail. Revisalo bien: si el mail está mal, la gift card no le llega.
+3. Se abre la finalización de siempre: podés cargar el **cliente** (suma puntos por lo que paga), aplicar un **descuento** y cobrar con uno o varios medios de pago.
+4. Al confirmar aparece **"Gift card vendida"** con el valor, lo cobrado y a qué mail se envió.
+
+Lo que hay que saber:
+
+- El PDF tiene el **código** y la **clave** para canjearla, el **vencimiento** (por defecto un año) y los términos y condiciones. La vendedora **no ve** el código ni la clave: solo los tiene el cliente.
+- Una gift card se vende sola: no se puede mezclar con productos en la misma venta. Si tenés una venta de productos a medio hacer, primero terminala o cancelala (y al revés).
+- El descuento baja lo que se cobra, **no** el valor de la gift card.
+- Si el mail no llega (rebota o falla el envío), la campanita avisa a la vendedora, a las supervisoras y a la Cuenta Maestra, con un link para corregirlo.
+- Anular la venta de una gift card lo puede hacer solo quien **administra gift cards** (supervisoras y dueños), y solo si todavía no se usó. Al anularla, el PDF deja de servir.
+
 ### Dejar una seña
 
 1. En la pantalla de inicio, tocá **"Señas"**.
@@ -196,6 +213,33 @@ Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños 
 >
 > Si la venta ya tuvo un cambio, vuelve lo que el cliente tiene ahora, no lo que compró (ver "Anular una venta desde el celular").
 
+## Gift cards (computadora)
+
+En **Ventas → Gift cards** se ven todas las gift cards: vendidas y de regalo. Los filtros (origen, estado, local, vendedora, mail y fechas) se aplican con **"Buscar"**.
+
+Los estados son: **Pendiente de cobro** (venta sin terminar), **Activa**, **Usada**, **Vencida** y **Anulada**.
+
+Al abrir una gift card se ven sus datos, los **envíos** del mail (enviado, entregado, rebotado o con error) y el **historial** de todo lo que le pasó. Del código solo se muestran los últimos caracteres; la clave nunca.
+
+Quien administra gift cards puede, mientras esté activa:
+
+- **Reenviar el PDF**: manda el mismo PDF otra vez al mismo mail. Sirve cuando el cliente lo perdió.
+- **Corregir el mail**: manda la gift card a otro mail con un **código y una clave nuevos**; el PDF anterior deja de servir.
+- **Anular**: el PDF deja de servir en el acto. La devolución de dinero, si corresponde, se arregla aparte.
+
+### Emitir una gift card de regalo (solo Cuenta Maestra)
+
+Con **"Emitir gift card de regalo"** se manda una gift card sin cobrarla (un sorteo, una atención a una clienta). Se carga el **monto**, el **mail** y el **motivo del regalo**, y se confirma en un segundo paso. Llega igual que una vendida. Si su mail rebota, avisa solo a la Cuenta Maestra.
+
+### Reportes de Gift Cards
+
+En **Reportes → Reportes de Gift Cards**, cada uno con exportación a Excel:
+
+- **Gift cards emitidas**: una fila por gift card emitida en las fechas elegidas, con su estado, el valor y lo cobrado, y subtotales por estado y por origen.
+- **Gift cards sin usar**: las activas que no vencieron, por mes de vencimiento. Es mercadería que todavía se debe.
+- **Claves mal puestas**: cada clave incorrecta, con fecha, local y usuario.
+- **Mails repetidos**: mails que recibieron más de una gift card en las fechas elegidas.
+
 ---
 
 ## Cambios de producto
@@ -204,21 +248,25 @@ Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños 
 
 Permite que un cliente devuelva uno o varios productos y se lleve otros distintos, calculando automáticamente cuánto hay que cobrarle o reconocerle de diferencia. Se accede desde la tarjeta o el menú **"Cambios"**, tanto en el celular del local como en la computadora.
 
-### Los cuatro tipos de cambio
+### Los tipos de cambio
 
 | Tipo | Cuándo se usa | Qué hace falta |
 |---|---|---|
 | Cambio común | El cliente trae un producto de una compra normal | El código de cambio del ticket |
 | Cambio de promoción | El producto devuelto se compró en una promo (2x1, 3x2) | El código de cambio del ticket |
 | Cambio por falla | El producto está fallado y no hay ticket a mano | Elegir un **autorizador** de la lista |
-| Gift card física | El cliente canjea una gift card de cartón/plástico | El código de cambio del ticket |
+| Gift card virtual | El cliente trae una gift card nuestra (el PDF que le llegó por mail) | El **código** y la **clave** del PDF |
+| Gift card física | El cliente canjea una gift card de cartón/plástico | Nada: vale un monto fijo |
+| Gift card de plataforma | El cliente compró en una plataforma de regalos | Elegir la **plataforma** y cargar el **monto consumido** |
+
+Los tres canjes de gift card no devuelven productos: el cliente solo elige qué se lleva (ver "Canjear una gift card" más abajo). La física y la de plataforma aparecen solo si están habilitadas en Configuración → Gift cards.
 
 > **Importante:** El código de cambio es el que el sistema generó al confirmar la venta original (4 caracteres, anotado en el ticket que se llevó el cliente; los de antes de octubre de 2026 tienen 8 y siguen sirviendo). También sirve el código del ticket de un **cambio anterior**, para volver a cambiar lo que el cliente se llevó (ver más abajo). El plazo habitual es de 30 días (se configura en Ajustes) — si pasó, el sistema avisa pero **no bloquea**: se puede seguir igual.
 
 ### Paso a paso
 
 1. Elegí el **tipo de cambio**.
-2. Si es común, de promoción o gift card: ingresá el **código de cambio** del ticket.
+2. Si es común o de promoción: ingresá el **código de cambio** del ticket.
    Si es por falla: elegí de la lista quién **autoriza** el cambio (ver más abajo quién puede aparecer ahí).
 3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre. En el celular también podés leer la etiqueta con el **ícono de la cámara**.
 4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma.
@@ -256,7 +304,7 @@ Se pueden juntar varios tickets en un mismo cambio: **lo que devuelve de todos s
 
 Reglas:
 
-- Todos los tickets van con el **mismo tipo de cambio** (común, promoción o gift card). Un código de retiro de mercadería de empleada o el ticket de un cambio anterior se pueden sumar en un cambio común.
+- Todos los tickets van con el **mismo tipo de cambio** (común o promoción). Un código de retiro de mercadería de empleada o el ticket de un cambio anterior se pueden sumar en un cambio común.
 - Tienen que ser compras **del mismo cliente**. Una compra sin cliente se puede juntar con cualquiera.
 - El aviso de plazo vencido sale por cada ticket que lo pasó (avisa, no bloquea).
 
@@ -277,7 +325,25 @@ Reglas:
   - Es un cambio **uno por uno**: entran en la promoción tantos productos nuevos como unidades de la promo se devuelven (los más caros). Si se lleva más, los de más se cobran a precio completo.
 
   El ticket tiene que haber tenido un 2x1 o un 3x2. Si se juntan varios tickets, tienen que ser de la misma promoción.
-- **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
+- **Cambio por falla**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
+
+### Canjear una gift card
+
+1. Elegí el tipo de gift card:
+   - **Gift card virtual**: leé el código del PDF con el **ícono de la cámara** (sirve el código de barras cuadrado o el QR), o tipealo (por ejemplo `GCS 4TR8 2MWA`). Si el código es válido aparece el campo **Clave**: pedile al cliente los 6 números de su PDF y tocá **"Validar"**.
+   - **Gift card física**: se ve cuánto vale. No lleva código.
+   - **Gift card de plataforma**: elegí la **plataforma** e ingresá el **monto consumido**.
+2. Aparece el **valor** de la gift card (y, en la virtual, hasta cuándo vale). Tocá **"Continuar"**.
+3. Agregá los productos que se lleva, igual que en cualquier cambio.
+4. Si se lleva **más** de lo que vale la gift card, paga la diferencia (entra a la caja del turno). Si se lleva **menos**, el sistema avisa *"Sobran $X que se pierden: ofrecele algo más a la clienta"*: lo que sobra no se devuelve ni queda guardado.
+5. Confirmá. Como en todo cambio, se entrega un **código de cambio** por si después quiere cambiar lo que se llevó.
+
+Reglas de la gift card virtual:
+
+- Se usa **una sola vez** y por el total. Una usada, vencida o anulada no se puede canjear: el sistema dice por qué.
+- Si la clave está mal, el sistema avisa y queda registrado. Quien pone **5 claves mal en 10 minutos** tiene que esperar 30 segundos para volver a probar.
+- El canje no suma puntos al cliente.
+- En el arqueo del turno aparece una línea informativa **"Gift cards canjeadas"**: no es plata que entró a la caja.
 
 ### El autorizador del cambio por falla
 
@@ -286,6 +352,12 @@ Como un cambio por falla no tiene ticket, alguien tiene que responsabilizarse de
 ---
 
 ## Preguntas frecuentes
+
+**El cliente dice que no le llegó la gift card. ¿Qué hago?**
+Que revise el correo no deseado. Si no está, una supervisora puede buscarla en Ventas → Gift cards: si el mail está mal escrito, lo corrige (sale con código y clave nuevos); si está bien, reenvía el PDF.
+
+**¿Se puede usar una gift card en dos compras?**
+No. Se usa una sola vez y por el total; si se lleva menos de lo que vale, lo que sobra se pierde. Por eso conviene ofrecerle algo más.
 
 **Toco el ícono de la cámara y aparece un aviso en lugar de la cámara. ¿Qué pasa?**
 El aviso dice el motivo. *"Permiso de cámara denegado"*: el navegador tiene bloqueada la cámara para el sistema; habilitala desde el candado de la barra de direcciones. *"La cámara necesita que el sistema esté en https"*: el celular entra al sistema por una dirección sin https, y el navegador no deja usar la cámara así; avisale al administrador. Mientras tanto, el código se puede tipear a mano.
