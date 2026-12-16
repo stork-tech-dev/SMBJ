@@ -75,7 +75,7 @@ Si una etiqueta sale corrida o clara, **se corrige acá**, no en Browser Print: 
 
 ## Gestión de la base de datos
 
-Sirve para cargar de una vez los datos del sistema anterior: proveedores, el árbol de categorías y los productos con su stock.
+Sirve para cargar de una vez los datos del sistema anterior: proveedores, el árbol de categorías, los productos con su stock y sus fotos.
 
 ### Entrar
 
@@ -113,6 +113,27 @@ Sobre los productos:
 - El **stock inicial** entra al Centro de Distribución.
 - Si dos productos tienen la misma descripción, proveedor y categoría, el segundo queda con su código al final: "Aro de acero (1234)". Después lo podés renombrar desde la ficha del producto.
 - La importación de productos **puede tardar unos minutos**. No cierres la pantalla hasta que aparezca el resumen.
+
+### Importar fotos de productos
+
+Las fotos no van en una planilla: se toman de una **carpeta** con las imágenes. Importalas después de los productos.
+
+1. En la tarjeta **"Importar fotos de productos"**, tocá el botón para elegir la carpeta. El navegador te pide que elijas la **carpeta**, no un archivo, y puede preguntarte si querés subir sus archivos: aceptá.
+2. Aparece cuántas imágenes tiene la carpeta. Tocá **Procesar** y confirmá.
+3. Una barra muestra el avance ("Subiendo 1.240 de 7.649"). No cierres la pantalla hasta que termine.
+
+Cómo se asocia cada imagen:
+
+- El **nombre del archivo es el código del producto**: `00031.jpg` va al producto **00031**. También sirve sin los ceros (`31.jpg`) o con uno de más (`000031.jpg`).
+- Se aceptan imágenes **JPG, PNG, GIF y WebP** de hasta 5 MB. Las subcarpetas no se leen.
+- Si no hay ningún producto con ese código, o el nombre no es un número, esa imagen **se saltea** y se sigue con la próxima. Solo se suben las que tienen producto.
+- La imagen se **agrega como una foto más** del producto, aunque ya tenga otras. Si es la primera, queda como principal. Un producto puede tener hasta 5 fotos: si ya tiene 5, se saltea.
+
+Al terminar aparece un resumen: cuántas fotos se asociaron, cuántas ya estaban, cuántas no tenían producto y cuáles dieron error (por ejemplo, un archivo dañado). Un error en una imagen **no frena** las demás.
+
+**Se puede volver a procesar la misma carpeta:** las imágenes que ya se importaron se reconocen y no se duplican. Si se corta a mitad de camino (se cae internet o vence el acceso de la segunda clave), volvé a entrar y procesá de nuevo: sigue con las que faltan.
+
+> **Antes de importar en el servidor (Railway):** las fotos tienen que quedar guardadas en un **volumen**, o se borran con cada actualización del sistema. Quien administra el servidor tiene que crearlo antes de la primera importación (ver `.env.example`).
 
 ---
 
