@@ -43,7 +43,7 @@
      "
      @mouseleave="hover = false">
     <img :src="{{ src }}" alt=""
-         class="{{ tamano }} rounded object-contain bg-surface-alt cursor-pointer flex-shrink-0">
+         class="{{ tamano }} max-w-none shrink-0 rounded object-contain bg-surface-alt cursor-pointer">
     <template x-teleport="body">
         <img x-show="hover" x-cloak :src="{{ src }}" alt=""
              class="fixed z-[100] rounded-lg object-contain bg-surface

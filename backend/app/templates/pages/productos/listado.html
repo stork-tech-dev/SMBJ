@@ -140,7 +140,7 @@
     {# ---------- Tabla ---------- #}
     <div class="mt-6 bg-surface rounded-[20px] tarjeta overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full border-collapse text-base">
+            <table class="w-full border-collapse text-md">
                 {# Cada fila es una VARIANTE, no un producto: es lo que tiene
                    stock propio y lo que dice una etiqueta. Un producto con
                    tres variantes ocupa tres filas.
@@ -209,7 +209,7 @@
                             {# Camino completo, por el mismo motivo que en el
                                filtro: el nombre de la hoja puede repetirse
                                entre ramas. #}
-                            <td class="px-4 py-3 align-middle text-sm"
+                            <td class="px-4 py-3 align-middle"
                                 x-text="rutaCategoria(v.producto.categoria)"></td>
                             <td class="px-4 py-3 align-middle" x-text="v.producto.proveedor.nombre"></td>
 

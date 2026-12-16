@@ -86,7 +86,7 @@
                   {{ forma }} {{ clases }}"
            {% if tooltip %}title="{{ tooltip }}" aria-label="{{ tooltip }}"{% endif %}
            {{ atributos|safe }}>
-            {{ icono(simbolo, clases='w-[22px] h-[22px]') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
+            {{ icono(simbolo, clases='w-[22px] h-[22px] max-w-none shrink-0') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
         </a>
     {%- else -%}
         <button type="button"
@@ -95,7 +95,7 @@
                 {% if tooltip %}title="{{ tooltip }}" aria-label="{{ tooltip }}"
                 {% elif not etiqueta %}aria-label="{{ variante|capitalize }}"{% endif %}
                 {{ atributos|safe }}>
-            {{ icono(simbolo, clases='w-[22px] h-[22px]') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
+            {{ icono(simbolo, clases='w-[22px] h-[22px] max-w-none shrink-0') }}{% if etiqueta %}<span>{{ etiqueta }}</span>{% endif %}
         </button>
     {%- endif -%}
 {% endmacro %}
