@@ -7,7 +7,8 @@
 
    Con el permiso, tres importaciones (proveedores, categorías, productos),
    cada una con su .xlsx. Conviene ese orden: los productos buscan su
-   proveedor y su categoría por nombre. #}
+   proveedor y su categoría por nombre. Después, las fotos de los productos
+   desde una carpeta que elige el usuario. #}
 {% extends "base.html" %}
 
 {% from "components/encabezado.html" import encabezado %}
@@ -93,6 +94,62 @@
                     </p>
                 </section>
             </template>
+
+            {# Fotos: se elige una carpeta, no un archivo. El navegador manda
+               primero solo los nombres y sube nada más que las que tienen
+               producto, en tandas. #}
+            <section class="p-6 rounded-input bg-surface tarjeta flex flex-col gap-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-texto">Importar fotos de productos</h2>
+                    <p class="mt-1 text-sm text-texto-muted">
+                        Elegí la carpeta con las imágenes. Cada una se asocia al producto de su nombre
+                        (00031.jpg → producto 00031) como una foto más; las que no tienen producto se
+                        saltean. Volver a importar la misma carpeta no duplica fotos.
+                    </p>
+                </div>
+                <label class="flex flex-col gap-1">
+                    <span class="text-base font-medium text-texto">Carpeta</span>
+                    <input type="file" webkitdirectory directory multiple :disabled="fotos.procesando"
+                           @change="elegirCarpeta($event.target.files)"
+                           class="block w-full text-sm text-texto file:mr-3 file:h-boton file:px-4 file:rounded-input
+                                  file:border-0 file:bg-input file:text-texto hover:file:bg-borde">
+                </label>
+                <p x-show="fotos.archivos.length" x-cloak class="text-sm text-texto-muted"
+                   x-text="numero(fotos.archivos.length) + ' imágenes en la carpeta'"></p>
+
+                <div x-show="fotos.procesando" x-cloak class="space-y-1">
+                    <div class="h-2 rounded-full bg-input overflow-hidden">
+                        <div class="h-full bg-primary transition-all"
+                             :style="`width: ${fotos.total ? Math.round(100 * fotos.hechas / fotos.total) : 0}%`"></div>
+                    </div>
+                    <p class="text-sm text-texto-muted"
+                       x-text="fotos.total ? `Subiendo ${numero(fotos.hechas)} de ${numero(fotos.total)}` : 'Revisando los nombres…'"></p>
+                    <p class="text-sm text-texto-muted">No cierres esta pantalla hasta que termine.</p>
+                </div>
+
+                <template x-if="fotos.resultado">
+                    <dl class="text-sm space-y-1">
+                        <template x-for="[etiqueta, valor] in resumenFotos()" :key="etiqueta">
+                            <div class="flex justify-between gap-3">
+                                <dt class="text-texto-muted" x-text="etiqueta"></dt>
+                                <dd class="font-medium tabular-nums" x-text="numero(valor)"></dd>
+                            </div>
+                        </template>
+                    </dl>
+                </template>
+                <ul x-show="fotos.errores.length" x-cloak class="max-h-60 overflow-y-auto space-y-1 text-sm text-danger">
+                    <template x-for="e in fotos.errores" :key="e.archivo + e.error">
+                        <li><span class="font-medium" x-text="e.archivo + ':'"></span> <span x-text="e.error"></span></li>
+                    </template>
+                </ul>
+
+                <div class="mt-auto flex justify-end">
+                    <button type="button" class="{{ _primario }}"
+                            :disabled="!fotos.archivos.length || fotos.procesando" @click="confirmarFotos()">
+                        <span x-text="fotos.procesando ? 'Procesando…' : 'Procesar'"></span>
+                    </button>
+                </div>
+            </section>
         </div>
     </div>
 

@@ -21,9 +21,13 @@ from app.schemas.gestion_bd import (
     AccesoEstado,
     AccesoOtorgado,
     AccesoSolicitud,
+    AnalisisFotos,
+    AnalisisFotosSolicitud,
+    ResultadoFotos,
     ResultadoImportacion,
 )
 from app.services import gestion_bd as servicio
+from app.services.producto_fotos import TAMANO_MAXIMO as TAMANO_MAXIMO_FOTO
 from app.services.roles import ReglaDeNegocio
 from config import settings
 
@@ -31,6 +35,8 @@ router = APIRouter(prefix="/gestion-bd", tags=["gestion-bd"])
 
 HEADER_TOKEN = "X-Gestion-BD-Token"
 TAMANO_MAXIMO = 10 * 1024 * 1024  # 10 MB
+# Imágenes por pedido: el navegador las manda en tandas más chicas.
+MAX_FOTOS_POR_TANDA = 50
 
 
 def _token_de(request: Request) -> str | None:
@@ -161,4 +167,45 @@ async def importar(
         db.rollback()
     else:
         db.commit()
+    return resultado
+
+
+@router.post("/fotos/analizar", response_model=AnalisisFotos, summary="Fotos: cuáles tienen producto")
+def analizar_fotos(
+    datos: AnalisisFotosSolicitud,
+    db: Session = Depends(get_db),
+    _usuario=Depends(requiere_gestion_bd),
+):
+    """
+    Recibe solo los nombres de los archivos de la carpeta y devuelve cuáles
+    corresponden a un producto (`00031.jpg` → producto `00031`). Así se suben
+    únicamente esas.
+    """
+    return servicio.analizar_fotos(db, datos.nombres)
+
+
+@router.post("/fotos", response_model=ResultadoFotos, summary="Fotos: importar una tanda")
+async def importar_fotos(
+    request: Request,
+    archivos: list[UploadFile] = File(..., description="Imágenes nombradas con el código del producto"),
+    db: Session = Depends(get_db),
+    usuario=Depends(requiere_gestion_bd),
+):
+    """
+    Agrega cada imagen como otra foto de su producto (máximo 5). Los
+    archivos sin producto se cuentan y se saltean; un archivo con error no
+    corta la tanda. La misma imagen importada dos veces no se duplica.
+    """
+    if len(archivos) > MAX_FOTOS_POR_TANDA:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Se aceptan hasta {MAX_FOTOS_POR_TANDA} imágenes por pedido",
+        )
+    # Se lee un byte de más: el service rechaza la que se pasa del máximo
+    # sin que haga falta leerla entera.
+    leidos = [(a.filename or "", await a.read(TAMANO_MAXIMO_FOTO + 1)) for a in archivos]
+    resultado = await run_in_threadpool(
+        servicio.importar_fotos, db, usuario, leidos, ip_de_request(request)
+    )
+    db.commit()
     return resultado

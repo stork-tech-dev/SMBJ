@@ -118,9 +118,15 @@ def subir_foto(
     contenido: bytes,
     variante_id: int | None = None,
     ip_origen: str | None = None,
+    sufijo: str | None = None,
 ) -> ProductoFoto:
     """
     Guarda una foto en disco y registra su fila.
+
+    `sufijo` reemplaza la parte al azar del nombre del archivo. Lo usa la
+    importación de fotos con el hash del contenido, para reconocer una
+    imagen ya importada (ver `gestion_bd.importar_fotos`). Lo arma el
+    sistema, nunca el cliente.
 
     Si `variante_id` es None, la foto es del producto (compartida). Si se
     pasa, es exclusiva de esa variante.
@@ -168,7 +174,7 @@ def subir_foto(
 
     # Nombre propio, nunca el del cliente: evita el path traversal ('../')
     # y que dos subidas con el mismo nombre se pisen entre sí.
-    nombre = f"{prefijo}_{uuid.uuid4().hex[:12]}.{extension}"
+    nombre = f"{prefijo}_{sufijo or uuid.uuid4().hex[:12]}.{extension}"
 
     _DIRECTORIO.mkdir(parents=True, exist_ok=True)
     (_DIRECTORIO / nombre).write_bytes(contenido)

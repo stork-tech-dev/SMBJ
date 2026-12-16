@@ -16,6 +16,7 @@ Importaciones implementadas: proveedores y categorías. Productos se
 completa cuando esté su especificación (hoy responde "pendiente").
 """
 
+import hashlib
 import hmac
 import re
 from datetime import timedelta
@@ -723,6 +724,132 @@ def importar_productos(
         entidad="productos",
         usuario_id=autor.id,
         estado_nuevo={k: v for k, v in resultado.items() if k not in ("errores", "inactivos")},
+        ip_origen=ip_origen,
+    )
+    return resultado
+
+
+# ============================================================================
+# FOTOS DE PRODUCTOS
+# ============================================================================
+
+# Extensiones que se tienen en cuenta al leer la carpeta. El formato real lo
+# decide `producto_fotos` por los bytes del archivo, no por la extensión.
+EXTENSIONES_FOTO = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+
+ACCION_IMPORTAR_FOTOS = "gestion_bd.importar_fotos"
+
+
+def sku_de_archivo(nombre: str) -> str | None:
+    """
+    SKU del producto al que corresponde una imagen, según su nombre: el
+    código del sistema viejo con ceros a 5, como la importación de productos.
+
+    '00031.jpg' → '00031'; '31.jpg' y '000031.jpg' también. None si no es
+    una imagen, si el nombre no es solo dígitos ('-00007.jpg') o si el
+    número no entra en un código (más de 99999).
+    """
+    base = nombre.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    raiz, punto, extension = base.rpartition(".")
+    if not punto or f".{extension.lower()}" not in EXTENSIONES_FOTO:
+        return None
+    if not raiz.isascii() or not raiz.isdigit():
+        return None
+    try:
+        return sku_migrado(int(raiz))
+    except CodigoInvalido:
+        return None
+
+
+# PostgreSQL acepta hasta 65535 parámetros por consulta y una carpeta trae
+# decenas de miles de nombres: se consulta por bloques.
+_BLOQUE_SKUS = 5000
+
+
+def _productos_por_sku(db: Session, skus) -> dict[str, int]:
+    """{sku: producto_id} de los que existen."""
+    skus = sorted(set(skus))
+    encontrados: dict[str, int] = {}
+    for i in range(0, len(skus), _BLOQUE_SKUS):
+        bloque = skus[i:i + _BLOQUE_SKUS]
+        consulta = select(Producto.sku, Producto.id).where(Producto.sku.in_(bloque))
+        encontrados.update({sku: id_ for sku, id_ in db.execute(consulta)})
+    return encontrados
+
+
+def analizar_fotos(db: Session, nombres: list[str]) -> dict:
+    """
+    Con solo los nombres de los archivos de la carpeta: cuáles tienen
+    producto. Así el navegador sube únicamente esas.
+    """
+    skus = {n: sku_de_archivo(n) for n in nombres}
+    productos = _productos_por_sku(db, {s for s in skus.values() if s})
+    asociables = [{"nombre": n, "sku": s} for n, s in skus.items() if s in productos]
+    invalidos = sum(1 for s in skus.values() if s is None)
+    return {
+        "asociables": asociables,
+        "sin_producto": len(skus) - invalidos - len(asociables),
+        "nombre_invalido": invalidos,
+    }
+
+
+def importar_fotos(
+    db: Session,
+    autor: Usuario,
+    archivos: list[tuple[str, bytes]],
+    ip_origen: str | None = None,
+) -> dict:
+    """
+    Agrega cada imagen como una foto más de su producto (tope 5).
+
+    No es todo-o-nada como las importaciones de Excel: cada archivo se
+    resuelve solo y un error (no es una imagen, pesa demasiado) se informa
+    y se sigue con el próximo. Quien llama confirma la tanda.
+
+    Volver a importar la misma carpeta no duplica: el archivo se guarda con
+    el hash de su contenido en el nombre, y si el producto ya tiene una foto
+    con ese hash, se saltea.
+    """
+    from app.models.producto_foto import MAX_FOTOS_POR_PRODUCTO, ProductoFoto
+    from app.services.producto_fotos import subir_foto
+
+    productos = _productos_por_sku(db, {s for s in (sku_de_archivo(n) for n, _ in archivos) if s})
+    resultado = {"asociadas": 0, "ya_estaban": 0, "con_5_fotos": 0, "sin_producto": 0, "errores": []}
+
+    for nombre, contenido in archivos:
+        producto_id = productos.get(sku_de_archivo(nombre) or "")
+        if producto_id is None:
+            resultado["sin_producto"] += 1
+            continue
+
+        sufijo = "i" + hashlib.sha256(contenido).hexdigest()[:16]
+        fotos = db.execute(
+            select(ProductoFoto.url).where(
+                ProductoFoto.producto_id == producto_id, ProductoFoto.variante_id.is_(None)
+            )
+        ).scalars().all()
+        if any(f"_{sufijo}." in url for url in fotos):
+            resultado["ya_estaban"] += 1
+            continue
+        if len(fotos) >= MAX_FOTOS_POR_PRODUCTO:
+            resultado["con_5_fotos"] += 1
+            continue
+
+        try:
+            with db.begin_nested():
+                subir_foto(db, autor, producto_id, contenido, ip_origen=ip_origen, sufijo=sufijo)
+        except ReglaDeNegocio as exc:
+            resultado["errores"].append({"archivo": nombre, "error": str(exc)})
+            continue
+        resultado["asociadas"] += 1
+
+    registrar_auditoria(
+        db,
+        accion=ACCION_IMPORTAR_FOTOS,
+        entidad="producto_fotos",
+        usuario_id=autor.id,
+        estado_nuevo={**{k: v for k, v in resultado.items() if k != "errores"},
+                      "errores": len(resultado["errores"])},
         ip_origen=ip_origen,
     )
     return resultado

@@ -4,6 +4,7 @@
    Primero pide la segunda clave contra la API, que deja el permiso en una
    cookie HttpOnly de pocos minutos (este script nunca ve el token). Con el
    permiso vigente muestra las tres importaciones; cada una sube su .xlsx.
+   Las fotos de productos se importan desde una carpeta, en tandas.
    Los mensajes del backend se muestran tal cual.
    ========================================================================== */
 
@@ -42,6 +43,26 @@ function resumenImportacion(r) {
     return texto;
 }
 
+/* Fotos de productos: tandas chicas, para que cada pedido sea corto y un
+   corte a mitad de camino pierda poco (lo ya subido queda guardado). */
+const FOTOS_POR_TANDA = 20;
+const EXTENSIONES_FOTO = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+
+const fotosVacias = () => ({
+    archivos: [], procesando: false, total: 0, hechas: 0, resultado: null, errores: [],
+});
+
+/* Solo las imágenes sueltas en la carpeta elegida: ni subcarpetas ni ocultos
+   (.DS_Store, Thumbs.db). `webkitRelativePath` es "carpeta/archivo.jpg". */
+function imagenesDeLaCarpeta(lista) {
+    return Array.from(lista || []).filter((f) => {
+        const partes = (f.webkitRelativePath || f.name).split('/');
+        const nombre = f.name.toLowerCase();
+        return partes.length <= 2 && !nombre.startsWith('.')
+            && EXTENSIONES_FOTO.some((ext) => nombre.endsWith(ext));
+    });
+}
+
 function gestionBaseDatos() {
     return {
         cargando: true,
@@ -55,6 +76,7 @@ function gestionBaseDatos() {
         // Errores por fila de la última importación de cada opción.
         errores: { proveedores: [], categorias: [], productos: [] },
         procesando: null,
+        fotos: fotosVacias(),
         confirmacion: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
         _vencimiento: null,
 
@@ -133,6 +155,93 @@ function gestionBaseDatos() {
         elegirArchivo(op, file) {
             this.archivos[op.tipo] = file || null;
             this.errores[op.tipo] = [];
+        },
+
+        numero: (n) => Number(n || 0).toLocaleString('es-AR'),
+
+        elegirCarpeta(lista) {
+            this.fotos = { ...fotosVacias(), archivos: imagenesDeLaCarpeta(lista) };
+            if (lista && lista.length && !this.fotos.archivos.length) {
+                window.toast('La carpeta no tiene imágenes (JPG, PNG, GIF o WebP)', 'error');
+            }
+        },
+
+        confirmarFotos() {
+            this.confirmacion = {
+                abierta: true,
+                titulo: '¿Importar fotos de productos?',
+                mensaje: `Se van a revisar ${this.numero(this.fotos.archivos.length)} imágenes y subir `
+                    + 'las que tienen producto.',
+                accion: () => {
+                    this.confirmacion.abierta = false;
+                    this.importarFotos();
+                },
+            };
+        },
+
+        resumenFotos() {
+            const r = this.fotos.resultado;
+            const filas = [
+                ['Fotos asociadas', r.asociadas],
+                ['Ya estaban importadas', r.ya_estaban],
+                ['Productos que ya tenían 5 fotos', r.con_5_fotos],
+                ['Sin producto con ese código', r.sin_producto],
+                ['Con nombre que no es un código', r.nombre_invalido],
+                ['Con error', this.fotos.errores.length],
+            ];
+            return filas.filter(([, v], i) => i === 0 || v);
+        },
+
+        /* 1) Los nombres, para saber cuáles tienen producto. 2) Solo esas, en
+           tandas, sumando el resultado de cada una. */
+        async importarFotos() {
+            const f = this.fotos;
+            f.procesando = true;
+            f.resultado = null;
+            f.errores = [];
+            f.hechas = 0;
+            f.total = 0;
+            try {
+                const analisis = await window.pedir(`${API_GESTION_BD}/fotos/analizar`, {
+                    method: 'POST', body: JSON.stringify({ nombres: f.archivos.map((a) => a.name) }),
+                });
+                const porNombre = new Map(f.archivos.map((a) => [a.name, a]));
+                const aSubir = analisis.asociables.map((x) => porNombre.get(x.nombre)).filter(Boolean);
+                const total = {
+                    asociadas: 0, ya_estaban: 0, con_5_fotos: 0,
+                    sin_producto: analisis.sin_producto, nombre_invalido: analisis.nombre_invalido,
+                };
+                f.total = aSubir.length;
+
+                for (let i = 0; i < aSubir.length; i += FOTOS_POR_TANDA) {
+                    const fd = new FormData();
+                    aSubir.slice(i, i + FOTOS_POR_TANDA).forEach((a) => fd.append('archivos', a, a.name));
+                    // `window.pedir` fuerza JSON cuando hay body: el FormData va con fetch.
+                    const resp = await fetch(`${API_GESTION_BD}/fotos`, {
+                        method: 'POST', credentials: 'same-origin', body: fd,
+                    });
+                    const datos = await resp.json().catch(() => ({}));
+                    if (resp.status === 403) {
+                        this.habilitado = false;
+                        throw new Error('El acceso venció: ingresá la clave y volvé a procesar. '
+                            + 'Lo ya importado no se repite.');
+                    }
+                    if (!resp.ok) throw new Error(datos.detail || 'No se pudieron subir las fotos');
+                    ['asociadas', 'ya_estaban', 'con_5_fotos', 'sin_producto'].forEach((k) => {
+                        total[k] += datos[k];
+                    });
+                    f.errores.push(...datos.errores);
+                    f.hechas = Math.min(i + FOTOS_POR_TANDA, aSubir.length);
+                    f.resultado = { ...total };
+                }
+                f.resultado = total;
+                window.toast(`Importación terminada: ${this.numero(total.asociadas)} foto(s) asociada(s)`,
+                    'exito', 8000);
+            } catch (e) {
+                window.toast(e.message, 'error', 8000);
+            } finally {
+                f.procesando = false;
+            }
         },
 
         async importar(op) {

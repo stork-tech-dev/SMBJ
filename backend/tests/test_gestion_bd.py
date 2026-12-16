@@ -545,3 +545,135 @@ def test_resubir_con_otro_proveedor_es_error(client, db, base_productos):
     r = _subir(client, "productos", _productos_xlsx(_prod(31, proveedor="otro")))
     assert r.json()["errores"][0]["fila"] == 2
     assert "no se cambia" in r.json()["errores"][0]["error"]
+
+
+# ============================================================================
+# FOTOS DE PRODUCTOS
+# ============================================================================
+
+JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def _jpg(n: int) -> bytes:
+    """Un JPG distinto para cada n (el hash del contenido cambia)."""
+    return JPG + n.to_bytes(4, "big")
+
+
+@pytest.fixture
+def directorio_fotos(tmp_path, monkeypatch):
+    """Las fotos van a un directorio descartable, nunca al real."""
+    from app.services import producto_fotos
+
+    destino = tmp_path / "productos"
+    destino.mkdir()
+    monkeypatch.setattr(producto_fotos, "_DIRECTORIO", destino)
+    return destino
+
+
+@pytest.fixture
+def con_productos(client, db, base_productos, directorio_fotos):
+    """Los productos 00031 y 00032, migrados con la importación."""
+    r = _subir(client, "productos", _productos_xlsx(_prod(31, "ARO UNO"), _prod(32, "ARO DOS")))
+    assert r.status_code == 200 and not r.json()["errores"], r.text
+    return base_productos
+
+
+def _subir_fotos(client, *archivos):
+    return client.post(
+        f"{API}/fotos",
+        files=[("archivos", (nombre, contenido, "image/jpeg")) for nombre, contenido in archivos],
+    )
+
+
+@pytest.mark.parametrize("nombre,sku", [
+    ("00031.jpg", "00031"),
+    ("00031.JPG", "00031"),
+    ("000031.jpeg", "00031"),
+    ("31.png", "00031"),
+    ("carpeta/00031.webp", "00031"),
+    ("-00007.jpg", None),
+    ("100004.jpg", None),
+    ("00000.jpg", None),
+    ("abc.jpg", None),
+    ("00031", None),
+    ("00031.txt", None),
+    ("０００３１.jpg", None),  # dígitos de ancho completo
+])
+def test_sku_de_archivo(nombre, sku):
+    assert servicio.sku_de_archivo(nombre) == sku
+
+
+def test_analizar_separa_las_que_tienen_producto(client, con_productos):
+    r = client.post(f"{API}/fotos/analizar",
+                    json={"nombres": ["00031.jpg", "00032.jpg", "00099.jpg", "-00007.jpg", "notas.txt"]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "asociables": [{"nombre": "00031.jpg", "sku": "00031"}, {"nombre": "00032.jpg", "sku": "00032"}],
+        "sin_producto": 1,
+        "nombre_invalido": 2,
+    }
+
+
+def test_importar_asocia_y_la_primera_queda_principal(client, db, con_productos):
+    r = _subir_fotos(client, ("00031.jpg", _jpg(1)), ("00099.jpg", _jpg(2)))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"asociadas": 1, "ya_estaban": 0, "con_5_fotos": 0, "sin_producto": 1, "errores": []}
+
+    (foto,) = _producto(db, "00031").fotos
+    assert foto.es_principal
+    assert foto.url.startswith("/static/productos/00031_i") and foto.url.endswith(".jpg")
+    assert len(_auditorias(db, servicio.ACCION_IMPORTAR_FOTOS)) == 1
+
+
+def test_volver_a_importar_no_duplica_y_otra_imagen_se_agrega(client, db, con_productos):
+    assert _subir_fotos(client, ("00031.jpg", _jpg(1))).json()["asociadas"] == 1
+    assert _subir_fotos(client, ("00031.jpg", _jpg(1))).json()["ya_estaban"] == 1
+
+    r = _subir_fotos(client, ("00031.jpg", _jpg(2))).json()
+    assert r["asociadas"] == 1
+    fotos = _producto(db, "00031").fotos
+    assert len(fotos) == 2 and sum(f.es_principal for f in fotos) == 1
+
+
+def test_con_5_fotos_se_saltea(client, db, con_productos):
+    _subir_fotos(client, *[("00031.jpg", _jpg(n)) for n in range(5)])
+    r = _subir_fotos(client, ("00031.jpg", _jpg(9))).json()
+    assert r["con_5_fotos"] == 1 and r["asociadas"] == 0
+    assert len(_producto(db, "00031").fotos) == 5
+
+
+def test_un_archivo_con_error_no_corta_la_tanda(client, db, con_productos, directorio_fotos):
+    r = _subir_fotos(client, ("00031.jpg", b"esto no es una imagen"), ("00032.jpg", _jpg(1))).json()
+    assert r["asociadas"] == 1
+    assert r["errores"] == [{"archivo": "00031.jpg",
+                             "error": "El archivo no es una imagen válida (se aceptan JPG, PNG, GIF y WebP)"}]
+    assert _producto(db, "00031").fotos == []
+    assert len(list(directorio_fotos.iterdir())) == 1
+
+
+def test_fotos_exigen_el_permiso(client, maestra, clave_configurada):
+    _login(client, "admin")
+    assert client.post(f"{API}/fotos/analizar", json={"nombres": ["00031.jpg"]}).status_code == 403
+    assert _subir_fotos(client, ("00031.jpg", JPG)).status_code == 403
+
+
+def test_fotos_solo_la_cuenta_maestra(client, db, crear_usuario, clave_configurada):
+    crear_usuario("dueno", ROL_DUENO)
+    db.commit()
+    _login(client, "dueno")
+    assert client.post(f"{API}/fotos/analizar", json={"nombres": []}).status_code == 403
+
+
+def test_analizar_una_carpeta_grande(db, con_productos, monkeypatch):
+    """Más nombres que un bloque: la consulta se parte y no se pierde ninguno."""
+    monkeypatch.setattr(servicio, "_BLOQUE_SKUS", 2)
+    nombres = [f"{n:05d}.jpg" for n in range(1, 101)]
+    r = servicio.analizar_fotos(db, nombres)
+    assert [a["sku"] for a in r["asociables"]] == ["00031", "00032"]
+    assert r["sin_producto"] == 98
+
+
+def test_la_pantalla_pide_una_carpeta(client, maestra):
+    _login(client, "admin")
+    html = client.get("/ajustes/base-de-datos").text
+    assert "Importar fotos de productos" in html and "webkitdirectory" in html
