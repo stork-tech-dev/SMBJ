@@ -8,7 +8,7 @@ Accedé desde el sidebar: **Ajustes** (abajo de todo). Se abre una página con t
 
 - **Parámetros generales:** precios, descuentos, señas, puntos y plazos de cambio.
 - **Impresoras:** las impresoras Zebra de etiquetas, qué rollo imprime cada una y sus ajustes.
-- **Gestión de la base de datos:** carga masiva de proveedores, categorías y productos desde planillas de Excel.
+- **Gestión de la base de datos:** carga masiva de proveedores, categorías, productos y stock desde planillas de Excel, y de las fotos de los productos.
 
 ---
 
@@ -75,7 +75,7 @@ Si una etiqueta sale corrida o clara, **se corrige acá**, no en Browser Print: 
 
 ## Gestión de la base de datos
 
-Sirve para cargar de una vez los datos del sistema anterior: proveedores, el árbol de categorías, los productos con su stock y sus fotos.
+Sirve para cargar de una vez los datos del sistema anterior: proveedores, el árbol de categorías, los productos, su stock en cada punto de venta y sus fotos.
 
 ### Entrar
 
@@ -90,7 +90,7 @@ Hay una tarjeta por cada importación. En cada una:
 1. Elegí el archivo. Tiene que ser un **.xlsx** (si tenés un .xls viejo, abrilo en Excel y guardalo como .xlsx).
 2. Tocá **Procesar** y confirmá.
 
-Importá en este orden: **proveedores, categorías y productos**. Los productos buscan su proveedor y su categoría por el nombre, así que esos tienen que estar cargados antes.
+Importá en este orden: **proveedores, categorías, productos y stock**. Los productos buscan su proveedor y su categoría por el nombre, y el stock busca el producto por su código, así que esos tienen que estar cargados antes.
 
 **Si alguna fila tiene un problema, no se importa nada.** La tarjeta muestra la lista de errores con el número de fila del Excel ("Fila 12: el precio USD tiene que ser mayor a cero"). Corregí esas filas y volvé a subir el archivo.
 
@@ -113,6 +113,33 @@ Sobre los productos:
 - El **stock inicial** entra al Centro de Distribución.
 - Si dos productos tienen la misma descripción, proveedor y categoría, el segundo queda con su código al final: "Aro de acero (1234)". Después lo podés renombrar desde la ficha del producto.
 - La importación de productos **puede tardar unos minutos**. No cierres la pantalla hasta que aparezca el resumen.
+
+### Actualizar stock
+
+Carga el stock **actual** de cada producto en cada punto de venta, a partir del reporte "Productos por Pto. de Vta." del sistema anterior. Se usa en la tarjeta **"Actualizar stock"**, igual que las otras planillas.
+
+Cómo tiene que ser la planilla:
+
+- **Columna C:** el código del producto (el 31 es el producto **00031**).
+- **Desde la columna E:** un punto de venta por columna, con su **código en la fila 1** (STC, MPO, MJK…). La lectura termina en la columna **TOTAL**, que no se usa.
+- **Cada celda de cantidad es obligatoria** y tiene que ser un número entero.
+
+Qué hace:
+
+- La cantidad de la planilla **reemplaza** la que hay en el sistema, sea mayor o menor. No se suma.
+- Cada cambio queda en el historial de movimientos de stock como un **ajuste**, con lo que había y lo que quedó.
+- Los puntos de venta que **no están en la planilla** (por ejemplo, Productos Fallados) no se tocan.
+
+Al terminar aparece un resumen: cuántos productos cambiaron, cuántos ya estaban igual y la lista de lo que **se salteó**, con el motivo:
+
+- una columna con un código de punto de venta que **no existe** en el sistema (se importan las demás columnas);
+- un código que **no es de ningún producto**;
+- un producto de **stock infinito**, que no lleva cuenta;
+- un producto **con variantes**: la planilla trae un total por producto y no hay cómo repartirlo entre ellas. Su stock se carga a mano en cada variante.
+
+Lo salteado **no frena** el resto. En cambio, si falta una cantidad, no es un número, o un código está repetido, **no se cambia nada** y aparece la lista de errores con el número de fila.
+
+**Se puede subir la misma planilla otra vez:** si el stock ya coincide, da "sin cambios".
 
 ### Importar fotos de productos
 
