@@ -193,7 +193,7 @@ def test_crea_los_proveedores_con_su_dolar(client, db, con_permiso):
     r = _subir(client, contenido=archivo)
     assert r.status_code == 200, r.text
     assert r.json() == {
-        "creados": 3, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": [],
+        "creados": 3, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "omitidos": [], "errores": [],
     }
 
     provs = _proveedores(db)
@@ -232,7 +232,7 @@ def test_un_existente_no_se_duplica_y_actualiza_su_dolar(client, db, con_permiso
     # Volver a subir el mismo archivo no cambia nada.
     r = _subir(client, contenido=_xlsx([("ATLAS ACERO", 1400), ("AGAIN", 1100), ("NUEVO", 900)]))
     assert r.json() | {"inactivos": [], "errores": []} == {
-        "creados": 0, "actualizados": 0, "sin_cambios": 3, "inactivos": [], "errores": [],
+        "creados": 0, "actualizados": 0, "sin_cambios": 3, "inactivos": [], "omitidos": [], "errores": [],
     }
 
 
@@ -349,7 +349,7 @@ def test_reutiliza_una_categoria_existente(client, db, con_permiso):
 
     r = _subir(client, "categorias", _categorias_xlsx(_rama("Aros", "Acero", codigo="01.01")))
     assert r.json() | {"errores": []} == {
-        "creados": 1, "actualizados": 0, "sin_cambios": 1, "inactivos": [], "errores": [],
+        "creados": 1, "actualizados": 0, "sin_cambios": 1, "inactivos": [], "omitidos": [], "errores": [],
     }
     assert set(_arbol(db)) == {"aros", "aros › Acero"}
 
@@ -441,7 +441,7 @@ def test_migra_el_producto_con_su_codigo(client, db, base_productos):
     r = _subir(client, "productos", _productos_xlsx(_prod(31, "ARO PLATEADO", precio=27.85, stock=4)))
     assert r.status_code == 200, r.text
     assert r.json() | {"errores": []} == {
-        "creados": 1, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "errores": [],
+        "creados": 1, "actualizados": 0, "sin_cambios": 0, "inactivos": [], "omitidos": [], "errores": [],
     }
 
     p = _producto(db, "00031")
@@ -497,7 +497,7 @@ def test_resubir_actualiza_sin_sumar_stock(client, db, base_productos):
         _prod(32, "Aro oro", stock=2),
     ))
     assert r.json() | {"errores": []} == {
-        "creados": 0, "actualizados": 1, "sin_cambios": 1, "inactivos": [], "errores": [],
+        "creados": 0, "actualizados": 1, "sin_cambios": 1, "inactivos": [], "omitidos": [], "errores": [],
     }
     p = _producto(db, "00031")
     assert p.descripcion == "Aro plata lisa"
@@ -677,3 +677,139 @@ def test_la_pantalla_pide_una_carpeta(client, maestra):
     _login(client, "admin")
     html = client.get("/ajustes/base-de-datos").text
     assert "Importar fotos de productos" in html and "webkitdirectory" in html
+
+
+# ============================================================================
+# ACTUALIZAR STOCK
+# ============================================================================
+
+ENCABEZADO_STOCK = ("Producto / Pto. de Vta.", "Proveedor", "Código", "Descripción", "CD", "LOC", "TOTAL")
+
+
+def _stock_xlsx(*filas, encabezado=ENCABEZADO_STOCK):
+    return _xlsx(filas=(encabezado, *filas), hoja_datos="Productos por Pto. de Vta.")
+
+
+def _fila_stock(codigo, cd, loc):
+    return ("AROS", "ATLAS", codigo, "ARO", cd, loc, None if cd is None or loc is None else cd + loc)
+
+
+@pytest.fixture
+def con_stock(client, db, base_productos):
+    """00031 y 00032 migrados, con 3 unidades cada uno en el CD y 0 en el local."""
+    r = _subir(client, "productos", _productos_xlsx(_prod(31, "ARO UNO"), _prod(32, "ARO DOS")))
+    assert r.status_code == 200 and not r.json()["errores"], r.text
+    from app.models.punto_de_venta import PuntoDeVenta
+
+    loc = db.execute(select(PuntoDeVenta).where(PuntoDeVenta.codigo == "LOC")).scalar_one()
+    return {**base_productos, "loc": loc}
+
+
+def _cantidades(db, sku, con_stock):
+    producto = _producto(db, sku)
+    return _stock(db, producto, con_stock["cd"].id), _stock(db, producto, con_stock["loc"].id)
+
+
+def test_stock_pisa_la_cantidad_de_cada_punto_de_venta(client, db, con_stock):
+    from app.models.stock import MovimientoStock, TipoMovimiento
+
+    r = _subir(client, "stock", _stock_xlsx(_fila_stock(31, 0, 5), _fila_stock(32, 7, 2)))
+    assert r.status_code == 200, r.text
+    datos = r.json()
+    assert datos["errores"] == [] and datos["omitidos"] == []
+    assert datos["actualizados"] == 2 and datos["sin_cambios"] == 0
+
+    assert _cantidades(db, "00031", con_stock) == (0, 5)
+    assert _cantidades(db, "00032", con_stock) == (7, 2)
+
+    # Cada diferencia es un ajuste: el CD de 00031 bajó 3 (sale del origen),
+    # el local subió 5 (entra al destino).
+    base = next(v for v in _producto(db, "00031").variantes if v.es_base)
+    movs = db.execute(
+        select(MovimientoStock).where(
+            MovimientoStock.variante_id == base.id,
+            MovimientoStock.tipo == TipoMovimiento.AJUSTE_AUDITORIA,
+        )
+    ).scalars().all()
+    resta = next(m for m in movs if m.punto_venta_origen_id == con_stock["cd"].id)
+    suma = next(m for m in movs if m.punto_venta_destino_id == con_stock["loc"].id)
+    assert (resta.cantidad, suma.cantidad) == (3, 5)
+    assert "había 3, queda 0" in resta.notas
+    assert len(_auditorias(db, "gestion_bd.importar_stock")) == 1
+
+
+def test_stock_resubir_da_sin_cambios(client, db, con_stock):
+    contenido = _stock_xlsx(_fila_stock(31, 1, 1), _fila_stock(32, 3, 0))
+    assert _subir(client, "stock", contenido).json()["actualizados"] == 2 - 1  # 00032 ya estaba así
+    datos = _subir(client, "stock", contenido).json()
+    assert (datos["actualizados"], datos["sin_cambios"]) == (0, 2)
+
+
+def test_stock_saltea_los_que_no_se_pueden_cargar(client, db, con_stock):
+    from app.services.productos import agregar_variante
+
+    _producto(db, "00032").stock_infinito = True
+    db.commit()
+    r = _subir(client, "productos", _productos_xlsx(_prod(33, "ARO TRES", stock=0)))
+    assert not r.json()["errores"], r.text
+    agregar_variante(db, con_permiso_usuario(db), _producto(db, "00033").id, "R", "Rojo")
+    db.commit()
+
+    r = _subir(client, "stock", _stock_xlsx(
+        _fila_stock(31, 4, 4), _fila_stock(32, 9, 9), _fila_stock(33, 1, 1), _fila_stock(99, 1, 1),
+    ))
+    datos = r.json()
+    assert datos["errores"] == []
+    assert datos["omitidos"] == [
+        "00032: es de stock infinito",
+        "00033: tiene variantes, el stock se carga en cada una",
+        "00099: no existe en el sistema",
+    ]
+    assert datos["actualizados"] == 1
+    assert _cantidades(db, "00031", con_stock) == (4, 4)
+
+
+def test_stock_los_puntos_que_no_estan_en_el_archivo_no_se_tocan(client, db, con_stock):
+    encabezado = ("Producto", "Proveedor", "Código", "Descripción", "LOC", "TOTAL")
+    r = _subir(client, "stock", _stock_xlsx(("AROS", "ATLAS", 31, "ARO", 8, 8), encabezado=encabezado))
+    assert r.json()["actualizados"] == 1
+    assert _cantidades(db, "00031", con_stock) == (3, 8)
+
+
+@pytest.mark.parametrize("fila,encabezado,error", [
+    (("AROS", "ATLAS", 31, "ARO", 1, 1), ("P", "Pr", "Código", "D", "XYZ", "QQ"),
+     "Ninguna columna es un punto de venta del sistema"),
+    (("AROS", "ATLAS", 31, "ARO", 1, None), ENCABEZADO_STOCK, "Falta la cantidad de LOC"),
+    (("AROS", "ATLAS", 31, "ARO", 1, "dos"), ENCABEZADO_STOCK,
+     "La cantidad de LOC tiene que ser un número entero: dos"),
+    (("AROS", "ATLAS", "abc", "ARO", 1, 1), ENCABEZADO_STOCK,
+     "El código del sistema viejo tiene que ser un número de 1 a 99999"),
+])
+def test_stock_con_un_error_no_cambia_nada(client, db, con_stock, fila, encabezado, error):
+    r = _subir(client, "stock", _stock_xlsx(_fila_stock(32, 0, 9), fila, encabezado=encabezado))
+    datos = r.json()
+    assert error in [e["error"] for e in datos["errores"]]
+    assert _cantidades(db, "00032", con_stock) == (3, 0)
+    assert _auditorias(db, "gestion_bd.importar_stock") == []
+
+
+def test_stock_ignora_las_columnas_de_puntos_que_no_existen(client, db, con_stock):
+    encabezado = ("P", "Pr", "Código", "D", "CD", "XYZ", "LOC", "TOTAL")
+    r = _subir(client, "stock", _stock_xlsx(
+        ("AROS", "ATLAS", 31, "ARO", 6, None, 2, 8), encabezado=encabezado,
+    ))
+    datos = r.json()
+    assert datos["errores"] == []
+    assert datos["omitidos"] == ["Columna XYZ: no es un punto de venta del sistema, no se importó"]
+    assert datos["actualizados"] == 1
+    assert _cantidades(db, "00031", con_stock) == (6, 2)
+
+
+def test_stock_codigo_repetido_es_error(client, db, con_stock):
+    datos = _subir(client, "stock", _stock_xlsx(_fila_stock(31, 1, 1), _fila_stock(31, 2, 2))).json()
+    assert datos["errores"] == [{"fila": 3, "error": "El producto 00031 está repetido (fila 2)"}]
+
+
+def test_stock_exige_el_permiso(client, maestra, clave_configurada):
+    _login(client, "admin")
+    assert _subir(client, "stock", _stock_xlsx(_fila_stock(31, 1, 1))).status_code == 403

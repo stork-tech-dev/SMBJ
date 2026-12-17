@@ -12,8 +12,8 @@ tiene dos barreras además de la sesión:
 Cada intento de acceso —bueno o malo— queda auditado, y los fallidos
 recientes bloquean nuevos intentos para frenar la fuerza bruta.
 
-Importaciones implementadas: proveedores y categorías. Productos se
-completa cuando esté su especificación (hoy responde "pendiente").
+Importaciones: proveedores, categorías, productos y stock (desde Excel) y
+las fotos de los productos (desde una carpeta).
 """
 
 import hashlib
@@ -31,9 +31,11 @@ from app.core.codigos import CodigoInvalido, sku_migrado
 from app.core.utils import ahora_db, normalizar_texto, sin_tildes
 from app.models.auditoria import Auditoria
 from app.models.categoria import NIVEL_MAXIMO, Categoria
-from app.models.producto import Producto
+from app.models.producto import Producto, Variante
 from app.models.proveedor import EstadoProveedor, OrigenCambioDolar, Proveedor
+from app.models.punto_de_venta import PuntoDeVenta
 from app.models.usuario import Usuario
+from app.services import stock as servicio_stock
 from app.services.auth import TokenInvalido, _crear_token, verificar_token
 from app.services.categorias import crear_categoria, editar_categoria
 from app.services.productos import _validar_descripcion, crear_producto, editar_producto
@@ -42,7 +44,7 @@ from app.services.roles import ReglaDeNegocio
 from config import settings
 
 TIPO_TOKEN = "gestion_bd"
-TIPOS_IMPORTACION = ("proveedores", "categorias", "productos")
+TIPOS_IMPORTACION = ("proveedores", "categorias", "productos", "stock")
 
 ACCION_ACCESO = "gestion_bd.acceso"
 ACCION_ACCESO_FALLIDO = "gestion_bd.acceso_fallido"
@@ -166,6 +168,8 @@ def importar(
         return importar_proveedores(db, autor, contenido, ip_origen)
     if tipo == "categorias":
         return importar_categorias(db, autor, contenido, ip_origen)
+    if tipo == "stock":
+        return importar_stock(db, autor, contenido, ip_origen)
     return importar_productos(db, autor, contenido, ip_origen)
 
 
@@ -724,6 +728,201 @@ def importar_productos(
         entidad="productos",
         usuario_id=autor.id,
         estado_nuevo={k: v for k, v in resultado.items() if k not in ("errores", "inactivos")},
+        ip_origen=ip_origen,
+    )
+    return resultado
+
+
+# ============================================================================
+# STOCK
+# ============================================================================
+
+# El reporte "Productos por Pto. de Vta." del sistema viejo. Si el libro no
+# tiene esa hoja, se usa la primera.
+HOJA_STOCK = "Productos por Pto. de Vta."
+_COL_CODIGO_STOCK = 2   # C
+_COL_PRIMER_PUNTO = 4   # E
+# Después de los puntos de venta el reporte trae el total: ahí se corta.
+_FIN_DE_PUNTOS = "total"
+_NOTA_STOCK = "Carga de stock desde Excel"
+
+
+def _vacia(valor) -> bool:
+    return valor is None or str(valor).strip() == ""
+
+
+def _leer_stock(contenido: bytes) -> tuple[list[str], list[dict]]:
+    """
+    Los códigos de los puntos de venta (fila 1, desde la columna E hasta la
+    primera vacía o "TOTAL") y las filas de datos: C el código del producto
+    y, en el mismo orden, la cantidad de cada punto de venta.
+    """
+    wb = _abrir_excel(contenido)
+    try:
+        hoja = wb[HOJA_STOCK] if HOJA_STOCK in wb.sheetnames else wb.worksheets[0]
+        filas = [tuple(f) for f in hoja.iter_rows(values_only=True)]
+    finally:
+        wb.close()
+    if not filas:
+        raise ReglaDeNegocio("El archivo está vacío")
+
+    columnas: list[int] = []
+    codigos: list[str] = []
+    encabezado = filas[0]
+    for i in range(_COL_PRIMER_PUNTO, len(encabezado)):
+        titulo = normalizar_texto(str(encabezado[i] or "")) or ""
+        if not titulo or titulo.lower() == _FIN_DE_PUNTOS:
+            break
+        columnas.append(i)
+        codigos.append(titulo.upper())
+    if not codigos:
+        raise ReglaDeNegocio(
+            "La fila 1 no tiene los códigos de los puntos de venta a partir de la columna E"
+        )
+
+    registros = []
+    for numero, fila in enumerate(filas[1:], start=2):
+        if all(_vacia(c) for c in fila):
+            continue
+        valor = lambda i: fila[i] if i < len(fila) else None  # noqa: E731
+        registros.append({
+            "fila": numero,
+            "codigo": valor(_COL_CODIGO_STOCK),
+            "cantidades": [valor(i) for i in columnas],
+        })
+    return codigos, registros
+
+
+def _variantes_por_sku(db: Session, skus) -> dict[str, dict]:
+    """Por SKU: si es de stock infinito y los ids de sus variantes (la base primero)."""
+    productos: dict[str, dict] = {}
+    skus = list(skus)
+    for i in range(0, len(skus), _BLOQUE_SKUS):
+        consulta = (
+            select(Producto.sku, Producto.stock_infinito, Variante.id, Variante.es_base)
+            .join(Variante, Variante.producto_id == Producto.id)
+            .where(Producto.sku.in_(skus[i:i + _BLOQUE_SKUS]))
+            .order_by(Producto.sku, Variante.es_base.desc(), Variante.id)
+        )
+        for sku, infinito, variante_id, es_base in db.execute(consulta):
+            info = productos.setdefault(sku, {"infinito": infinito, "variantes": [], "base": None})
+            info["variantes"].append(variante_id)
+            if es_base:
+                info["base"] = variante_id
+    return productos
+
+
+def importar_stock(
+    db: Session, autor: Usuario, contenido: bytes, ip_origen: str | None = None
+) -> dict:
+    """
+    Reemplaza el stock de cada producto en cada punto de venta por el del
+    archivo: C el código del sistema viejo (31 → `00031`) y desde la columna
+    E un punto de venta por columna, con su código en la fila 1 (STC, MPO…).
+
+    - La cantidad es obligatoria en cada celda y pisa la que hay, sea mayor o
+      menor. Cada diferencia queda como un movimiento `ajuste_auditoria`
+      (ver `servicio_stock.fijar_cantidades`).
+    - Los puntos de venta que no son columna del archivo no se tocan, y las
+      columnas con un código que el sistema no tiene se ignoran (van a
+      `omitidos`): se importan las de los puntos de venta que sí existen.
+    - Se saltean, y se informan en `omitidos`, los códigos sin producto, los
+      productos de stock infinito (no llevan cuenta) y los que tienen
+      variantes: el archivo trae un total por producto y no hay cómo
+      repartirlo entre ellas.
+
+    Todo-o-nada ante un error de formato, como las otras importaciones.
+    Volver a subir el mismo archivo da "sin cambios".
+    """
+    codigos, registros = _leer_stock(contenido)
+    if not registros:
+        raise ReglaDeNegocio("El archivo no tiene filas de productos")
+
+    puntos = {p.codigo.upper(): p for p in db.execute(select(PuntoDeVenta)).scalars()}
+    errores: list[dict] = []
+    for codigo in sorted(set(codigos)):
+        if codigos.count(codigo) > 1:
+            errores.append({"fila": 1, "error": f"El punto de venta {codigo} está en más de una columna"})
+    # Las columnas de puntos de venta que el sistema no tiene se ignoran (y se
+    # informan): el resto del archivo se importa igual.
+    usar = [i for i, codigo in enumerate(codigos) if codigo in puntos]
+    columnas_omitidas = [
+        f"Columna {codigo}: no es un punto de venta del sistema, no se importó"
+        for codigo in dict.fromkeys(codigos) if codigo not in puntos
+    ]
+    if not usar:
+        errores.append({"fila": 1, "error": "Ninguna columna es un punto de venta del sistema"})
+
+    validos: list[tuple[str, list[int]]] = []
+    fila_de_sku: dict[str, int] = {}
+    for reg in registros:
+        fila = reg["fila"]
+        try:
+            sku = sku_migrado(_entero(reg["codigo"]))
+        except CodigoInvalido as exc:
+            errores.append({"fila": fila, "error": str(exc)})
+            continue
+
+        cantidades: list[int] = []
+        for i in usar:
+            codigo, valor = codigos[i], reg["cantidades"][i]
+            cantidad = _entero(valor)
+            if cantidad is None:
+                errores.append({"fila": fila, "error": (
+                    f"Falta la cantidad de {codigo}" if _vacia(valor)
+                    else f"La cantidad de {codigo} tiene que ser un número entero: {valor}"
+                )})
+                break
+            cantidades.append(cantidad)
+        else:
+            previa = fila_de_sku.setdefault(sku, fila)
+            if previa != fila:
+                errores.append({"fila": fila, "error": f"El producto {sku} está repetido (fila {previa})"})
+                continue
+            validos.append((sku, cantidades))
+
+    if errores:
+        return {"creados": 0, "actualizados": 0, "sin_cambios": 0, "inactivos": [],
+                "omitidos": [], "errores": errores}
+
+    productos = _variantes_por_sku(db, (sku for sku, _ in validos))
+    omitidos: list[str] = list(columnas_omitidas)
+    objetivos: dict[tuple[int, int], int] = {}
+    aplicados = 0
+    for sku, cantidades in validos:
+        info = productos.get(sku)
+        if info is None:
+            omitidos.append(f"{sku}: no existe en el sistema")
+        elif info["infinito"]:
+            omitidos.append(f"{sku}: es de stock infinito")
+        elif len(info["variantes"]) > 1 or info["base"] is None:
+            omitidos.append(f"{sku}: tiene variantes, el stock se carga en cada una")
+        else:
+            aplicados += 1
+            for i, cantidad in zip(usar, cantidades):
+                objetivos[(info["base"], puntos[codigos[i]].id)] = cantidad
+
+    cambiadas = servicio_stock.fijar_cantidades(db, autor, objetivos, notas=_NOTA_STOCK)
+
+    resultado = {
+        "creados": 0,
+        "actualizados": len(cambiadas),
+        "sin_cambios": aplicados - len(cambiadas),
+        "inactivos": [],
+        "omitidos": omitidos,
+        "errores": [],
+    }
+    registrar_auditoria(
+        db,
+        accion="gestion_bd.importar_stock",
+        entidad="stock",
+        usuario_id=autor.id,
+        estado_nuevo={
+            "puntos_de_venta": [codigos[i] for i in usar],
+            "actualizados": resultado["actualizados"],
+            "sin_cambios": resultado["sin_cambios"],
+            "omitidos": len(omitidos),
+        },
         ip_origen=ip_origen,
     )
     return resultado

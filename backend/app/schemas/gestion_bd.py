@@ -39,6 +39,9 @@ class ResultadoImportacion(BaseModel):
     # Proveedores existentes pero dados de baja: se les actualizó el dólar
     # y siguen inactivos.
     inactivos: list[str] = []
+    # Stock: filas correctas que no se aplicaron, con el motivo (código sin
+    # producto, stock infinito, producto con variantes). No frenan el resto.
+    omitidos: list[str] = []
     # Si hay alguno, no se aplicó nada.
     errores: list[ErrorImportacion] = []
 

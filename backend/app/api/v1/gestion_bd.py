@@ -123,7 +123,7 @@ def salir(response: Response, _=Depends(requiere_cuenta_maestra)):
     "/importar/{tipo}", response_model=ResultadoImportacion, summary="Importar desde Excel"
 )
 async def importar(
-    tipo: Literal["proveedores", "categorias", "productos"],
+    tipo: Literal["proveedores", "categorias", "productos", "stock"],
     request: Request,
     archivo: UploadFile = File(..., description="Archivo .xlsx"),
     db: Session = Depends(get_db),
@@ -143,6 +143,12 @@ async def importar(
       la categoría, J precio USD, K stock inicial (al CD). Si el código ya
       existe actualiza descripción, SKU proveedor, categoría y precio, sin
       tocar el stock.
+    - stock: C código del producto y desde la E un punto de venta por
+      columna, con su código en la fila 1 (STC, MPO…). Pisa el stock de
+      cada producto en cada uno de esos puntos de venta con un ajuste por la
+      diferencia. Saltea, y los informa en `omitidos`, las columnas de
+      puntos de venta que no existen, los códigos sin producto, los de stock
+      infinito y los productos con variantes.
 
     La importación corre en un hilo aparte: la de productos puede tardar
     minutos y, hecha acá adentro, frenaría el resto del servidor.

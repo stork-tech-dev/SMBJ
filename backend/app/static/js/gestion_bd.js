@@ -3,7 +3,7 @@
 
    Primero pide la segunda clave contra la API, que deja el permiso en una
    cookie HttpOnly de pocos minutos (este script nunca ve el token). Con el
-   permiso vigente muestra las tres importaciones; cada una sube su .xlsx.
+   permiso vigente muestra las importaciones desde Excel; cada una sube su .xlsx.
    Las fotos de productos se importan desde una carpeta, en tandas.
    Los mensajes del backend se muestran tal cual.
    ========================================================================== */
@@ -29,6 +29,17 @@ const OPCIONES_IMPORTACION = [
         descripcion: 'A: código · B: descripción · C: SKU proveedor · D: proveedor · E–I: categoría · '
             + 'J: precio USD · K: stock inicial (al CD). El código se conserva con ceros a 5 (31 → 00031). '
             + 'Si el código ya existe actualiza los datos sin sumar stock. Puede tardar unos minutos.',
+    },
+    {
+        tipo: 'stock',
+        nombre: 'Actualizar stock',
+        descripcion: 'C: código · desde la E: un punto de venta por columna, con su código en la fila 1 '
+            + '(STC, MPO…). Reemplaza el stock de cada producto en cada uno de esos puntos de venta '
+            + 'por el del archivo; los demás no se tocan, y las columnas de puntos de venta que el sistema '
+            + 'no tiene se ignoran. Si hay un error no se cambia nada.',
+        resumen: (r) => `Stock actualizado: ${r.actualizados} producto(s) con cambios`
+            + ` · ${r.sin_cambios} sin cambios`
+            + (r.omitidos.length ? ` · ${r.omitidos.length} salteado(s)` : ''),
     },
 ];
 
@@ -72,9 +83,11 @@ function gestionBaseDatos() {
         clave: '',
         ingresando: false,
         opciones: OPCIONES_IMPORTACION,
-        archivos: { proveedores: null, categorias: null, productos: null },
+        archivos: { proveedores: null, categorias: null, productos: null, stock: null },
         // Errores por fila de la última importación de cada opción.
-        errores: { proveedores: [], categorias: [], productos: [] },
+        errores: { proveedores: [], categorias: [], productos: [], stock: [] },
+        // Filas que se leyeron bien pero no se aplicaron, con el motivo (stock).
+        omitidos: { proveedores: [], categorias: [], productos: [], stock: [] },
         procesando: null,
         fotos: fotosVacias(),
         confirmacion: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
@@ -155,6 +168,7 @@ function gestionBaseDatos() {
         elegirArchivo(op, file) {
             this.archivos[op.tipo] = file || null;
             this.errores[op.tipo] = [];
+            this.omitidos[op.tipo] = [];
         },
 
         numero: (n) => Number(n || 0).toLocaleString('es-AR'),
@@ -257,13 +271,14 @@ function gestionBaseDatos() {
                 if (resp.status === 403) this.habilitado = false;
                 if (!resp.ok) throw new Error(datos.detail || 'No se pudo procesar el archivo');
                 this.errores[op.tipo] = datos.errores || [];
+                this.omitidos[op.tipo] = datos.omitidos || [];
                 if (this.errores[op.tipo].length) {
                     window.toast(
                         `${this.errores[op.tipo].length} error(es): no se importó nada`, 'error', 6000,
                     );
                     return;
                 }
-                window.toast(resumenImportacion(datos), 'exito', 8000);
+                window.toast((op.resumen || resumenImportacion)(datos), 'exito', 8000);
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {

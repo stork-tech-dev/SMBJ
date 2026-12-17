@@ -81,6 +81,19 @@ def obtener_variante(db: Session, variante_id: int) -> Variante:
     return variante
 
 
+def _fila_nueva(variante_id: int, punto_de_venta_id: int) -> Stock:
+    """Fila de stock en cero, con los tres mínimos en `MINIMO_POR_DEFECTO`."""
+    return Stock(
+        variante_id=variante_id,
+        punto_de_venta_id=punto_de_venta_id,
+        cantidad=0,
+        stock_minimo_cd=MINIMO_POR_DEFECTO,
+        stock_minimo_local=MINIMO_POR_DEFECTO,
+        stock_minimo_online=MINIMO_POR_DEFECTO,
+        updated_at=ahora_db(),
+    )
+
+
 def inicializar_stock(db: Session, variante_id: int) -> list[Stock]:
     """
     Crea la fila de stock de una variante NUEVA en cada punto de venta
@@ -98,18 +111,7 @@ def inicializar_stock(db: Session, variante_id: int) -> list[Stock]:
             PuntoDeVenta.tipo.in_(list(COLUMNA_MINIMO)),
         )
     ).scalars().all()
-    filas = [
-        Stock(
-            variante_id=variante_id,
-            punto_de_venta_id=punto_id,
-            cantidad=0,
-            stock_minimo_cd=MINIMO_POR_DEFECTO,
-            stock_minimo_local=MINIMO_POR_DEFECTO,
-            stock_minimo_online=MINIMO_POR_DEFECTO,
-            updated_at=ahora_db(),
-        )
-        for punto_id in puntos
-    ]
+    filas = [_fila_nueva(variante_id, punto_id) for punto_id in puntos]
     db.add_all(filas)
     db.flush()
     return filas
@@ -134,15 +136,7 @@ def fila_de_stock(db: Session, variante_id: int, punto_de_venta_id: int) -> Stoc
     ).scalar_one_or_none()
 
     if fila is None:
-        fila = Stock(
-            variante_id=variante_id,
-            punto_de_venta_id=punto_de_venta_id,
-            cantidad=0,
-            stock_minimo_cd=MINIMO_POR_DEFECTO,
-            stock_minimo_local=MINIMO_POR_DEFECTO,
-            stock_minimo_online=MINIMO_POR_DEFECTO,
-            updated_at=ahora_db(),
-        )
+        fila = _fila_nueva(variante_id, punto_de_venta_id)
         db.add(fila)
         db.flush()
     return fila
@@ -345,6 +339,77 @@ def aplicar_movimiento(
         ip_origen=ip_origen,
     )
     return movimiento
+
+
+# Variantes por consulta al cargar las filas de stock: PostgreSQL no acepta
+# más de 65.535 parámetros, y una carga completa trae miles de productos.
+_BLOQUE_VARIANTES = 5000
+
+
+def fijar_cantidades(
+    db: Session,
+    autor: Usuario,
+    objetivos: dict[tuple[int, int], int],
+    *,
+    notas: str,
+) -> set[int]:
+    """
+    Lleva el stock de cada `(variante_id, punto_de_venta_id)` a la cantidad
+    dada, pisando la que había. Es la carga masiva de stock desde Excel
+    (Ajustes → Gestión de la base de datos).
+
+    Sigue la regla de `aplicar_movimiento`: el stock no se escribe a mano.
+    Por cada diferencia se registra un `ajuste_auditoria` —suma al destino si
+    falta, resta del origen si sobra, como al cerrar una auditoría de
+    inventario— y ese movimiento cambia la fila. Las celdas iguales no
+    generan nada.
+
+    Se diferencia en dos cosas, a propósito:
+      - Va en bloque, con las filas cargadas de una vez y un solo flush: una
+        carga completa son decenas de miles de celdas, y de a una (con sus
+        consultas y su auditoría cada una) tardaría minutos.
+      - No escribe una auditoría por movimiento: la escribe quien llama, una
+        por carga. El detalle de cada cambio queda en los movimientos, con su
+        usuario, su hora y la nota "había X, queda Y".
+    El resultado puede quedar negativo: es lo que dice el archivo.
+
+    Quien llama excluye las variantes de stock infinito, que no llevan cuenta.
+    No hace commit. Devuelve los ids de las variantes que cambiaron.
+    """
+    filas: dict[tuple[int, int], Stock] = {}
+    ids = sorted({variante_id for variante_id, _ in objetivos})
+    for i in range(0, len(ids), _BLOQUE_VARIANTES):
+        consulta = select(Stock).where(Stock.variante_id.in_(ids[i:i + _BLOQUE_VARIANTES]))
+        for fila in db.execute(consulta).scalars():
+            filas[(fila.variante_id, fila.punto_de_venta_id)] = fila
+
+    ahora = ahora_db()
+    cambiadas: set[int] = set()
+    for (variante_id, punto_id), cantidad in objetivos.items():
+        fila = filas.get((variante_id, punto_id))
+        actual = fila.cantidad if fila is not None else 0
+        diferencia = cantidad - actual
+        if diferencia == 0:
+            continue
+        if fila is None:
+            fila = _fila_nueva(variante_id, punto_id)
+            db.add(fila)
+        db.add(MovimientoStock(
+            tipo=TipoMovimiento.AJUSTE_AUDITORIA,
+            variante_id=variante_id,
+            punto_venta_origen_id=punto_id if diferencia < 0 else None,
+            punto_venta_destino_id=punto_id if diferencia > 0 else None,
+            cantidad=abs(diferencia),
+            usuario_id=autor.id,
+            timestamp=ahora,
+            notas=f"{notas}: había {actual}, queda {cantidad}",
+        ))
+        fila.cantidad = cantidad
+        fila.updated_at = ahora
+        cambiadas.add(variante_id)
+
+    db.flush()
+    return cambiadas
 
 
 # ============================================================================

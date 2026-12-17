@@ -5,10 +5,11 @@
    (`/api/v1/gestion-bd/acceso`), que deja un permiso de pocos minutos en una
    cookie HttpOnly: esta pantalla solo pregunta si está vigente.
 
-   Con el permiso, tres importaciones (proveedores, categorías, productos),
-   cada una con su .xlsx. Conviene ese orden: los productos buscan su
-   proveedor y su categoría por nombre. Después, las fotos de los productos
-   desde una carpeta que elige el usuario. #}
+   Con el permiso, las importaciones desde Excel (proveedores, categorías,
+   productos, stock), cada una con su .xlsx. Conviene ese orden: los
+   productos buscan su proveedor y su categoría por nombre, y el stock, el
+   producto por su código. Después, las fotos de los productos desde una
+   carpeta que elige el usuario. #}
 {% extends "base.html" %}
 
 {% from "components/encabezado.html" import encabezado %}
@@ -24,7 +25,7 @@
 {% block contenido %}
 {% call encabezado('Gestión de la base de datos', volver_url='/ajustes', volver_texto='Ajustes') %}{% endcall %}
 
-<div x-data="gestionBaseDatos()" x-init="cargar()" class="mt-4 max-w-5xl">
+<div x-data="gestionBaseDatos()" x-init="cargar()" class="mt-4">
 
     <p x-show="cargando" class="mt-10 text-texto-disabled">Cargando…</p>
 
@@ -61,9 +62,12 @@
             <button type="button" class="{{ _secundario }}" @click="salir()">Salir</button>
         </div>
 
-        <div class="grid gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+        {# Ocupan todo el ancho: entran tantas columnas como quepan (mínimo
+           12rem cada una). En escritorio las cinco quedan en una fila y se
+           ven sin scrollear; en pantallas más chicas bajan solas. #}
+        <div class="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
             <template x-for="op in opciones" :key="op.tipo">
-                <section class="p-6 rounded-input bg-surface tarjeta flex flex-col gap-4">
+                <section class="p-5 rounded-input bg-surface tarjeta flex flex-col gap-3">
                     <div>
                         <h2 class="text-lg font-semibold text-texto" x-text="op.nombre"></h2>
                         <p class="mt-1 text-sm text-texto-muted" x-text="op.descripcion"></p>
@@ -82,6 +86,15 @@
                                 <span x-text="e.error"></span></li>
                         </template>
                     </ul>
+                    <div x-show="omitidos[op.tipo].length" x-cloak class="text-sm text-texto-muted">
+                        <p class="font-medium text-texto"
+                           x-text="omitidos[op.tipo].length + ' salteado(s):'"></p>
+                        <ul class="mt-1 max-h-60 overflow-y-auto space-y-1">
+                            <template x-for="o in omitidos[op.tipo]" :key="o">
+                                <li x-text="o"></li>
+                            </template>
+                        </ul>
+                    </div>
                     <div class="mt-auto flex justify-end">
                         <button type="button" class="{{ _primario }}"
                                 :disabled="!archivos[op.tipo] || procesando === op.tipo"
@@ -98,7 +111,7 @@
             {# Fotos: se elige una carpeta, no un archivo. El navegador manda
                primero solo los nombres y sube nada más que las que tienen
                producto, en tandas. #}
-            <section class="p-6 rounded-input bg-surface tarjeta flex flex-col gap-4">
+            <section class="p-5 rounded-input bg-surface tarjeta flex flex-col gap-3">
                 <div>
                     <h2 class="text-lg font-semibold text-texto">Importar fotos de productos</h2>
                     <p class="mt-1 text-sm text-texto-muted">
