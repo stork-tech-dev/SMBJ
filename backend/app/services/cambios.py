@@ -1192,7 +1192,10 @@ def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
     """
     db.refresh(cambio)
 
-    if cambio.tipo == TipoCambio.COMUN:
+    # Solo un pendiente se revalúa: en uno confirmado o cancelado lo
+    # reconocido es historia y se lee tal como quedó. Si no, consultar la
+    # diferencia (GET, con permiso de ver) reescribiría un cambio cerrado.
+    if cambio.tipo == TipoCambio.COMUN and cambio.estado == EstadoCambio.PENDIENTE:
         _valuar_promociones(db, cambio)
         db.flush()
     total_devuelto = sum(

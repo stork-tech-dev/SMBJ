@@ -1051,3 +1051,25 @@ def test_api_devolver_una_unidad_de_un_2x1(client, db, autor, venta_promo, dispo
     assert r.status_code == 201, r.text
     assert r.json()["en_promocion"] is True
     assert r.json()["tipo_promo"] == "dos_x_uno"
+
+
+def test_consultar_la_diferencia_no_reescribe_un_cambio_confirmado(
+    db, autor, local, venta_promo, fuera_de_promo
+):
+    """
+    Confirmado el cambio, lo reconocido queda como estaba aunque después
+    cambie el contexto (acá, alguien le pisa el valor a mano para detectarlo).
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["1000", "500"])
+    cambio = _cambio_comun(
+        db, autor, local, [venta], [_item(venta, "500")], [fuera_de_promo("250")]
+    )
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    devuelto = cambio.items_devueltos[0]
+    devuelto.precio_reconocido = Decimal("123")
+    db.flush()
+
+    servicio_cambios.calcular_diferencia(db, cambio)
+    assert Decimal(devuelto.precio_reconocido) == Decimal("123")
