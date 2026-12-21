@@ -203,6 +203,9 @@ No. El sistema requiere un turno activo para registrar ventas.
 **¿Varias vendedoras pueden trabajar en el mismo turno?**
 Sí. Cada una se une al turno con "Unirme al turno". Todas las ventas quedan registradas bajo el mismo turno del día.
 
+**Si quedó una venta sin terminar al cerrar la caja, ¿en qué turno queda?**
+En el turno en el que se cobra. Si el carrito quedó abierto al cerrar y la venta se termina de cobrar en el turno siguiente, esa plata aparece en el arqueo y en el reporte de caja del turno nuevo, no en el que ya se cerró. Desde el celular, se puede anular en ese turno nuevo.
+
 **¿Qué pasa si me equivoco en el efectivo inicial?**
 Una vez confirmado no se puede cambiar. El sistema registra el monto declarado al abrir; si hubo un error, anotalo en las notas del turno.
 
