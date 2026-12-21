@@ -65,6 +65,17 @@ window.formatearDolar = function (v) {
  * carrito, el cobro y el listado de ventas: copiada seis veces, alcanzaba
  * con corregir una para que las demás mostraran otra cosa (Principio 2).
  */
+/**
+ * La marca de una unidad devuelta que entró en una promoción de su venta
+ * ("2x1", "3x2", "Promo %"), o '' si no entró. La usan el cambio de desktop
+ * y el de celular: en los dos el valor final de esa unidad depende de lo
+ * que se lleve el cliente.
+ */
+window.etiquetaPromo = function (item) {
+    if (!item || !item.en_promocion) return '';
+    return { dos_x_uno: '2x1', tres_x_dos: '3x2', porcentaje: 'Promo %' }[item.tipo_promo] || 'Promo';
+};
+
 window.pesos = function (valor) {
     if (valor === null || valor === undefined || valor === '') return '—';
     const n = Number(valor);

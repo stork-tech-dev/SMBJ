@@ -265,6 +265,15 @@ class Venta(Base):
     promocion_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("promociones.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    # La foto de esa promoción al confirmar (ver `PromocionAplicada`): con
+    # ella se valúa un cambio aunque la promo se haya editado o vencido.
+    # NULL mientras está en curso y en las ventas sin promoción.
+    promocion_aplicada_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("promociones_aplicadas.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
 
     # La vendedora sacó el descuento de cumpleaños en esta venta. Sin esta
     # marca, el recálculo lo volvería a poner con el próximo producto.
@@ -283,6 +292,7 @@ class Venta(Base):
     punto_de_venta: Mapped["PuntoDeVenta"] = relationship()  # noqa: F821
     usuario: Mapped["Usuario"] = relationship()  # noqa: F821
     promocion: Mapped["Promocion"] = relationship()  # noqa: F821
+    promocion_aplicada: Mapped["PromocionAplicada | None"] = relationship()  # noqa: F821
 
     # cascade: un ítem o un pago no significan nada sin su venta. `orden` en
     # los ítems no es cosmético: la lógica de promociones necesita un orden
@@ -383,6 +393,15 @@ class VentaItem(Base):
     precio_final: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     en_promocion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+
+    # La unidad ENTRÓ en la promoción: en un 2x1 o 3x2, las de los grupos
+    # completos —las que se pagan y las gratis—; en una de porcentaje, las
+    # alcanzadas. Es distinto de `en_promocion` (precio tocado por la promo),
+    # que en un grupo marca solo la gratis. Lo usa el cambio: las unidades de
+    # la promo se valúan con su regla, el resto como compra común.
+    en_grupo_promocion: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
 

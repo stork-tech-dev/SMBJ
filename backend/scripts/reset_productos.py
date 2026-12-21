@@ -30,6 +30,8 @@ TABLAS_A_VACIAR = (
     "productos", "producto_variantes", "producto_fotos", "stock", "movimientos_stock",
     # Ventas
     "ventas", "venta_items", "venta_pagos", "gift_cards_virtuales_uso",
+    # Las fotos de las promos de esas ventas (guardan ids de productos).
+    "promociones_aplicadas",
     # Compras y remitos
     "compras", "compra_items", "remitos", "remito_items",
     # Cambios y retiros de mercadería

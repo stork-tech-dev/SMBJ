@@ -3,6 +3,7 @@
 {% extends "base.html" %}
 
 {% from "components/icons.html" import icono %}
+{% from "components/badge.html" import badge_dinamico %}
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
@@ -51,7 +52,6 @@
                 <div class="relative">
                     <select x-model="form.tipo" class="campo-linea appearance-none pr-10 w-full">
                         <option value="comun">Cambio común</option>
-                        <option value="promocion">Cambio de promoción</option>
                         <option value="falla">Cambio por falla</option>
                         <option value="gift_card_fisica">Gift card física</option>
                     </select>
@@ -212,7 +212,10 @@
                     <li class="py-3 flex items-center justify-between gap-4">
                         <div class="min-w-0">
                             <p class="text-sm truncate" x-text="i.variante_descripcion"></p>
-                            <p class="text-xs text-texto-muted font-mono" x-text="i.variante_sku"></p>
+                            <p class="text-xs text-texto-muted font-mono flex items-center gap-2">
+                                <span x-text="i.variante_sku"></span>
+                                {{ badge_dinamico('etiquetaPromo(i)', 'info') }}
+                            </p>
                         </div>
                         <span class="text-sm tabular-nums shrink-0 font-medium"
                               x-text="pesos(i.precio_reconocido)"></span>

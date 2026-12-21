@@ -2,6 +2,7 @@
 {% extends "pages/ventas/mobile/_base.html" %}
 
 {% from "components/icons.html" import icono %}
+{% from "components/badge.html" import badge_dinamico %}
 {% from "components/boton_escanear.html" import boton_escanear %}
 
 {% block contenido_mobile %}
@@ -63,7 +64,10 @@
                         <span class="min-w-0 flex-1">
                             <span class="block text-base font-medium truncate"
                                   x-text="i.variante_descripcion"></span>
-                            <span class="block text-sm text-texto-muted" x-text="i.variante_sku"></span>
+                            <span class="flex items-center gap-2 text-sm text-texto-muted">
+                                <span x-text="i.variante_sku"></span>
+                                {{ badge_dinamico('etiquetaPromo(i)', 'info') }}
+                            </span>
                         </span>
                         <span class="shrink-0 text-base font-black text-welcome tabular-nums"
                               x-text="pesos(i.precio_reconocido)"></span>

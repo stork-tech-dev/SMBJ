@@ -65,6 +65,7 @@ class EstadoCambio(str, enum.Enum):
 class TipoPromo(str, enum.Enum):
     DOS_X_UNO = "dos_x_uno"
     TRES_X_DOS = "tres_x_dos"
+    PORCENTAJE = "porcentaje"
 
 
 class Cambio(Base):

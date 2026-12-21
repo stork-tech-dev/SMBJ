@@ -27,6 +27,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -204,3 +205,65 @@ class PromocionAlcance(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - solo debug
         return f"<PromocionAlcance {self.tipo_alcance.value}={self.referencia_id}>"
+
+
+class PromocionAplicada(Base):
+    """
+    La promoción TAL COMO ERA cuando se vendió: tipo, porcentaje y su alcance
+    (qué categorías y qué productos sueltos incluía).
+
+    DESNORMALIZACIÓN JUSTIFICADA (Principio 4): copia datos de `promociones`
+    y `promocion_alcance`. Un cambio hecho semanas después tiene que saber si
+    lo que se lleva estaba en la promoción DE LA COMPRA, y la promoción se
+    puede editar (alcance, tipo, porcentaje), apagar o vencer. Sin esta foto,
+    editar una promo cambiaría en silencio lo que vale un ticket viejo.
+
+    Se guarda la DEFINICIÓN y no la lista de productos de ese día (decisión
+    del negocio): un anillo de plata cargado después de la compra igual
+    "estaba en la promoción de Plata". Las categorías alcanzan a toda su
+    descendencia, igual que en la venta (`promociones.foto_alcanza`).
+
+    Inmutable y compartida: las ventas que usaron la misma versión apuntan a
+    la misma fila (`huella` = sha256 del contenido).
+
+    Los ids van como ARRAY y no como tablas hijas: se leen enteros, nunca se
+    consultan sueltos y nunca cambian. Sin FK a propósito, como
+    `promocion_alcance.referencia_id`: si un producto o una categoría se
+    borra, la foto de la venta no tiene por qué impedirlo.
+    """
+
+    __tablename__ = "promociones_aplicadas"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+
+    # La promoción de origen, solo como referencia: si algún día se borra,
+    # la foto sigue valiendo.
+    promocion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("promociones.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    nombre: Mapped[str] = mapped_column(String(100), nullable=False)
+    tipo: Mapped[TipoPromocion] = mapped_column(
+        _enum(TipoPromocion, "tipo_promocion"), nullable=False
+    )
+    porcentaje_descuento: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tamano_grupo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pagas_por_grupo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # TRUE: alcanzaba a todo el catálogo y las dos listas quedan vacías.
+    todo_el_catalogo: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    producto_ids: Mapped[list[int]] = mapped_column(
+        ARRAY(BigInteger), nullable=False, server_default="{}"
+    )
+    categoria_ids: Mapped[list[int]] = mapped_column(
+        ARRAY(BigInteger), nullable=False, server_default="{}"
+    )
+
+    huella: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False), nullable=False, server_default=func.now()
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - solo debug
+        return f"<PromocionAplicada {self.id} {self.nombre}>"

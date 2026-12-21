@@ -50,6 +50,7 @@ from app.models.promocion import (
     TAMANO_GRUPO,
     Promocion,
     PromocionAlcance,
+    PromocionAplicada,
     TipoAlcance,
     TipoPromocion,
 )

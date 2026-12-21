@@ -14,10 +14,13 @@ total dependiera de en qué orden la vendedora pasó los productos por el
 lector.
 """
 
+import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import registrar_auditoria, snapshot
@@ -26,7 +29,13 @@ from app.models.categoria import Categoria
 from app.models.cliente import ClientePromocion
 from app.models.medio_pago import MedioDePago
 from app.models.producto import Producto
-from app.models.promocion import Promocion, PromocionAlcance, TipoAlcance, TipoPromocion
+from app.models.promocion import (
+    Promocion,
+    PromocionAlcance,
+    PromocionAplicada,
+    TipoAlcance,
+    TipoPromocion,
+)
 from app.models.punto_de_venta import PuntoDeVenta
 from app.models.usuario import Usuario
 from app.services import categorias as servicio_categorias
@@ -70,22 +79,101 @@ def elegir_unidades_gratis(items: list, promocion: Promocion) -> list:
     270). La promoción se pactó por grupos, así que el sobrante —el más
     barato, que no completa ninguno— es el que se cobra entero.
     """
-    if unidades_gratis(len(items), promocion) <= 0:
-        return []
-
-    # De más cara a más barata. Los grupos se arman en ese orden, así que el
-    # que sobra al final es siempre el más barato.
-    ordenados = sorted(items, key=lambda i: (-Decimal(i.precio_unitario), i.orden))
-
     tamano = promocion.tamano_grupo
     paga = promocion.pagas_por_grupo
+    en_grupos = unidades_en_grupos(items, promocion)
     gratis: list = []
-    for inicio in range(0, (len(ordenados) // tamano) * tamano, tamano):
-        grupo = ordenados[inicio : inicio + tamano]
+    for inicio in range(0, len(en_grupos), tamano):
+        grupo = en_grupos[inicio : inicio + tamano]
         # El grupo ya viene de mayor a menor: lo que queda después de las
         # que se pagan son las más baratas.
         gratis.extend(grupo[paga:])
     return gratis
+
+
+def unidades_en_grupos(items: list, promocion: Promocion) -> list:
+    """
+    Las unidades que forman grupos COMPLETOS —las que se pagan y las que van
+    gratis—, de más cara a más barata. Lo que sobra (lo más barato, que no
+    completa un grupo) queda afuera: esa unidad no entró en la promoción.
+
+    Mismo orden que `elegir_unidades_gratis` (que se apoya en esta): precio
+    descendente y el `orden` de carga como desempate.
+    """
+    tamano = promocion.tamano_grupo
+    if not tamano or unidades_gratis(len(items), promocion) <= 0:
+        return []
+    # De más cara a más barata. Los grupos se arman en ese orden, así que el
+    # que sobra al final es siempre el más barato.
+    ordenados = sorted(items, key=lambda i: (-Decimal(i.precio_unitario), i.orden))
+    return ordenados[: (len(ordenados) // tamano) * tamano]
+
+
+def foto_de_promocion(db: Session, promocion: Promocion) -> PromocionAplicada:
+    """
+    La foto inmutable de la promoción como está AHORA (ver `PromocionAplicada`):
+    su tipo, porcentaje y alcance (categorías y productos sueltos).
+
+    Si ya hay una idéntica, se reutiliza: la huella es el sha256 del
+    contenido. Se llama al confirmar la venta, así un cambio posterior valúa
+    con la promoción de la compra aunque después se edite.
+    """
+    _TODOS = {TipoAlcance.TODOS_PRODUCTOS, TipoAlcance.TODOS_CATEGORIAS}
+    todo = any(a.tipo_alcance in _TODOS for a in promocion.alcances)
+    productos = [] if todo else sorted(
+        a.referencia_id for a in promocion.alcances if a.tipo_alcance == TipoAlcance.PRODUCTO
+    )
+    categorias = [] if todo else sorted(
+        a.referencia_id for a in promocion.alcances if a.tipo_alcance == TipoAlcance.CATEGORIA
+    )
+    contenido = {
+        "promocion_id": promocion.id,
+        "nombre": promocion.nombre,
+        "tipo": promocion.tipo.value,
+        "porcentaje": promocion.porcentaje_descuento,
+        "todo": todo,
+        "productos": productos,
+        "categorias": categorias,
+    }
+    huella = hashlib.sha256(
+        json.dumps(contenido, separators=(",", ":")).encode()
+    ).hexdigest()
+    # ON CONFLICT: dos cajas confirmando a la vez la misma promo no chocan
+    # contra el UNIQUE de la huella; las dos terminan en la misma fila.
+    db.execute(
+        pg_insert(PromocionAplicada)
+        .values(
+            promocion_id=promocion.id,
+            nombre=promocion.nombre,
+            tipo=promocion.tipo,
+            porcentaje_descuento=promocion.porcentaje_descuento,
+            tamano_grupo=promocion.tamano_grupo,
+            pagas_por_grupo=promocion.pagas_por_grupo,
+            todo_el_catalogo=todo,
+            producto_ids=productos,
+            categoria_ids=categorias,
+            huella=huella,
+        )
+        .on_conflict_do_nothing(index_elements=["huella"])
+    )
+    return db.execute(
+        select(PromocionAplicada).where(PromocionAplicada.huella == huella)
+    ).scalar_one()
+
+
+def foto_alcanza(db: Session, foto: PromocionAplicada, producto: Producto) -> bool:
+    """
+    Si el producto entra en la promoción de esa foto: todo el catálogo, uno
+    de sus productos sueltos, o de una de sus categorías o subcategorías
+    (mismo criterio que `productos_alcanzados`). La categoría del producto es
+    la de hoy: un producto cargado después de la compra también cuenta.
+    """
+    if foto.todo_el_catalogo or producto.id in foto.producto_ids:
+        return True
+    rama: set[int] = set()
+    for categoria_id in foto.categoria_ids:
+        rama.update(servicio_categorias.rama_de_ids(db, categoria_id))
+    return producto.categoria_id in rama
 
 
 # ============================================================================

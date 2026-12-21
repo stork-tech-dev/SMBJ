@@ -795,6 +795,7 @@ def _recalcular(
     # ---- 1. Precio de cada unidad, sin promoción -------------------------
     for item in venta.items:
         item.en_promocion = False
+        item.en_grupo_promocion = False
         # El descuento automático de cumpleaños se recalcula siempre desde
         # cero (paso 3): si quedara puesto, sacaría al ítem de la elección de
         # promoción. Uno manual —aunque use el mismo motivo— no se toca.
@@ -824,6 +825,7 @@ def _recalcular(
             redondeo = _redondeo(db)
             for item in _candidatos_alcanzados(db, venta, elegida):
                 item.en_promocion = True
+                item.en_grupo_promocion = True
                 # `precio_unitario` ya tiene el descuento del producto aplicado
                 # (paso 1 de _recalcular). Se aplica el % de promo encima.
                 # Candidatos excluyen ítems con descuento_item, así que solo
@@ -832,7 +834,12 @@ def _recalcular(
                     Decimal(item.precio_unitario) * (Decimal("1") - pct), redondeo
                 )
         else:
-            for item in _items_alcanzados(db, venta, elegida):
+            candidatos = _candidatos_alcanzados(db, venta, elegida)
+            # Todas las unidades de los grupos completos entraron en la
+            # promoción, no solo la gratis: importa para el cambio.
+            for item in servicio_promociones.unidades_en_grupos(candidatos, elegida):
+                item.en_grupo_promocion = True
+            for item in servicio_promociones.elegir_unidades_gratis(candidatos, elegida):
                 item.en_promocion = True
                 item.precio_final = Decimal("0")
 
@@ -1286,6 +1293,16 @@ def confirmar_venta(
                 ip_origen=ip_origen,
             )
     venta.puntos_acumulados = puntos
+
+    # ---- Promoción --------------------------------------------------------
+    # La foto de la promoción tal como es hoy: el cambio de esta venta se
+    # valúa con ella aunque la promo se edite o se venza después. Antes del
+    # cierre: su consulta hace autoflush, y con el código de cambio ya puesto
+    # y la venta todavía en curso la base rechazaría la fila.
+    if venta.promocion_id is not None:
+        venta.promocion_aplicada_id = servicio_promociones.foto_de_promocion(
+            db, venta.promocion
+        ).id
 
     # ---- Cierre ----------------------------------------------------------
     venta.codigo_cambio = generar_codigo_cambio(db)

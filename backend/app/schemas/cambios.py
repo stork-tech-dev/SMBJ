@@ -22,7 +22,8 @@ from app.models.cambio import EstadoCambio, TipoCambio
 class IniciarCambioRequest(BaseModel):
     tipo: TipoCambio
     # Los tickets que trae el cliente: uno o más códigos de cambio, cuyo
-    # valor devuelto se suma. Obligatorio para comun/promocion/gift_card;
+    # valor devuelto se suma. Obligatorio para comun/gift_card (`promocion`
+    # ya no se crea: lo comprado en promo se cambia como común);
     # vacío para falla.
     codigos_cambio: list[str] = Field(default_factory=list)
     # Solo para falla
