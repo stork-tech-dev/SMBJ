@@ -204,12 +204,11 @@ Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños 
 
 Permite que un cliente devuelva uno o varios productos y se lleve otros distintos, calculando automáticamente cuánto hay que cobrarle o reconocerle de diferencia. Se accede desde la tarjeta o el menú **"Cambios"**, tanto en el celular del local como en la computadora.
 
-### Los cuatro tipos de cambio
+### Los tres tipos de cambio
 
 | Tipo | Cuándo se usa | Qué hace falta |
 |---|---|---|
-| Cambio común | El cliente trae un producto de una compra normal | El código de cambio del ticket |
-| Cambio de promoción | El producto devuelto se compró en una promo (2x1, 3x2) | El código de cambio del ticket |
+| Cambio común | El cliente trae un producto de una compra, **también si lo compró en una promoción** (2x1, 3x2 o de porcentaje) | El código de cambio del ticket |
 | Cambio por falla | El producto está fallado y no hay ticket a mano | Elegir un **autorizador** de la lista |
 | Gift card física | El cliente canjea una gift card de cartón/plástico | El código de cambio del ticket |
 
@@ -218,9 +217,9 @@ Permite que un cliente devuelva uno o varios productos y se lleve otros distinto
 ### Paso a paso
 
 1. Elegí el **tipo de cambio**.
-2. Si es común, de promoción o gift card: ingresá el **código de cambio** del ticket.
+2. Si es común o gift card: ingresá el **código de cambio** del ticket.
    Si es por falla: elegí de la lista quién **autoriza** el cambio (ver más abajo quién puede aparecer ahí).
-3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre. En el celular también podés leer la etiqueta con el **ícono de la cámara**.
+3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre. En el celular también podés leer la etiqueta con el **ícono de la cámara**. Si un producto entró en una promoción de esa compra, aparece con una marca (**2x1**, **3x2** o **Promo %**): su valor final depende de lo que se lleve el cliente (ver más abajo).
 4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma.
    - Si un producto no tiene stock en el local, el sistema pregunta **"¿Agregar sin stock?"** y te pide que controles que el código sea el del producto que tenés en la mano, igual que en una venta. Si es correcto, tocá **"Agregar igual"**: el cambio se puede confirmar y el stock de ese producto queda en negativo, para que se revise en una auditoría.
 5. El sistema muestra la **diferencia**:
@@ -256,27 +255,26 @@ Se pueden juntar varios tickets en un mismo cambio: **lo que devuelve de todos s
 
 Reglas:
 
-- Todos los tickets van con el **mismo tipo de cambio** (común, promoción o gift card). Un código de retiro de mercadería de empleada o el ticket de un cambio anterior se pueden sumar en un cambio común.
+- Todos los tickets van con el **mismo tipo de cambio** (común o gift card). Un código de retiro de mercadería de empleada o el ticket de un cambio anterior se pueden sumar en un cambio común. Se pueden juntar tickets de promociones distintas: cada producto se valúa con la promoción de su compra.
 - Tienen que ser compras **del mismo cliente**. Una compra sin cliente se puede juntar con cualquiera.
 - El aviso de plazo vencido sale por cada ticket que lo pasó (avisa, no bloquea).
 
 ### Cómo se calcula lo que vale el producto devuelto
 
 - **Cambio común**: se reconoce el precio de lista al momento de la compra original (no lo que el cliente pagó con descuentos).
-- **Cambio de promoción**: se **rearma la promoción** (2x1 o 3x2). Se juntan lo que el cliente se queda del ticket y lo que se lleva, y se vuelve a aplicar la misma promoción del ticket: en cada grupo se paga lo más caro. La diferencia es lo que sale ese rearmado menos lo que el cliente ya pagó por esas unidades.
+- **Productos que se compraron en una promoción**: no hace falta elegir nada, se cambian como **cambio común** y el sistema se da cuenta solo de qué productos del ticket entraron en la promoción. Se mira si lo que se lleva el cliente **estaba en esa misma promoción** tal como era el día de la compra (aunque después se haya editado, apagado o vencido). Cuenta cualquier producto de las categorías de la promo, aunque se haya cargado después de la compra.
+  - **Si estaba**: el producto devuelto vale el **100% de su precio de lista** del día de la compra.
+  - **Si no estaba**: en un **2x1** vale el **50%** de su lista, y en un **3x2** el **66%**. En una promoción de **porcentaje** (por ejemplo, 20%), vale **lo que pagó**: si compró algo de $10.000 con 20%, vale $8.000.
 
-  *Ejemplo:* en un 2x1 el cliente compró un anillo de $1.000 y uno de $500 (que le salió gratis), y pagó $1.000. Devuelve el de $500:
-  - si se lleva uno de $700, el 2x1 queda en $1.000 + $700 y paga el más caro, $1.000. Como ya lo pagó, **no hay diferencia**;
-  - si se lleva uno de $1.200, queda en $1.200 + $1.000 y paga $1.200: **$200 de diferencia**.
+  *Ejemplo:* en un 2x1 compró un anillo de $40.000 y uno de $12.000, y pagó $40.000. Devuelve el de $12.000:
+  - si se lleva uno de $15.000 que también estaba en el 2x1, el devuelto vale $12.000 y paga **$3.000**;
+  - si se lleva uno de $15.000 que no estaba en la promo, el devuelto vale $6.000 (el 50%) y paga **$9.000**.
 
-  Si devuelve el que pagó ($1.000) y se lleva uno de $800, queda en $800 + $500 y paga $800: hay $200 a favor del cliente, que no se devuelven en dinero.
-
-  Dos reglas más:
-  - **El producto nuevo tiene que estar en la misma promoción** (su categoría o producto tiene que estar en el alcance). Si no está, el sistema no lo deja agregar: para llevarse otra cosa hay que hacer un cambio común.
-  - La promoción se respeta **aunque ya haya vencido o esté apagada**: vale la que tenía el ticket.
-  - Es un cambio **uno por uno**: entran en la promoción tantos productos nuevos como unidades de la promo se devuelven (los más caros). Si se lleva más, los de más se cobran a precio completo.
-
-  El ticket tiene que haber tenido un 2x1 o un 3x2. Si se juntan varios tickets, tienen que ser de la misma promoción.
+  Algunas reglas más:
+  - Vale solo para los productos que **entraron** en la promoción. En un 2x1 con tres productos, el tercero (que pagó entero) se cambia como una compra común: vale su precio de lista.
+  - Si devuelve varios productos de la promoción, cada uno se empareja **uno a uno** con lo que se lleva: el devuelto más caro con el producto nuevo más caro que estaba en la promo, y así. Los que no tienen pareja valen el 50%, el 66% o lo que pagó.
+  - Si devuelve **todos** los productos de la promoción y se lleva **menos** productos de los que devolvió, se le reconoce como máximo **lo que pagó**. *Ejemplo:* devuelve los dos del 2x1 de arriba y se lleva uno solo de $52.000: se le reconocen $40.000 y paga $12.000.
+  - Lo que se lleva se cobra a **precio de lista**, sin las promociones que haya ese día.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
 ### El autorizador del cambio por falla
@@ -303,7 +301,7 @@ No. Las ventas confirmadas solo se pueden anular y volver a registrar.
 Solo si el turno de ayer sigue abierto (no se cerró). Si ya se cerró el turno, esa venta solo la puede anular una supervisora o el dueño desde la computadora.
 
 **¿Qué pasa si el cambio de un producto tarda varios días y el precio subió?**
-Para cambio común y de promoción no importa: lo del ticket se toma al precio de lista **del día de la compra original** (en el de promoción, lo nuevo va a su precio actual al rearmar la promo). Para cambio por falla y gift card física sí importa, porque ahí se usa el precio **actual**.
+Para cambio común no importa: lo del ticket se toma al precio de lista **del día de la compra original** (o un porcentaje de ese precio, si se compró en una promoción). Lo nuevo sí va a su precio actual. Para cambio por falla y gift card física importa, porque ahí lo devuelto se valúa con el precio **actual**.
 
 **¿Por qué en la computadora el código se revisa apenas lo agrego?**
 Para avisarte en el momento si no existe, si ya se usó, o si esos productos ya se cambiaron antes o el ticket pasó el plazo. Antes recién te enterabas al tocar "Iniciar".
