@@ -630,6 +630,7 @@ def listar_stock(
     categoria_id: int | None = None,
     proveedor_id: int | None = None,
     busqueda: str | None = None,
+    variante_id: int | None = None,
     solo_bajo_minimo: bool = False,
     incluir_sin_stock: bool = True,
     sin_stock_solo_si_hay_en_otros: bool = False,
@@ -678,6 +679,11 @@ def listar_stock(
         # Si un vendedor pide otra ubicación, el scope ya la descartó arriba;
         # este filtro solo acota dentro de lo que puede ver.
         consulta = consulta.where(Stock.punto_de_venta_id == punto_de_venta_id)
+    if variante_id is not None:
+        # El stock de UN artículo puntual (ej. el que se carga en un remito):
+        # sin esto el cliente tendría que buscarlo dentro de una página, y si
+        # no cae en la primera lo daría por cero.
+        consulta = consulta.where(Stock.variante_id == variante_id)
     if categoria_id is not None:
         from app.services.categorias import rama_de_ids
 
@@ -805,6 +811,20 @@ def alertas(db: Session, scope: DeviceScope, limite: int = 200) -> list[Stock]:
         .limit(limite)
     )
     return list(db.execute(consulta).unique().scalars().all())
+
+
+def cantidad_alertas(db: Session, scope: DeviceScope) -> int:
+    """Cuántas alertas hay en total (mismo criterio que `alertas`, sin tope)."""
+    consulta = _consulta_base(scope).where(bajo_minimo_sql()).order_by(None)
+    return db.execute(select(func.count()).select_from(consulta.subquery())).scalar_one()
+
+
+def unidades(db: Session, scope: DeviceScope) -> int:
+    """Unidades en stock de todo lo visible, sumadas en la base (no una página)."""
+    consulta = _consulta_base(scope).with_only_columns(
+        func.coalesce(func.sum(Stock.cantidad), 0)
+    )
+    return int(db.execute(consulta.order_by(None)).scalar_one())
 
 
 def consulta_cruzada(

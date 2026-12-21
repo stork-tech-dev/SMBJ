@@ -65,6 +65,9 @@ def listar(
     busqueda: str | None = Query(
         default=None, description="Código de etiqueta, SKU o parte de la descripción"
     ),
+    variante_id: int | None = Query(
+        default=None, description="Solo el stock de esa variante (una fila por ubicación)"
+    ),
     solo_bajo_minimo: bool = Query(default=False),
     incluir_sin_stock: bool = Query(default=True),
     sin_stock_solo_si_hay_en_otros: bool = Query(
@@ -110,6 +113,7 @@ def listar(
         categoria_id=categoria_id,
         proveedor_id=proveedor_id,
         busqueda=busqueda,
+        variante_id=variante_id,
         solo_bajo_minimo=solo_bajo_minimo,
         incluir_sin_stock=incluir_sin_stock,
         sin_stock_solo_si_hay_en_otros=sin_stock_solo_si_hay_en_otros,
@@ -346,11 +350,13 @@ def resumen(
     _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
 ):
     """Cuántas filas, cuántas unidades, cuántas alertas y cuánto vale."""
-    filas, total = servicio.listar_stock(db, scope, tamano=200)
+    # Todo sumado y contado en la base: antes salía de las primeras 200
+    # filas y hasta 500 alertas, y con miles de filas daba de menos.
+    _, total = servicio.listar_stock(db, scope, tamano=1)
     return ResumenStock(
         filas=total,
-        unidades=sum(f.cantidad for f in filas),
-        alertas=len(servicio.alertas(db, scope, limite=500)),
+        unidades=servicio.unidades(db, scope),
+        alertas=servicio.cantidad_alertas(db, scope),
         valorizado=Decimal(servicio.valorizado(db, scope)),
     )
 

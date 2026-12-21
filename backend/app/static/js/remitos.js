@@ -248,9 +248,14 @@ function abmRemitos({ puntoFijo = null } = {}) {
         },
 
         /** Cuánto hay de esa variante en el origen elegido. */
+        /* El stock de ESA variante en el origen. Va filtrado por variante:
+           sin el filtro llegaba solo la primera página del local y todo lo
+           que no estuviera ahí se tomaba como 0. */
         async stockEnOrigen(varianteId) {
             const params = new URLSearchParams({
                 punto_de_venta_id: this.alta.punto_venta_origen_id,
+                variante_id: varianteId,
+                tamano: 1,
             });
             const resp = await fetch('/api/v1/stock?' + params, {
                 credentials: 'same-origin',

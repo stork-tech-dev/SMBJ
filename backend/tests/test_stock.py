@@ -2024,3 +2024,79 @@ def test_todos_los_locales_con_categoria_padre_trae_sus_subcategorias(
         todos_los_locales=True, categoria_id=aros.id,
     )
     assert {f.variante_id for f in filas} == {variantes["Aro de plata"].id}
+
+
+# ============================================================================
+# CONSULTAS QUE NO PUEDEN QUEDARSE CON LA PRIMERA PÁGINA
+# ============================================================================
+
+
+def _otra_variante(db, autor, variante, descripcion):
+    """Otro producto de la misma categoría y proveedor que `variante`."""
+    producto = servicio_productos.crear_producto(
+        db, autor,
+        categoria_id=variante.producto.categoria_id,
+        proveedor_id=variante.producto.proveedor_id,
+        precio_usd=Decimal("10"),
+        descripcion=descripcion,
+    )
+    db.flush()
+    return producto.variantes[0]
+
+
+def _ingresar(db, autor, variante_id, cantidad, punto_id):
+    servicio.aplicar_movimiento(
+        db, autor,
+        tipo=TipoMovimiento.INGRESO_PROVEEDOR,
+        variante_id=variante_id,
+        cantidad=cantidad,
+        punto_venta_destino_id=punto_id,
+    )
+
+
+def test_api_stock_filtra_por_variante_aunque_no_este_en_la_primera_pagina(
+    client, db, autor, variante, cd,
+):
+    """
+    El remito pregunta el stock de UN artículo en el origen. Antes pedía la
+    primera página del local y, si el artículo no estaba ahí, lo daba por 0.
+    """
+    primera = _otra_variante(db, autor, variante, "Aaa primero en el orden")
+    _ingresar(db, autor, primera.id, 3, cd.id)
+    _ingresar(db, autor, variante.id, 7, cd.id)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    # Sin filtro, la página de 1 trae otra cosa: es lo que fallaba.
+    sin_filtro = client.get(
+        "/api/v1/stock", params={"punto_de_venta_id": cd.id, "tamano": 1}
+    ).json()
+    assert sin_filtro["resultados"][0]["variante"]["id"] == primera.id
+
+    datos = client.get(
+        "/api/v1/stock",
+        params={"punto_de_venta_id": cd.id, "variante_id": variante.id, "tamano": 1},
+    ).json()
+    assert datos["total"] == 1
+    assert datos["resultados"][0]["variante"]["id"] == variante.id
+    assert datos["resultados"][0]["cantidad"] == 7
+
+
+def test_el_resumen_suma_y_cuenta_todo_no_una_pagina(client, db, autor, variante, cd, local):
+    """Unidades y alertas salen de la base, no de las primeras filas."""
+    otra = _otra_variante(db, autor, variante, "Otra zapatilla")
+    _ingresar(db, autor, variante.id, 7, cd.id)
+    _ingresar(db, autor, otra.id, 4, cd.id)
+    _ingresar(db, autor, otra.id, 2, local.id)
+    servicio.definir_minimos(db, autor, otra.id, stock_minimo_cd=10)
+    db.commit()
+
+    assert servicio.unidades(db, LIBRE) == 13
+    assert servicio.cantidad_alertas(db, LIBRE) == len(servicio.alertas(db, LIBRE))
+
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    resumen = client.get("/api/v1/stock/resumen").json()
+    filas, total = servicio.listar_stock(db, LIBRE, tamano=None)
+    assert resumen["filas"] == total
+    assert resumen["unidades"] == sum(f.cantidad for f in filas) == 13
+    assert resumen["alertas"] == len(servicio.alertas(db, LIBRE, limite=500)) >= 1

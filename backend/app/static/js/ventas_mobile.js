@@ -1054,14 +1054,22 @@ function anularVenta(puntoDeVentaId) {
                     return;
                 }
 
-                const params = new URLSearchParams({
-                    punto_de_venta_id: this.puntoDeVentaId,
-                    estado: 'confirmada',
-                    fecha_desde: this.turno.fecha_apertura.slice(0, 10),
-                    tamano: 50,
-                });
-                const datos = await pedir(`${API_VENTAS}?${params}`);
-                this.ventas = datos.resultados;
+                // Todas las páginas: en un turno con muchas ventas, quedarse
+                // con la primera dejaba las más viejas sin poder anularse.
+                const ventas = [];
+                for (let pagina = 1; ; pagina += 1) {
+                    const params = new URLSearchParams({
+                        punto_de_venta_id: this.puntoDeVentaId,
+                        estado: 'confirmada',
+                        fecha_desde: this.turno.fecha_apertura.slice(0, 10),
+                        pagina,
+                        tamano: 200,
+                    });
+                    const datos = await pedir(`${API_VENTAS}?${params}`);
+                    ventas.push(...datos.resultados);
+                    if (!datos.resultados.length || ventas.length >= datos.total) break;
+                }
+                this.ventas = ventas;
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {
