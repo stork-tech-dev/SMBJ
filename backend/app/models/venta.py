@@ -214,6 +214,13 @@ class Venta(Base):
     dispositivo_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("dispositivos.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    # El turno en el que se COBRÓ, fijado al confirmar (NULL mientras está en
+    # curso). No se deduce de `created_at`: un carrito que quedó abierto al
+    # cerrar la caja y se cobra en el turno siguiente es plata de ESE turno,
+    # no del que ya se arqueó.
+    turno_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("turnos.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     estado: Mapped[EstadoVenta] = mapped_column(
         _enum(EstadoVenta, "estado_venta"),

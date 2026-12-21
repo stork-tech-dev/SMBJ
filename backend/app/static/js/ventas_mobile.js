@@ -1061,7 +1061,9 @@ function anularVenta(puntoDeVentaId) {
                     const params = new URLSearchParams({
                         punto_de_venta_id: this.puntoDeVentaId,
                         estado: 'confirmada',
-                        fecha_desde: this.turno.fecha_apertura.slice(0, 10),
+                        // Las cobradas en este turno, aunque el carrito se
+                        // haya abierto en el anterior.
+                        turno_id: this.turno.id,
                         pagina,
                         tamano: 200,
                     });

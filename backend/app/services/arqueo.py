@@ -54,19 +54,20 @@ def _pagos_del_turno(turno: Turno, db: Session) -> dict[int, Decimal]:
     """
     Suma los pagos de ventas confirmadas del turno por medio_de_pago_id.
     Retorna {medio_de_pago_id: monto_total}.
+
+    Por `Venta.turno_id` (el turno del cobro) y no por la franja horaria de
+    `created_at`: un carrito abierto antes del cierre y cobrado después es
+    plata del turno nuevo.
     """
     stmt = (
         select(VentaPago.medio_de_pago_id, func.sum(VentaPago.monto_total))
         .join(Venta, Venta.id == VentaPago.venta_id)
         .where(
-            Venta.punto_de_venta_id == turno.punto_de_venta_id,
+            Venta.turno_id == turno.id,
             Venta.estado == EstadoVenta.CONFIRMADA,
-            Venta.created_at >= turno.fecha_apertura,
         )
         .group_by(VentaPago.medio_de_pago_id)
     )
-    if turno.fecha_cierre:
-        stmt = stmt.where(Venta.created_at <= turno.fecha_cierre)
 
     rows = db.execute(stmt).all()
     return {row[0]: row[1] or Decimal("0") for row in rows}

@@ -291,20 +291,19 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
 def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     """
     Un movimiento por pago de venta confirmada o anulada del turno. Mismo
-    criterio que el arqueo (`arqueo._pagos_del_turno`): ventas del local
-    entre la apertura y el cierre (o hasta ahora si sigue abierto).
+    criterio que el arqueo (`arqueo._pagos_del_turno`): las ventas cobradas
+    en este turno (`Venta.turno_id`).
 
     Las anuladas aparecen, pero sin sumar: la anulación no borra la venta, y
     si desapareciera de la lista nadie podría ver en la caja que existió y
     se anuló. El arqueo tampoco la cuenta, así que los totales cuadran igual.
     """
+    # Por el turno en que se cobró (`Venta.turno_id`), no por la hora en que
+    # se abrió el carrito: es el mismo criterio que el arqueo.
     condicion = and_(
-        Venta.punto_de_venta_id == turno.punto_de_venta_id,
+        Venta.turno_id == turno.id,
         Venta.estado.in_([EstadoVenta.CONFIRMADA, EstadoVenta.ANULADA]),
-        Venta.created_at >= turno.fecha_apertura,
     )
-    if turno.fecha_cierre is not None:
-        condicion = and_(condicion, Venta.created_at <= turno.fecha_cierre)
     filas = db.execute(
         select(Venta.id, Venta.created_at, Venta.numero, Venta.estado, MedioDePago.nombre,
                VentaPago.monto_total, VentaPago.sena_id, Cliente, Usuario.username)

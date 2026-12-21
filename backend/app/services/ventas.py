@@ -212,6 +212,7 @@ def listar_ventas(
     total_hasta: Decimal | None = None,
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
+    turno_id: int | None = None,
     pagina: int = 1,
     tamano: int = 50,
 ) -> tuple[list[Venta], int]:
@@ -259,6 +260,8 @@ def listar_ventas(
         consulta = consulta.where(func.date(Venta.created_at) >= fecha_desde)
     if fecha_hasta is not None:
         consulta = consulta.where(func.date(Venta.created_at) <= fecha_hasta)
+    if turno_id is not None:
+        consulta = consulta.where(Venta.turno_id == turno_id)
 
     total = db.execute(select(func.count()).select_from(consulta.subquery())).scalar_one()
 
@@ -1222,7 +1225,7 @@ def confirmar_venta(
 
     # Exige el turno abierto hoy: un turno del día anterior sin cerrar, o
     # uno cerrado mientras la venta estaba en curso, bloquean el cobro.
-    turno_para_operar(venta.punto_de_venta_id, db)
+    turno = turno_para_operar(venta.punto_de_venta_id, db)
 
     if not venta.items:
         raise ReglaDeNegocio("No se puede confirmar una venta sin productos")
@@ -1286,6 +1289,9 @@ def confirmar_venta(
 
     # ---- Cierre ----------------------------------------------------------
     venta.codigo_cambio = generar_codigo_cambio(db)
+    # La venta es del turno en que se cobra, aunque el carrito se haya
+    # abierto en uno anterior.
+    venta.turno_id = turno.id
     venta.estado = EstadoVenta.CONFIRMADA
     venta.updated_at = ahora_db()
     db.flush()
@@ -1451,7 +1457,7 @@ def anular_venta(
 
     if autor.rol is not None and autor.rol.nombre == ROL_VENDEDOR:
         turno_activo = obtener_turno_activo(venta.punto_de_venta_id, db)
-        if turno_activo is None or venta.created_at < turno_activo.fecha_apertura:
+        if turno_activo is None or venta.turno_id != turno_activo.id:
             raise ReglaDeNegocio(
                 f"La venta {venta.numero} no pertenece al turno abierto de este "
                 "local: un Vendedor solo puede anular ventas del turno activo."
@@ -1778,9 +1784,8 @@ def resumen_diario_consolidado(
     tienen que poder controlarse por separado, que es justamente para lo
     que sirve este reporte.
 
-    Las ventas de cada turno son las CONFIRMADAS de su mismo local dentro
-    de su franja horaria (`fecha_apertura`..`fecha_cierre`, o hasta ahora si
-    todavía está abierto) — el mismo criterio que ya usa el arqueo de caja
+    Las ventas de cada turno son las CONFIRMADAS que se cobraron en él
+    (`Venta.turno_id`) — el mismo criterio que ya usa el arqueo de caja
     (`_pagos_del_turno` en `services/arqueo.py`), para que este reporte
     cuadre con lo que la vendedora arqueó al cerrar.
 
@@ -1789,10 +1794,8 @@ def resumen_diario_consolidado(
     el control de cierres.
     """
     condicion_venta = and_(
-        Venta.punto_de_venta_id == Turno.punto_de_venta_id,
+        Venta.turno_id == Turno.id,
         Venta.estado == EstadoVenta.CONFIRMADA,
-        Venta.created_at >= Turno.fecha_apertura,
-        or_(Turno.fecha_cierre.is_(None), Venta.created_at <= Turno.fecha_cierre),
     )
 
     consulta = (

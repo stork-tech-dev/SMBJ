@@ -122,6 +122,9 @@ def listar(
     total_hasta: Decimal | None = Query(default=None),
     fecha_desde: date | None = Query(default=None),
     fecha_hasta: date | None = Query(default=None),
+    turno_id: int | None = Query(
+        default=None, description="Las ventas cobradas en ese turno"
+    ),
     pagina: int = Query(default=1, ge=1),
     tamano: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -146,6 +149,7 @@ def listar(
         total_hasta=total_hasta,
         fecha_desde=fecha_desde,
         fecha_hasta=fecha_hasta,
+        turno_id=turno_id,
         pagina=pagina,
         tamano=tamano,
     )

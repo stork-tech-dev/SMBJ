@@ -463,3 +463,75 @@ def test_sena_es_informativa_en_el_cierre(db, autor, local):
     assert item_sena.es_informativo is True
     assert item_sena.monto_declarado == item_sena.monto_esperado
     assert arqueo.diferencia == Decimal("0")
+
+
+def test_una_venta_abierta_al_cerrar_la_caja_cuenta_en_el_turno_en_que_se_cobra(
+    db, autor, local, dispositivo, crear_variante, con_stock, crear_usuario,
+):
+    """
+    El carrito quedó abierto al cerrar el turno y se cobró en el siguiente:
+    la plata es del turno nuevo. Antes se asignaba por la hora en que se
+    abrió el carrito y caía en el turno ya cerrado.
+    """
+    from datetime import date
+
+    from app.core.permisos import ROL_VENDEDOR
+    from app.services import reportes_caja as servicio_reportes_caja
+
+    tarjeta = _medio(db, "Tarjeta de Crédito")
+    variante = crear_variante("Anillo", "1000")
+    con_stock(variante, 5)
+
+    turno_1 = _turno(db, autor, local)
+    venta = servicio_ventas.iniciar_venta(db, autor, dispositivo, LIBRE)
+    servicio_ventas.agregar_item(db, autor, venta, variante_id=variante.id)
+    assert venta.turno_id is None  # en curso: todavía no es de ningún turno
+
+    esperado_1 = servicio_arqueo.calcular_esperado(turno_1.id, db)
+    servicio_arqueo.registrar_arqueo(
+        turno_id=turno_1.id,
+        items_declarados=[
+            {**i, "monto_declarado": i["monto_esperado"]} for i in esperado_1["items"]
+        ],
+        total_declarado=esperado_1["total_esperado"],
+        usuario_id=autor.id,
+        db=db,
+    )
+
+    turno_2 = _turno(db, autor, local)
+    servicio_ventas.registrar_pagos(
+        db, autor, venta, [{"medio_de_pago_id": tarjeta.id, "monto": Decimal("1000")}]
+    )
+    servicio_ventas.confirmar_venta(db, autor, venta, LIBRE)
+
+    assert venta.turno_id == turno_2.id
+
+    def tarjetas(turno):
+        montos = {
+            i["medio_nombre"]: i["monto_esperado"]
+            for i in servicio_arqueo.calcular_esperado(turno.id, db)["items"]
+        }
+        return montos[servicio_arqueo.GRUPO_TARJETAS]
+
+    assert tarjetas(turno_1) == Decimal("0")
+    assert tarjetas(turno_2) == Decimal("1000")
+
+    # El reporte de caja y el resumen diario, con el mismo criterio.
+    assert servicio_reportes_caja._ventas_del_turno(db, turno_1) == []
+    assert [m["venta_id"] for m in servicio_reportes_caja._ventas_del_turno(db, turno_2)] == [
+        venta.id
+    ]
+    por_turno = {
+        f["turno_id"]: f["cantidad_ventas"]
+        for f in servicio_ventas.resumen_diario_consolidado(db, date.today())
+    }
+    assert por_turno == {turno_1.id: 0, turno_2.id: 1}
+
+    # El listado por turno (lo que usa "Anular venta" del celular).
+    assert servicio_ventas.listar_ventas(db, LIBRE, turno_id=turno_1.id)[1] == 0
+    assert servicio_ventas.listar_ventas(db, LIBRE, turno_id=turno_2.id)[1] == 1
+
+    # Y una vendedora la puede anular desde el turno en que se cobró.
+    vendedora = crear_usuario("vende", ROL_VENDEDOR)
+    servicio_ventas.anular_venta(db, vendedora, venta, motivo="Se equivocó de talle")
+    assert venta.estado.value == "anulada"

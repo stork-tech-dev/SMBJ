@@ -324,6 +324,8 @@ class VentaResumen(BaseModel):
     codigo_cambio_activo: bool
     puntos_acumulados: int
     created_at: datetime
+    # Turno en el que se cobró; NULL mientras está en curso.
+    turno_id: int | None = None
     cliente: ClienteResumen | None
     punto_de_venta: PuntoResumen
     usuario_id: int
