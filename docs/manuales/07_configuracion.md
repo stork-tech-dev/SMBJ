@@ -58,9 +58,11 @@ En el listado de medios de pago, hacé clic en **"Ver planes"** del medio corres
 
 > El recargo al cliente y el costo del medio son dos campos distintos. El costo del medio es solo informativo — no se suma al precio de la venta.
 
+> **Importante:** si un medio de pago tiene planes cargados, al cobrar una venta con ese medio **hay que elegir uno de sus planes**: ya no aparece la opción "Un pago". Si querés que se pueda cobrar en un solo pago con ese medio (por ejemplo, la tarjeta de crédito), cargale un plan de **1 cuota** sin recargo.
+
 ### Desactivar un plan
 
-Los planes no se borran. Desactivalos con el switch de Estado. Un plan inactivo no aparece en el punto de venta.
+Los planes no se borran. Desactivalos con el switch de Estado. Un plan inactivo no aparece en el punto de venta. Si un medio queda sin ningún plan activo, se vuelve a cobrar en un pago, sin elegir plan.
 
 ---
 

@@ -90,7 +90,7 @@ Si tenés permiso:
 1. En el carrito, tocá **"Cerrar Venta"**.
 2. **Cliente** (opcional): buscalo por DNI, nombre o email. Si no está cargado, tocá **"+ Cliente nuevo"**, completá **apellido, nombre, email y DNI** (obligatorios) y, si los tenés, fecha de nacimiento y teléfono, y tocá **"Guardar y asociar"**: queda dado de alta y asociado a la venta, sin salir del cobro.
 3. Seleccioná el medio de pago (efectivo, tarjeta, transferencia, etc.).
-4. Si el pago es en cuotas, elegí el plan.
+4. Si el medio de pago tiene **planes de cuotas** cargados (por ejemplo, una tarjeta de crédito), aparecen solo esos planes y **hay que elegir uno**: sin plan no se puede confirmar la venta. Si el medio tiene un solo plan, ya viene elegido. Si ninguno de sus planes sirve para ese monto (porque piden un monto mínimo mayor), el sistema avisa y hay que cobrar con otro medio.
 5. Si usás señas, podés aplicar el saldo disponible del cliente.
 6. Ingresá el monto para cada medio si la venta es mixta.
 7. Tocá **"Confirmar venta"**.
