@@ -90,6 +90,10 @@ Accedé desde: **Gestión de Stock → Movimientos**.
 
 > Los motivos de baja se configuran desde **Configuración → Motivos de baja**.
 
+> **Quién da de baja:** solo quien tiene el permiso **"Baja de stock"**. La vendedora **nunca da de baja**: lo que está fallado o se perdió lo manda al depósito con un remito, y el depósito decide. Sin ese permiso, la pantalla de stock mínimo y bajas no se abre (vuelve al inicio con el aviso *"No tenés permiso para entrar a esta pantalla"*) y el servidor rechaza la baja aunque se intente por otro camino.
+
+> **Ingresos:** registrar un ingreso de mercadería del proveedor pide permiso de **Compras**. La mercadería entra al sistema por una compra, no desde un local.
+
 ---
 
 ## Mínimos de stock
@@ -131,9 +135,11 @@ Se genera una auditoría en estado **"En curso"** con todos los artículos del l
 
 ### Cerrar la auditoría
 
-1. Cuando terminaste de contar todos los artículos, hacé clic en **"Cerrar auditoría"**.
-2. El sistema muestra las diferencias entre el stock del sistema y el contado.
-3. Confirmá el cierre. Las diferencias quedan registradas pero **no ajustan el stock automáticamente** — los ajustes se hacen con movimientos de ingreso o baja.
+1. Cuando terminaste de contar todos los artículos, hacé clic en **"Finalizar conteo"**.
+2. El sistema muestra cuántos códigos tienen diferencia entre el stock del sistema y lo contado.
+3. Confirmá el cierre. **El stock se ajusta a lo contado** y ya no se pueden cargar más códigos.
+
+> **Quién cierra:** contar lo puede hacer quien tiene **"Auditoría de inventario"** (por ejemplo, la vendedora). Pero cerrar el conteo ajusta el stock —también lo baja—, así que lo hace quien tiene **"Aprobación de auditoría de inventario"**: el depósito (Distribución), el Dueño o la Cuenta Maestra. Quien solo cuenta ve el aviso *"El conteo lo cierra el depósito, que ajusta el stock"* en lugar del botón.
 
 ### Exportar resultados
 
@@ -209,7 +215,7 @@ El stock vuelve automáticamente al local donde se realizó la venta.
 Sí, los remitos funcionan entre cualquier par de locales, incluido el Centro de Distribución.
 
 **¿La auditoría ajusta el stock automáticamente?**
-No. La auditoría solo registra diferencias. Los ajustes se hacen manualmente con movimientos de ingreso o baja según corresponda.
+Sí, al cerrarla: el stock de cada código contado queda igual a lo contado. Por eso el cierre lo hace quien tiene el permiso de **Aprobación de auditoría de inventario**, y no quien contó.
 
 **¿Qué significa "Con diferencia" en un remito?**
 Que la cantidad recibida no coincide con la enviada. Queda registrado para revisión del dueño o supervisor.

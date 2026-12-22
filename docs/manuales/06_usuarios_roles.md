@@ -198,6 +198,15 @@ El rol nuevo arranca **sin ningún permiso**. Hay que configurarlos antes de asi
 3. Activá los permisos que debe tener el rol.
 4. Hacé clic en **"Guardar"**.
 
+**Cómo se leen los permisos:**
+
+- **Cada recurso se decide por su propia casilla.** Tener el permiso general de un módulo no habilita sus recursos. Por ejemplo, la vendedora tiene **"Stock: crear"** para mandar remitos, y eso **no** la habilita a dar de baja: para eso hace falta **"Baja de stock: crear"**, que el Vendedor no tiene (la vendedora nunca da de baja; lo fallado lo manda al depósito).
+- **El servidor controla cada permiso.** Esconder un botón no alcanza: si alguien intenta hacer algo sin permiso, por la pantalla o directo contra el sistema, se le rechaza.
+- **Las pantallas tampoco se abren sin permiso.** Quien escribe la dirección de una pantalla que no le corresponde vuelve al inicio con el aviso *"No tenés permiso para entrar a esta pantalla"*.
+- **El rol Vendedor solo usa la versión de celular**: inicio, venta, consulta de stock, anulaciones, caja, señas, remitos, cambios y cierre de turno. Aunque tenga permiso de ver ventas, productos o stock (lo necesita para que el celular funcione), no entra a las pantallas de escritorio como Reportes, el listado de Productos o los resúmenes de ventas: vuelve a su inicio con el aviso. Lo mismo vale si alguien pide los datos directo al sistema (por ejemplo, el listado completo de clientes): al perfil Vendedor solo le responde lo que usa el celular, como el buscador de clientes al cobrar.
+- **Cerrar una auditoría de inventario** pide **"Aprobación de auditoría de inventario"**, aparte de contar.
+- Los **reportes** se habilitan con **"Reportes: ver"**. Ya no hay casillas por reporte suelto: no las controlaba nadie.
+
 ### Desactivar un rol
 
 Los roles no se pueden borrar si tienen usuarios asignados. Se desactivan para que no se puedan asignar a nuevos usuarios.
