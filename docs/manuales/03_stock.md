@@ -172,7 +172,7 @@ Un remito armado queda en estado **"Pendiente"** hasta que se despacha (la merca
 
 1. En el listado, buscá el remito en estado "Pendiente".
 2. Hacé clic en **"Despachar"**.
-3. El sistema genera el PDF del remito para imprimir y enviar con la mercadería.
+3. El sistema genera el PDF del remito para imprimir y enviar con la mercadería. Se puede reimprimir cuando haga falta, también meses después: el PDF se arma en el momento con los datos del remito, así que nunca se pierde. Una vez recibido, incluye lo recibido y quién lo recibió.
 
 #### Confirmar la recepción (destino)
 
