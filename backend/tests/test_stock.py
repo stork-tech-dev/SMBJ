@@ -687,8 +687,44 @@ def test_despachar_genera_el_pdf_y_no_mueve_stock(db, autor, con_stock, cd, loca
     db.flush()
 
     assert remito.estado == EstadoRemito.EN_CAMINO
-    assert remito.pdf_url and remito.pdf_url.endswith(f"{remito.numero}.pdf")
+    # El PDF no es un archivo: es el endpoint que lo arma al pedirlo.
+    assert remito.pdf_url == f"/api/v1/remitos/{remito.id}/pdf"
     assert servicio.cantidad_en(db, con_stock.id, cd.id) == en_cd
+
+
+def test_el_pdf_del_remito_se_arma_al_pedirlo_sin_archivo_en_disco(
+    client, db, autor, con_stock, cd, local,
+):
+    """
+    En Railway el disco se rehace en cada deploy: el PDF de un remito viejo
+    tiene que poder bajarse igual, y nunca quedar como archivo en /static.
+    """
+    from pathlib import Path
+
+    estaticos = Path(servicio_remitos.__file__).resolve().parents[1] / "static" / "remitos"
+
+    def archivos():
+        return {(a.name, a.stat().st_mtime) for a in estaticos.glob("*")} if estaticos.exists() else set()
+
+    antes = archivos()
+    remito = servicio_remitos.crear_remito(
+        db, autor, LIBRE,
+        punto_venta_origen_id=cd.id,
+        punto_venta_destino_id=local.id,
+        items=[{"variante_id": con_stock.id, "cantidad": 3}],
+    )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.get(f"/api/v1/remitos/{remito.id}/pdf")
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.content.startswith(b"%PDF")
+    assert remito.numero in resp.headers["content-disposition"]
+
+    # Ni al despachar ni al bajarlo se escribió nada en /static/remitos.
+    assert archivos() == antes
 
 
 # ============================================================================

@@ -8,10 +8,9 @@ sin que nadie del otro lado cuente nada.
 """
 
 from datetime import datetime
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -229,7 +228,8 @@ def confirmar(
 
 @router.get(
     "/{remito_id}/pdf",
-    response_class=FileResponse,
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
     summary="Descargar o reimprimir el PDF",
 )
 def pdf(
@@ -239,12 +239,12 @@ def pdf(
     _=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     """
-    Devuelve el PDF que se generó al despachar, sin rearmarlo: el papel que
-    acompañó la carga tiene que poder reimprimirse igual meses después.
+    El PDF del remito, armado en el momento con los datos de la base (ver
+    `reports/remito_pdf.py`): sirve igual para un remito de hace meses o de
+    antes del último deploy, sin depender de un archivo en el disco.
 
-    Va por endpoint y no como link directo al `/static` para que respete el
-    permiso y el aislamiento por dispositivo: el archivo servido en crudo
-    sería legible por cualquiera que adivine el número.
+    Respeta el permiso y el aislamiento por dispositivo: un remito de otro
+    local no se descarga.
     """
     try:
         remito = servicio.obtener_remito(db, remito_id)
@@ -259,16 +259,10 @@ def pdf(
             detail=f"El remito {remito.numero} todavía no se despachó: no tiene PDF",
         )
 
-    # La URL guardada es relativa a /static; el archivo vive en app/static.
-    archivo = Path(__file__).resolve().parents[2] / "static" / Path(remito.pdf_url).relative_to(
-        "/static"
-    )
-    if not archivo.exists():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="El archivo del remito no está en el disco del servidor",
-        )
+    from app.reports.remito_pdf import pdf_del_remito
 
-    return FileResponse(
-        archivo, media_type="application/pdf", filename=f"{remito.numero}.pdf"
+    return Response(
+        content=pdf_del_remito(db, remito),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{remito.numero}.pdf"'},
     )

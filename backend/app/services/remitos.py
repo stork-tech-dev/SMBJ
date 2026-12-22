@@ -221,12 +221,11 @@ def despachar(
     remito.estado = EstadoRemito.EN_CAMINO
     remito.updated_at = ahora_db()
 
-    # El PDF se genera acá y se guarda: el que viajó con la mercadería tiene
-    # que poder reimprimirse igual meses después, aunque los precios o los
-    # nombres hayan cambiado desde entonces.
-    from app.reports.remito_pdf import generar_pdf_remito
+    # Desde el despacho el remito tiene PDF. No se guarda un archivo: se
+    # arma al pedirlo (ver `reports/remito_pdf.py`).
+    from app.reports.remito_pdf import url_del_pdf
 
-    remito.pdf_url = generar_pdf_remito(db, remito)
+    remito.pdf_url = url_del_pdf(remito)
     db.flush()
 
     registrar_auditoria(
@@ -378,13 +377,8 @@ def confirmar_recepcion(
     remito.updated_at = ahora_db()
     db.flush()
 
-    # Regenerar el PDF para que quede el nombre de quien recibió. El archivo
-    # se sobreescribe en el mismo path: el número no cambia, y guardar dos
-    # versiones no aportaría nada.
-    if remito.pdf_url:
-        from app.reports.remito_pdf import generar_pdf_remito
-        remito.pdf_url = generar_pdf_remito(db, remito)
-        db.flush()
+    # El PDF no se regenera: se arma al pedirlo, así que ya sale con quién
+    # recibió y lo recibido.
 
     registrar_auditoria(
         db,

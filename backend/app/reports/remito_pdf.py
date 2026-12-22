@@ -1,45 +1,33 @@
 """
 PDF del remito, el papel que viaja con la mercadería.
 
-Se genera UNA vez, al despachar, y se guarda en disco. No se rearma en cada
-descarga a propósito: el remito que acompañó la carga es un documento de ese
-momento, y si se reconstruyera con los datos de hoy podría mostrar otros
-precios, otro nombre de local o una descripción corregida. Reimprimir tiene
-que devolver exactamente el mismo papel.
+Se arma EN EL MOMENTO en que se pide, con los datos del remito en la base,
+y no se guarda en disco. Antes se escribía en `app/static/remitos` al
+despachar, y eso tenía dos problemas:
+  - En Railway el disco del servidor se rehace en cada deploy (solo
+    sobrevive el volumen, que es el de las fotos): los PDF de los remitos
+    anteriores desaparecían y no se podían reimprimir.
+  - `/static` se sirve sin sesión: cualquiera que probara números leía el
+    remito, salteando el permiso y el aislamiento por local del endpoint.
+
+Lo que muestra sale del remito: números, códigos, cantidades enviadas y
+recibidas, notas, locales y quién envió y recibió. No hay precios. Los
+nombres (descripción del producto, del local, del usuario) se leen como
+están hoy: un producto renombrado sale con el nombre nuevo, con el mismo
+código y las mismas cantidades.
 
 El HTML se arma con el mismo Jinja2 que las pantallas —una plantilla en
-`templates/reports/`— y WeasyPrint lo convierte (`reports/pdf.py`). Así el
-diseño del documento se edita como cualquier otra vista, sin tocar código
-Python.
+`templates/reports/`— y WeasyPrint lo convierte (`reports/pdf.py`).
 """
-
-from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.reports.pdf import imprimir
 from app.services import configuracion as servicio_configuracion
 
-# Mismo criterio que las fotos de producto (`producto_fotos.py`): la ruta se
-# resuelve desde este archivo y no relativa al CWD, porque una ruta relativa
-# que falla lo hace en silencio. El directorio lo sirve el StaticFiles que
-# monta main.py.
-_DIRECTORIO = Path(__file__).resolve().parents[1] / "static" / "remitos"
-_URL_BASE = "/static/remitos"
-
-
-def generar_pdf_remito(db: Session, remito) -> str:
-    """
-    Escribe el PDF y devuelve su URL relativa, que es lo que se guarda en
-    `remitos.pdf_url`.
-
-    Si el archivo ya existía se sobreescribe: pasa solo si se despacha dos
-    veces el mismo remito, que el service no permite, y es preferible a
-    dejar dos papeles con el mismo número.
-    """
-    _DIRECTORIO.mkdir(parents=True, exist_ok=True)
-
-    pdf = imprimir(
+def pdf_del_remito(db: Session, remito) -> bytes:
+    """El PDF del remito, armado ahora con los datos de la base."""
+    return imprimir(
         "reports/remito.html",
         remito=remito,
         # La letra de la empresa decide el logotipo, igual que en las
@@ -47,7 +35,10 @@ def generar_pdf_remito(db: Session, remito) -> str:
         letra_empresa=servicio_configuracion.letra_empresa(db),
     )
 
-    archivo = _DIRECTORIO / f"{remito.numero}.pdf"
-    archivo.write_bytes(pdf)
 
-    return f"{_URL_BASE}/{archivo.name}"
+def url_del_pdf(remito) -> str:
+    """
+    Lo que se guarda en `remitos.pdf_url` al despachar: el endpoint que lo
+    arma (con permiso y aislamiento por local), no un archivo.
+    """
+    return f"/api/v1/remitos/{remito.id}/pdf"
