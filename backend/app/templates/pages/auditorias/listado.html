@@ -351,6 +351,8 @@
                               :class="conDiferencia(conteo.auditoria) && 'text-danger'"
                               x-text="conDiferencia(conteo.auditoria)"></span> con diferencia
                     </p>
+                    {# Cerrar ajusta el stock: lo hace quien aprueba, no quien cuenta. #}
+                    {% if puede_aprobar_auditoria %}
                     <button type="button" @click="confirmarFinalizar()"
                             :disabled="!(conteo.auditoria?.items || []).length"
                             class="h-boton px-5 rounded-input border-2 border-primary
@@ -358,6 +360,11 @@
                                    hover:bg-primary hover:text-white disabled:opacity-60">
                         Finalizar conteo
                     </button>
+                    {% else %}
+                    <p class="text-sm text-texto-muted">
+                        El conteo lo cierra el depósito, que ajusta el stock.
+                    </p>
+                    {% endif %}
                 </div>
             </div>
         </div>

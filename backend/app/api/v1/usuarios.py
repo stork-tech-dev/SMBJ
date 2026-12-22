@@ -133,7 +133,7 @@ def puntos_de_venta_asignables(
 )
 def autorizadores(
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Alimenta el selector de autorizador del wizard de cambios.

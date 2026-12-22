@@ -285,9 +285,17 @@ def finalizar(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.STOCK, "crear", Recurso.STOCK_AUDITORIA)),
+    autor=Depends(
+        requiere_permiso(Modulo.STOCK, "editar", Recurso.STOCK_AUDITORIA_APROBAR)
+    ),
 ):
-    """Cierra el conteo y genera los ajustes de stock por cada diferencia."""
+    """
+    Cierra el conteo y genera los ajustes de stock por cada diferencia.
+
+    Exige la APROBACIÓN y no el permiso de contar: cerrar ajusta el stock
+    (también lo baja), y el que cuenta no valida su propio conteo. La
+    vendedora cuenta; el depósito decide.
+    """
     try:
         auditoria = servicio.finalizar(
             db, autor, scope, auditoria_id, ip_origen=ip_de_request(request)

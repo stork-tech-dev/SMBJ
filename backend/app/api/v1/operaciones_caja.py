@@ -86,7 +86,7 @@ def efectivo_disponible(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
 ):
     """Declarado antes del POST por claridad; no choca con ninguna ruta con id."""
     try:
@@ -110,7 +110,7 @@ def registrar_retiro(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.CAJA, "crear", Recurso.CAJA_RETIRO)),
+    autor=Depends(requiere_permiso(Modulo.CAJA, "crear", Recurso.CAJA_RETIRO, movil=True)),
 ):
     """
     Valida el monto contra el efectivo disponible y después el código de
@@ -183,7 +183,7 @@ novedades_router = APIRouter(prefix="/novedades-caja", tags=["operaciones-caja"]
 )
 def conceptos_activos(
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
 ):
     """
     Existe aparte del ABM de `/configuracion/conceptos-novedad` porque ese
@@ -207,7 +207,7 @@ def registrar_novedad(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.CAJA, "crear")),
+    autor=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
 ):
     """El tipo (entrada/salida) lo pone el concepto: no viaja en el request."""
     try:
@@ -279,7 +279,7 @@ mercaderia_router = APIRouter(prefix="/retiros-mercaderia", tags=["operaciones-c
 def buscar_empleada(
     q: str = Query(min_length=1),
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.CAJA, "crear")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
 ):
     return servicio_mercaderia.buscar_empleadas(db, q)
 
@@ -294,7 +294,7 @@ def cotizar(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.CAJA, "crear")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
 ):
     from app.services.ventas import buscar_variante
 
@@ -388,7 +388,7 @@ def registrar_retiro_mercaderia(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.CAJA, "crear")),
+    autor=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
 ):
     try:
         retiro = servicio_mercaderia.registrar_retiro(
@@ -456,7 +456,7 @@ joyero_router = APIRouter(prefix="/cobros-joyero", tags=["operaciones-caja"])
 )
 def medios_de_pago(
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
 ):
     """
     Los medios activos, sin la seña y sin planes de cuotas (un cobro de
@@ -487,7 +487,7 @@ def registrar_cobro(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.CAJA, "crear")),
+    autor=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
 ):
     """No acepta plan de cuotas: el request ni siquiera tiene el campo."""
     try:
@@ -556,7 +556,7 @@ def movimientos_del_local(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
 ):
     """
     El reporte "Movimientos de caja por turno" de Reportes de Caja, para la

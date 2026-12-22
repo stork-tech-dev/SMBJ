@@ -190,7 +190,7 @@ def iniciar(
     datos: IniciarCambioRequest,
     request: Request,
     db: Session = Depends(get_db),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Crea un cambio en estado 'pendiente'. Validaciones:
@@ -241,7 +241,7 @@ def agregar_item_devuelto(
     datos: ItemDevueltoRequest,
     request: Request,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     cambio = _obtener(db, cambio_id)
     try:
@@ -305,7 +305,7 @@ def agregar_item_nuevo(
     datos: ItemNuevoRequest,
     request: Request,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     cambio = _obtener(db, cambio_id)
     try:
@@ -331,7 +331,7 @@ def stock_en_cambio(
     cambio_id: int,
     variante_id: int,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Lo que la pantalla consulta ANTES de agregar un producto nuevo: sin
@@ -360,7 +360,7 @@ def stock_en_cambio(
 def ticket(
     codigo: str = Query(..., min_length=1, max_length=20),
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Lo que se compró con ese código de cambio (el producto del retiro de
@@ -389,7 +389,7 @@ def ticket(
 def diferencia(
     cambio_id: int,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     cambio = _obtener(db, cambio_id)
     calculo = servicio.calcular_diferencia(db, cambio)
@@ -405,7 +405,7 @@ def diferencia(
 def medios_de_pago(
     cambio_id: int,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Los mismos que ofrece una venta (activos, sin la seña), con los planes
@@ -430,7 +430,7 @@ def confirmar(
     datos: ConfirmarCambioRequest,
     request: Request,
     db: Session = Depends(get_db),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Mueve el stock, ajusta puntos y genera el código de cambio para los
@@ -493,7 +493,7 @@ def cancelar(
 def obtener(
     cambio_id: int,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     return _respuesta_cambio(_obtener(db, cambio_id))
 

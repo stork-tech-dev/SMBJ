@@ -115,7 +115,7 @@ def _arqueo_to_response(arqueo) -> ArqueoResponse:
 @router.get("/activo", response_model=TurnoResponse | None)
 def turno_activo(
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
     db: Session = Depends(get_db),
 ):
     """Retorna el turno abierto del local actual, o null si no hay."""
@@ -129,7 +129,7 @@ def turno_activo(
 @router.get("/efectivo-cierre-anterior", response_model=EfectivoCierreAnterior)
 def efectivo_cierre_anterior(
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    _=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
     db: Session = Depends(get_db),
 ):
     """
@@ -147,7 +147,7 @@ def abrir_turno(
     body: TurnoAbrirRequest,
     request: Request,
     scope: DeviceScope = Depends(get_device_scope),
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
     db: Session = Depends(get_db),
 ):
     """Abre un nuevo turno en el local del dispositivo actual."""
@@ -172,7 +172,7 @@ def abrir_turno(
 def unirse_a_turno(
     request: Request,
     scope: DeviceScope = Depends(get_device_scope),
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver", movil=True)),
     db: Session = Depends(get_db),
 ):
     """Une al usuario autenticado al turno activo del local."""
@@ -245,7 +245,7 @@ def ver_turno(
 @router.get("/{turno_id}/arqueo/esperado", response_model=ArqueoEsperadoResponse)
 def arqueo_esperado(
     turno_id: int,
-    _=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO)),
+    _=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO, movil=True)),
     db: Session = Depends(get_db),
 ):
     """Calcula el arqueo esperado del turno según los pagos registrados."""
@@ -269,7 +269,7 @@ def registrar_arqueo(
     turno_id: int,
     body: ArqueoRegistrarRequest,
     request: Request,
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO)),
+    usuario=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO, movil=True)),
     db: Session = Depends(get_db),
 ):
     """Registra el arqueo declarado por el usuario al cerrar el turno."""

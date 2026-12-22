@@ -12,7 +12,7 @@ Este archivo define:
 from enum import Enum
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -40,18 +40,11 @@ class Modulo(str, Enum):
 
 
 class Recurso(str, Enum):
-    # Reportes específicos (acceso granular dentro del módulo REPORTES)
-    REPORTE_VENTAS_DIARIAS = "reporte.ventas_diarias"
-    REPORTE_VENTAS_POR_PERIODO = "reporte.ventas_por_periodo"
-    REPORTE_STOCK = "reporte.stock"
-    REPORTE_STOCK_PVENTA = "reporte.stock_pventa"
-    REPORTE_RANKING_CLIENTES = "reporte.ranking_clientes"
-    REPORTE_RANKING_PRODUCTOS = "reporte.ranking_productos"
-    REPORTE_DEUDA_CLIENTES = "reporte.deuda_clientes"
-    REPORTE_DEUDA_PROVEEDORES = "reporte.deuda_proveedores"
-
-    # Operaciones específicas de otros módulos
-    PRECIO_CAMBIO_MASIVO = "precio.cambio_masivo"
+    # Operaciones específicas dentro de un módulo. Cada recurso existe
+    # porque un endpoint lo exige: uno que nadie exige mostraría en la
+    # pantalla de roles una casilla que no hace nada (así estaban los
+    # reportes sueltos y el cambio masivo de precios, que se sacaron en la
+    # migración 0058). Los reportes se controlan con "Reportes: ver".
     DOLAR_CAMBIO_MASIVO = "dolar.cambio_masivo"
     CAJA_ARQUEO = "caja.arqueo"
     CAJA_RETIRO = "caja.retiro"
@@ -118,15 +111,6 @@ LABEL_MODULO: dict[Modulo, str] = {
 }
 
 LABEL_RECURSO: dict[Recurso, str] = {
-    Recurso.REPORTE_VENTAS_DIARIAS: "Ventas diarias",
-    Recurso.REPORTE_VENTAS_POR_PERIODO: "Ventas por período",
-    Recurso.REPORTE_STOCK: "Stock",
-    Recurso.REPORTE_STOCK_PVENTA: "Stock por punto de venta",
-    Recurso.REPORTE_RANKING_CLIENTES: "Ranking de clientes",
-    Recurso.REPORTE_RANKING_PRODUCTOS: "Ranking de productos",
-    Recurso.REPORTE_DEUDA_CLIENTES: "Deuda de clientes",
-    Recurso.REPORTE_DEUDA_PROVEEDORES: "Deuda de proveedores",
-    Recurso.PRECIO_CAMBIO_MASIVO: "Cambio masivo de precios",
     Recurso.DOLAR_CAMBIO_MASIVO: "Cambio masivo del dólar",
     Recurso.CAJA_ARQUEO: "Arqueo de caja",
     Recurso.CAJA_RETIRO: "Retiro de efectivo",
@@ -143,15 +127,6 @@ LABEL_RECURSO: dict[Recurso, str] = {
 # A qué módulo pertenece cada recurso. Define la jerarquía del árbol de
 # permisos: un recurso solo aparece dentro de su módulo.
 MODULO_DE_RECURSO: dict[Recurso, Modulo] = {
-    Recurso.REPORTE_VENTAS_DIARIAS: Modulo.REPORTES,
-    Recurso.REPORTE_VENTAS_POR_PERIODO: Modulo.REPORTES,
-    Recurso.REPORTE_STOCK: Modulo.REPORTES,
-    Recurso.REPORTE_STOCK_PVENTA: Modulo.REPORTES,
-    Recurso.REPORTE_RANKING_CLIENTES: Modulo.REPORTES,
-    Recurso.REPORTE_RANKING_PRODUCTOS: Modulo.REPORTES,
-    Recurso.REPORTE_DEUDA_CLIENTES: Modulo.REPORTES,
-    Recurso.REPORTE_DEUDA_PROVEEDORES: Modulo.REPORTES,
-    Recurso.PRECIO_CAMBIO_MASIVO: Modulo.PRODUCTOS,
     Recurso.DOLAR_CAMBIO_MASIVO: Modulo.PROVEEDORES,
     Recurso.CAJA_ARQUEO: Modulo.CAJA,
     Recurso.CAJA_RETIRO: Modulo.CAJA,
@@ -172,15 +147,6 @@ MODULO_DE_RECURSO: dict[Recurso, Modulo] = {
 # mapean a la acción que mejor las describe, para no inventar una quinta
 # acción fuera del modelo de datos.
 ACCIONES_DE_RECURSO: dict[Recurso, tuple[str, ...]] = {
-    Recurso.REPORTE_VENTAS_DIARIAS: ("ver",),
-    Recurso.REPORTE_VENTAS_POR_PERIODO: ("ver",),
-    Recurso.REPORTE_STOCK: ("ver",),
-    Recurso.REPORTE_STOCK_PVENTA: ("ver",),
-    Recurso.REPORTE_RANKING_CLIENTES: ("ver",),
-    Recurso.REPORTE_RANKING_PRODUCTOS: ("ver",),
-    Recurso.REPORTE_DEUDA_CLIENTES: ("ver",),
-    Recurso.REPORTE_DEUDA_PROVEEDORES: ("ver",),
-    Recurso.PRECIO_CAMBIO_MASIVO: ("editar",),
     Recurso.DOLAR_CAMBIO_MASIVO: ("editar",),
     Recurso.CAJA_ARQUEO: ("crear",),
     Recurso.CAJA_RETIRO: ("crear",),
@@ -191,7 +157,9 @@ ACCIONES_DE_RECURSO: dict[Recurso, tuple[str, ...]] = {
     Recurso.STOCK_AUDITORIA_APROBAR: ("editar",),
     Recurso.STOCK_REMITO_RECEPCION: ("editar",),
     Recurso.STOCK_MOTIVOS_BAJA: ("editar",),
-    Recurso.PROMOCIONES: ("editar",),
+    # Ver el listado y administrarlas son dos casillas: el listado lo exige
+    # GET /configuracion/promociones con "ver" sobre este recurso.
+    Recurso.PROMOCIONES: ("ver", "editar"),
 }
 
 
@@ -251,11 +219,8 @@ def catalogo_accesos() -> list[dict]:
     for recurso in Recurso:
         modulo = MODULO_DE_RECURSO[recurso]
         for accion in ACCIONES_DE_RECURSO[recurso]:
-            etiqueta = LABEL_RECURSO[recurso]
-            # Los reportes ya se leen bien solos ("Ventas diarias"); al
-            # resto se le antepone el verbo para que se entienda la acción.
-            if not recurso.value.startswith("reporte."):
-                etiqueta = f"{_VERBO[accion]}: {etiqueta.lower()}"
+            # Se antepone el verbo para que se entienda la acción.
+            etiqueta = f"{_VERBO[accion]}: {LABEL_RECURSO[recurso].lower()}"
             accesos.append(
                 {
                     "clave": _clave(modulo, recurso, accion),
@@ -291,17 +256,19 @@ def resolver_permiso(
     del sistema: ningún otro punto del código valida permisos.
 
     Resolución:
-      1. Override individual en usuario_permisos (modulo + recurso exacto)
-      2. Override individual en usuario_permisos (modulo + recurso=NULL)
-      3. Permiso base en rol_permisos (modulo + recurso exacto)
-      4. Permiso base en rol_permisos (modulo + recurso=NULL)
+      1. Override individual en usuario_permisos (la fila pedida)
+      2. Permiso base en rol_permisos (la fila pedida)
 
-    El resultado es el OR de todo lo anterior: los overrides solo agregan
-    permisos, nunca los quitan.
+    El resultado es el OR de los dos: los overrides solo agregan permisos,
+    nunca los quitan.
 
-    Cuando se pide un recurso específico, el permiso general del módulo
-    también habilita (quien puede ver todos los reportes puede ver uno).
-    A la inversa no: tener un recurso puntual NO da acceso general.
+    "La fila pedida" es la del módulo completo (recurso=NULL) si no se pidió
+    recurso, y la de ESE recurso si se pidió. El permiso general del módulo
+    NO habilita sus recursos: cada recurso lo decide su propia casilla, que
+    es lo que muestra la pantalla de roles. Antes el general sí habilitaba,
+    y una vendedora con "Stock: crear" (para mandar remitos) podía dar de
+    baja aunque "Baja de stock" dijera No. Tampoco al revés: un recurso
+    puntual no da acceso general al módulo.
     """
     if accion not in ACCIONES:
         raise ValueError(f"Acción inválida: {accion!r}. Válidas: {ACCIONES}")
@@ -326,14 +293,14 @@ def resolver_permiso(
     columna = f"puede_{accion}"
     valor_recurso = recurso.value if recurso is not None else None
 
-    # Filtro de filas relevantes: la del módulo completo (recurso IS NULL)
-    # y, si se pidió un recurso, también la de ese recurso puntual.
+    # La fila relevante: la del módulo completo si no se pidió recurso, o
+    # solo la de ese recurso.
     def _condicion_recurso(modelo):
         if valor_recurso is None:
             return modelo.recurso.is_(None)
-        return or_(modelo.recurso.is_(None), modelo.recurso == valor_recurso)
+        return modelo.recurso == valor_recurso
 
-    # Overrides del usuario (pasos 1 y 2).
+    # Override del usuario (paso 1).
     override = db.execute(
         select(getattr(UsuarioPermiso, columna)).where(
             UsuarioPermiso.usuario_id == usuario_id,
@@ -345,7 +312,7 @@ def resolver_permiso(
     if override is not None:
         return True
 
-    # Permisos del rol (pasos 3 y 4).
+    # Permiso del rol (paso 2).
     base = db.execute(
         select(getattr(RolPermiso, columna)).where(
             RolPermiso.rol_id == usuario.rol_id,
@@ -422,16 +389,24 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     return usuario
 
 
-def requiere_permiso(modulo: Modulo, accion: str, recurso: Recurso | None = None):
+def requiere_permiso(
+    modulo: Modulo, accion: str, recurso: Recurso | None = None, *, movil: bool = False
+):
     """
     Dependency que valida el JWT y consulta `resolver_permiso`. Devuelve 403
     si el usuario no tiene acceso.
 
+    `movil=True` marca los endpoints que usan las pantallas del celular del
+    local. El rol Vendedor SOLO puede usar esos, tenga el permiso que tenga:
+    sus permisos de "ver" (clientes, ventas, productos) existen para que el
+    celular funcione —buscar un cliente al cobrar—, no para bajarse por la
+    API los listados del escritorio (`GET /clientes?tamano=100`). Es la
+    misma regla que `requiere_pagina(..., movil=True)` para las pantallas.
+
     Uso:
-        @router.get("/reportes/ventas")
-        async def reporte(
-            _=Depends(requiere_permiso(Modulo.REPORTES, "ver",
-                                       Recurso.REPORTE_VENTAS_DIARIAS))
+        @router.post("/stock/bajas")
+        async def baja(
+            _=Depends(requiere_permiso(Modulo.STOCK, "crear", Recurso.STOCK_BAJA))
         ): ...
     """
 
@@ -439,8 +414,15 @@ def requiere_permiso(modulo: Modulo, accion: str, recurso: Recurso | None = None
         usuario=Depends(get_current_user),
         db: Session = Depends(get_db),
     ):
+        destino = recurso.value if recurso else modulo.value
+        es_vendedor = usuario.rol is not None and usuario.rol.nombre == ROL_VENDEDOR
+        if es_vendedor and not movil:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Sin permiso para '{accion}' en '{destino}': el perfil "
+                "Vendedor solo usa las funciones del celular",
+            )
         if not resolver_permiso(db, usuario.id, modulo, accion, recurso):
-            destino = recurso.value if recurso else modulo.value
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Sin permiso para '{accion}' en '{destino}'",

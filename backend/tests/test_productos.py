@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_VENDEDOR, Modulo
+from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_SUPERVISOR, ROL_VENDEDOR, Modulo
 from app.models.configuracion import ConfiguracionSistema
 from app.models.producto import Temporada, Variante
 from app.models.proveedor import EstadoProveedor
@@ -2046,9 +2046,9 @@ def test_la_api_responde_403_y_no_deja_la_edicion_a_medias(
         db, autor, categoria_id=categoria.id, proveedor_id=proveedor.id,
         precio_usd=Decimal("10"), descripcion="Producto de prueba",
     )
-    crear_usuario("vende", ROL_VENDEDOR)
+    crear_usuario("vende", ROL_SUPERVISOR)
     dar_permiso(
-        rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.PRODUCTOS, ver=True, editar=True
+        rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.PRODUCTOS, ver=True, editar=True
     )
     db.commit()
 

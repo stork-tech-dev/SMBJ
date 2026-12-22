@@ -207,17 +207,15 @@ def test_arbol_incluye_todos_los_modulos(db, crear_usuario, roles):
 
 
 def test_arbol_marca_acciones_no_aplicables(db, roles):
-    """Los reportes solo tienen 'ver': el resto viene en None (se pinta '—')."""
+    """La baja de stock solo tiene 'crear': el resto viene en None (se pinta '—')."""
     from app.services.permisos import arbol_de_rol
 
     arbol = arbol_de_rol(db, roles[ROL_VENDEDOR].id)
-    reportes = next(n for n in arbol if n["modulo"] == Modulo.REPORTES.value)
+    stock = next(n for n in arbol if n["modulo"] == Modulo.STOCK.value)
 
-    recurso = next(
-        r for r in reportes["recursos"] if r["recurso"] == Recurso.REPORTE_VENTAS_DIARIAS.value
-    )
-    assert recurso["puede_ver"] is False
-    assert recurso["puede_crear"] is None
+    recurso = next(r for r in stock["recursos"] if r["recurso"] == Recurso.STOCK_BAJA.value)
+    assert recurso["puede_crear"] is False
+    assert recurso["puede_ver"] is None
     assert recurso["puede_editar"] is None
     assert recurso["puede_eliminar"] is None
 
@@ -243,8 +241,8 @@ def test_arbol_de_usuario_separa_herencia_de_override(db, crear_usuario, roles, 
 
 def test_guardar_permisos_ignora_acciones_no_aplicables(db, crear_usuario, roles):
     """
-    Aunque el cliente mande puede_crear=True en un reporte, se guarda FALSE:
-    esa acción no aplica al recurso.
+    Aunque el cliente mande puede_ver=True en la baja de stock, se guarda
+    FALSE: esa acción no aplica al recurso.
     """
     from app.services.permisos import actualizar_permisos_rol, arbol_de_rol
 
@@ -254,8 +252,8 @@ def test_guardar_permisos_ignora_acciones_no_aplicables(db, crear_usuario, roles
         roles[ROL_VENDEDOR],
         [
             {
-                "modulo": Modulo.REPORTES.value,
-                "recurso": Recurso.REPORTE_STOCK.value,
+                "modulo": Modulo.STOCK.value,
+                "recurso": Recurso.STOCK_BAJA.value,
                 "puede_ver": True,
                 "puede_crear": True,
                 "puede_editar": True,
@@ -266,11 +264,11 @@ def test_guardar_permisos_ignora_acciones_no_aplicables(db, crear_usuario, roles
     )
 
     arbol = arbol_de_rol(db, roles[ROL_VENDEDOR].id)
-    reportes = next(n for n in arbol if n["modulo"] == Modulo.REPORTES.value)
-    recurso = next(r for r in reportes["recursos"] if r["recurso"] == Recurso.REPORTE_STOCK.value)
+    stock = next(n for n in arbol if n["modulo"] == Modulo.STOCK.value)
+    recurso = next(r for r in stock["recursos"] if r["recurso"] == Recurso.STOCK_BAJA.value)
 
-    assert recurso["puede_ver"] is True
-    assert recurso["puede_crear"] is None  # no aplica, y quedó en FALSE en la base
+    assert recurso["puede_crear"] is True
+    assert recurso["puede_ver"] is None  # no aplica, y quedó en FALSE en la base
 
 
 def test_recurso_de_otro_modulo_es_rechazado(db, crear_usuario, roles):
@@ -282,7 +280,7 @@ def test_recurso_de_otro_modulo_es_rechazado(db, crear_usuario, roles):
         actualizar_permisos_rol(
             db,
             roles[ROL_VENDEDOR],
-            [{"modulo": Modulo.VENTAS.value, "recurso": Recurso.REPORTE_STOCK.value}],
+            [{"modulo": Modulo.VENTAS.value, "recurso": Recurso.STOCK_BAJA.value}],
             autor.id,
         )
 

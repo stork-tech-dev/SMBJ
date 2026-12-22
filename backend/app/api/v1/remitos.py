@@ -85,7 +85,7 @@ def listar(
     tamano: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
+    _=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     """Filtros del Principio 5, todos resueltos en el backend."""
     filas, total = servicio.listar_remitos(
@@ -116,7 +116,7 @@ def crear(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.STOCK, "crear")),
+    autor=Depends(requiere_permiso(Modulo.STOCK, "crear", movil=True)),
 ):
     """
     Crea el remito en `pendiente` y descuenta el stock del origen en el acto.
@@ -146,7 +146,7 @@ def detalle(
     remito_id: int,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
+    _=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     try:
         remito = servicio.obtener_remito(db, remito_id)
@@ -167,7 +167,7 @@ def despachar(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.STOCK, "crear")),
+    autor=Depends(requiere_permiso(Modulo.STOCK, "crear", movil=True)),
 ):
     """
     No mueve stock: ya se descontó al armar el envío. Lo que agrega es el PDF
@@ -196,7 +196,7 @@ def confirmar(
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(
-        requiere_permiso(Modulo.STOCK, "editar", Recurso.STOCK_REMITO_RECEPCION)
+        requiere_permiso(Modulo.STOCK, "editar", Recurso.STOCK_REMITO_RECEPCION, movil=True)
     ),
 ):
     """
@@ -236,7 +236,7 @@ def pdf(
     remito_id: int,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
+    _=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     """
     Devuelve el PDF que se generó al despachar, sin rearmarlo: el papel que

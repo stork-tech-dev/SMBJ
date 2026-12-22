@@ -129,7 +129,7 @@ def listar(
     tamano: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Filtros del Principio 5, todos resueltos en el backend.
@@ -166,7 +166,7 @@ def listar(
 def en_curso(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Alimenta el banner "tenés una venta sin concluir" del home mobile.
@@ -187,7 +187,7 @@ def en_curso(
 )
 def opciones_descuento(
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    usuario=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Lo que la pantalla de descuento necesita para dibujarse.
@@ -217,7 +217,7 @@ def producto_escaneado(
     codigo: str = Query(min_length=1, description="Código de la etiqueta, con o sin dígito"),
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Lo que la pantalla de escaneo dibuja apenas el lector emite el código.
@@ -541,7 +541,7 @@ def detalle(
     venta_id: int,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     return _respuesta(_venta(db, venta_id, scope))
 
@@ -566,7 +566,7 @@ def medios_de_pago(
     venta_id: int,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
     Los medios activos, cada uno con los planes que ESTE monto habilita.
@@ -627,7 +627,7 @@ def iniciar(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Abre una venta con su primer producto, o lo suma a la que ya estaba
@@ -669,7 +669,7 @@ def agregar_item(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Una unidad por llamada. Dos anillos iguales son dos ítems, porque la
@@ -711,7 +711,7 @@ def quitar_item(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Si era la última unidad, la venta se descarta (una venta sin productos
@@ -745,7 +745,7 @@ def descuento_cumpleanos(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     El descuento del mes del cumpleaños se aplica solo; esto lo quita de la
@@ -773,7 +773,7 @@ def asociar_cliente(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     El cliente es opcional: `cliente_id` en NULL lo desasocia. Con
@@ -811,7 +811,7 @@ def aplicar_descuento(
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(
-        requiere_permiso(Modulo.VENTAS, "crear", Recurso.VENTA_DESCUENTO)
+        requiere_permiso(Modulo.VENTAS, "crear", Recurso.VENTA_DESCUENTO, movil=True)
     ),
 ):
     """
@@ -907,7 +907,7 @@ def registrar_pagos(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Reemplaza lo que hubiera cargado antes. Hasta dos medios, más la seña.
@@ -944,7 +944,7 @@ def confirmar(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Descuenta el stock, suma los puntos, consume las señas y genera el
@@ -977,7 +977,7 @@ def anular(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR)),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR, movil=True)),
 ):
     """
     Supervisor y Dueño: cualquier venta. Vendedor: solo las del turno
@@ -1009,7 +1009,7 @@ def descartar(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Tira el carrito.

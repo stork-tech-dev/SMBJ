@@ -1578,29 +1578,30 @@ def test_el_recurso_de_promociones_no_abre_los_medios_de_pago(
     assert client.get("/api/v1/configuracion/motivos-descuento").status_code == 403
 
 
-def test_el_permiso_general_de_configuracion_llega_a_las_promociones(
+def test_el_permiso_general_de_configuracion_no_llega_a_las_promociones(
     client, db, crear_usuario, dar_permiso, roles
 ):
     """
-    La partición va en un solo sentido: quien tiene el permiso general del
-    módulo llega también a sus recursos.
-
-    Es la regla de `resolver_permiso` y hay que sostenerla acá, o la Cuenta
-    Maestra y el Dueño perderían las promociones al agregarles un recurso
-    propio.
+    Cada recurso lo decide su propia casilla (migración 0058): el permiso
+    general de Configuración abre los medios de pago, pero las promociones
+    piden la casilla "Promociones". Al Dueño la migración se la dejó puesta.
     """
-    from app.core.permisos import ROL_DUENO
+    from app.core.permisos import ROL_DUENO, Recurso
 
     crear_usuario("duenio", ROL_DUENO)
-    dar_permiso(
-        rol_id=roles[ROL_DUENO].id, modulo="configuracion",
-        ver=True, crear=True, editar=True,
-    )
+    rol = roles[ROL_DUENO].id
+    dar_permiso(rol_id=rol, modulo="configuracion", ver=True, crear=True, editar=True)
     db.commit()
     client.post("/api/v1/auth/login", json={"username": "duenio", "password": "Test1234!"})
 
-    assert client.get("/api/v1/configuracion/promociones").status_code == 200
     assert client.get("/api/v1/configuracion/medios-de-pago").status_code == 200
+    assert client.get("/api/v1/configuracion/promociones").status_code == 403
+
+    dar_permiso(
+        rol_id=rol, modulo="configuracion", recurso=Recurso.PROMOCIONES, ver=True, editar=True,
+    )
+    db.commit()
+    assert client.get("/api/v1/configuracion/promociones").status_code == 200
 
 
 # ============================================================================

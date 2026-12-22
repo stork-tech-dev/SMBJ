@@ -270,12 +270,12 @@ def test_masivo_requiere_el_recurso(client, crear_usuario, roles, dar_permiso, l
 
 def test_masivo_con_el_recurso_puntual(client, crear_usuario, roles, dar_permiso, login, db, autor):
     """El recurso dolar.cambio_masivo habilita el masivo aunque falte editar general."""
-    from app.core.permisos import ROL_VENDEDOR
+    from app.core.permisos import ROL_SUPERVISOR
 
     servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
-    juan = crear_usuario("juan", ROL_VENDEDOR)
+    juan = crear_usuario("juan", ROL_SUPERVISOR)
     dar_permiso(
-        rol_id=roles[ROL_VENDEDOR].id,
+        rol_id=roles[ROL_SUPERVISOR].id,
         modulo=Modulo.PROVEEDORES,
         recurso=Recurso.DOLAR_CAMBIO_MASIVO,
         editar=True,

@@ -281,6 +281,18 @@ window.toast = function (mensaje, tipo = 'info', duracion = 4000) {
     );
 };
 
+/* Quien abre una pantalla sin permiso vuelve al inicio con `?sin_permiso=1`
+   (`requiere_pagina` en pages.py): se avisa y se limpia la dirección, para
+   que recargar no repita el aviso. Con Alpine ya iniciado, porque el toast
+   es un componente de Alpine. */
+document.addEventListener('alpine:initialized', () => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('sin_permiso')) return;
+    url.searchParams.delete('sin_permiso');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    window.toast('No tenés permiso para entrar a esta pantalla', 'error', 6000);
+});
+
 /**
  * Llamada a la API con el manejo de error de las pantallas mobile: el
  * `detail` del backend es un mensaje pensado para quien está usando la

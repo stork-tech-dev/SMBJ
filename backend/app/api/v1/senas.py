@@ -79,7 +79,7 @@ def listar(
 )
 def medios_de_pago(
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Los activos menos la seña misma. Declarado antes de `/{sena_id}` para
@@ -98,7 +98,7 @@ def comprobante(
     sena_id: int,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     El papel para el cliente, con el logo de la empresa y los datos de la
@@ -168,7 +168,7 @@ def registrar(
     db: Session = Depends(get_db),
     dispositivo=Depends(get_active_device),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     El saldo arranca igual al monto: recién entregada, no se usó nada. Vence

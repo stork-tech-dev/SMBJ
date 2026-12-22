@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.permisos import (
     ROL_CUENTA_MAESTRA,
+    ROL_VENDEDOR,
     Modulo,
     Recurso,
     get_current_user,
@@ -485,6 +486,67 @@ def requiere_sesion(
     return usuario
 
 
+# Destino de quien entra a una pantalla sin permiso. El home lo lee y avisa
+# ("No tenés permiso para entrar a esta pantalla", en app.js).
+DESTINO_SIN_PERMISO = "/?sin_permiso=1"
+
+# Condición de `requiere_pagina` para las pantallas de la Cuenta Maestra.
+SOLO_MAESTRA = "solo_maestra"
+
+
+def _cumple(db: Session, usuario, condicion) -> bool:
+    """
+    Una condición de `requiere_pagina`:
+      - `(Modulo, accion)` o `(Modulo, accion, Recurso)`: `resolver_permiso`,
+        la misma barrera que la API;
+      - `SOLO_MAESTRA`: la Cuenta Maestra;
+      - una función `(db, usuario) -> bool`: para los hubs, que se abren si
+        el usuario ve al menos una de sus tarjetas.
+    """
+    if condicion == SOLO_MAESTRA:
+        return _es_maestra(usuario)
+    if callable(condicion):
+        return condicion(db, usuario)
+    modulo, accion, *recurso = condicion
+    return resolver_permiso(db, usuario.id, modulo, accion, recurso[0] if recurso else None)
+
+
+def requiere_pagina(*condiciones, movil: bool = False):
+    """
+    Dependency de una pantalla: además de la sesión (`requiere_sesion`),
+    exige el permiso de lo que la pantalla hace. Pasa si cumple ALGUNA de
+    las condiciones (ver `_cumple`); si no, vuelve al inicio con el aviso.
+
+    `movil=True` marca las pantallas del celular del local. El rol Vendedor
+    SOLO entra a esas, tenga el permiso que tenga: sus permisos de "ver"
+    (ventas, productos) existen para que el celular funcione, no para abrirle
+    el escritorio (reportes, listado de productos, resúmenes de ventas).
+
+    La barrera real sigue siendo la API (cada endpoint valida su permiso),
+    pero una pantalla que se abre escribiendo la dirección y ofrece botones
+    que la API después rechaza es una puerta mal cerrada: quien no tiene el
+    permiso no tiene por qué ver la pantalla. Cada página usa el permiso de
+    lo que consume; `tests/test_permisos.py` falla si una página nueva no
+    declara el suyo.
+    """
+    if not condiciones:
+        raise ValueError("requiere_pagina necesita al menos una condición")
+
+    def dependencia(
+        db: Session = Depends(get_db),
+        usuario=Depends(requiere_sesion),
+    ):
+        es_vendedor = usuario.rol is not None and usuario.rol.nombre == ROL_VENDEDOR
+        if es_vendedor and not movil:
+            raise _redirigir(DESTINO_SIN_PERMISO)
+        if not any(_cumple(db, usuario, c) for c in condiciones):
+            raise _redirigir(DESTINO_SIN_PERMISO)
+        return usuario
+
+    dependencia.__qualname__ = "requiere_pagina.dependencia"
+    return dependencia
+
+
 def vendedor_sin_dispositivo(request: Request, db: Session, usuario) -> bool:
     """
     TRUE si es un Vendedor en un equipo sin local asignado (sin registrar,
@@ -568,6 +630,45 @@ def secciones_reportes(
     """Tarjetas visibles del hub de Reportes (o de uno de sus grupos)."""
     es_maestra = _es_maestra(usuario)
     return [s for s in secciones if _visible(db, usuario, s, es_maestra)]
+
+
+# Condiciones de `requiere_pagina` para los hubs: se abren si el usuario ve
+# al menos una de sus tarjetas (la misma regla `_visible` que las dibuja).
+def _ve_configuracion(db: Session, usuario) -> bool:
+    return bool(secciones_configuracion(db, usuario))
+
+
+def _ve_reportes(db: Session, usuario) -> bool:
+    return bool(secciones_reportes(db, usuario))
+
+
+def _ve_gestion_stock(db: Session, usuario) -> bool:
+    return bool(secciones_stock(db, usuario))
+
+
+def _tarjeta_visible(url: str):
+    """
+    Condición de `requiere_pagina` para una página que es una tarjeta del
+    hub de Reportes (un grupo como "Reportes de Caja"): se abre si esa
+    tarjeta se ve.
+    """
+    def _buscar(secciones):
+        for item in secciones:
+            if item.get("url") == url:
+                return item
+            encontrado = _buscar(item.get("secciones", []))
+            if encontrado is not None:
+                return encontrado
+        return None
+
+    tarjeta = _buscar(SECCIONES_REPORTES)
+    if tarjeta is None:
+        raise ValueError(f"No hay una tarjeta de reportes con la URL {url}")
+
+    def _condicion(db: Session, usuario) -> bool:
+        return _visible(db, usuario, tarjeta, _es_maestra(usuario))
+
+    return _condicion
 
 
 def contexto_base(request: Request, db: Session, actual, **extra) -> dict:
@@ -685,8 +786,15 @@ async def index(
 ):
     """Dashboard. Dispositivos de local redirigen a /ventas."""
 
-    if _es_dispositivo_de_local(_dispositivo_de_request(request, db)):
-        return RedirectResponse("/ventas", status_code=303)
+    # Solo si puede entrar a /ventas: si no, esa página lo devolvería acá
+    # y quedaría rebotando entre las dos.
+    if _es_dispositivo_de_local(_dispositivo_de_request(request, db)) and resolver_permiso(
+        db, usuario.id, Modulo.VENTAS, "ver"
+    ):
+        # El aviso de "sin permiso" viaja con la redirección: lo muestra
+        # la pantalla a la que llega.
+        destino = "/ventas" + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(destino, status_code=303)
 
     from app.core.device_scope import MENSAJE_PERFIL_SIN_DISPOSITIVO
 
@@ -702,7 +810,7 @@ async def index(
 
 @router.get("/usuarios", response_class=HTMLResponse)
 async def usuarios(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.USUARIOS, "ver")))
 ):
     return templates.TemplateResponse(
         request,
@@ -716,7 +824,7 @@ async def usuario_permisos(
     usuario_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.USUARIOS, "ver"))),
 ):
     try:
         objetivo = servicio_usuarios.obtener_usuario(db, usuario_id)
@@ -740,7 +848,7 @@ async def usuario_historial(
     usuario_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.USUARIOS, "ver"))),
 ):
     try:
         objetivo = servicio_usuarios.obtener_usuario(db, usuario_id)
@@ -761,7 +869,7 @@ async def usuario_historial(
 
 @router.get("/roles", response_class=HTMLResponse)
 async def roles(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     return templates.TemplateResponse(
         request,
@@ -775,7 +883,7 @@ async def rol_permisos(
     rol_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina(SOLO_MAESTRA)),
 ):
     try:
         rol = servicio_roles.obtener_rol(db, rol_id)
@@ -796,7 +904,7 @@ async def rol_permisos(
 
 @router.get("/proveedores", response_class=HTMLResponse)
 async def proveedores(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.PROVEEDORES, "ver")))
 ):
     return templates.TemplateResponse(
         request,
@@ -807,7 +915,7 @@ async def proveedores(
 
 @router.get("/proveedores/dolar-masivo", response_class=HTMLResponse)
 async def proveedores_dolar_masivo(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.PROVEEDORES, "editar", Recurso.DOLAR_CAMBIO_MASIVO)))
 ):
     return templates.TemplateResponse(
         request,
@@ -820,7 +928,7 @@ async def proveedores_dolar_masivo(
 
 @router.get("/configuracion", response_class=HTMLResponse)
 async def configuracion(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_ve_configuracion))
 ):
     """Hub de Configuraciones: tarjetas hacia cada sección (diseño CM)."""
     return templates.TemplateResponse(
@@ -888,7 +996,7 @@ def _pagina_de_maestra(request: Request, db: Session, usuario, plantilla: str, t
 
 @router.get(RUTA_HUB_AJUSTES, response_class=HTMLResponse)
 async def ajustes(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     """Hub de Ajustes: parámetros generales e impresoras de etiquetas."""
     return _pagina_de_maestra(
@@ -899,7 +1007,7 @@ async def ajustes(
 
 @router.get("/ajustes/parametros", response_class=HTMLResponse)
 async def ajustes_parametros(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     """Parámetros globales del negocio (precios, descuentos, señas, puntos, plazos)."""
     return _pagina_de_maestra(
@@ -909,7 +1017,7 @@ async def ajustes_parametros(
 
 @router.get("/ajustes/impresoras", response_class=HTMLResponse)
 async def ajustes_impresoras(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     """Fichas de las impresoras Zebra y qué rollo imprime cada una."""
     return _pagina_de_maestra(
@@ -919,7 +1027,7 @@ async def ajustes_impresoras(
 
 @router.get("/ajustes/base-de-datos", response_class=HTMLResponse)
 async def ajustes_base_de_datos(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     """
     Importaciones masivas. La segunda clave la pide la pantalla contra la
@@ -938,7 +1046,7 @@ async def ajustes_base_de_datos(
 
 @router.get("/etiquetas", response_class=HTMLResponse)
 async def etiquetas(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.PRODUCTOS, "ver")))
 ):
     """
     Imprimir etiquetas. Se llega desde un producto (`?variante_id=&copias=`)
@@ -954,7 +1062,7 @@ async def etiquetas(
 
 @router.get("/etiquetas/disenos", response_class=HTMLResponse)
 async def etiquetas_disenos(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
 ):
     """Diseños de etiqueta: editar, versiones, bajar y subir. Solo la Cuenta Maestra."""
     from app.schemas.etiquetas import campos_de_diseno
@@ -969,7 +1077,7 @@ async def etiquetas_disenos(
 
 @router.get("/productos", response_class=HTMLResponse)
 async def productos(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.PRODUCTOS, "ver")))
 ):
     return templates.TemplateResponse(
         request,
@@ -990,7 +1098,7 @@ async def productos(
 
 @router.get("/categorias", response_class=HTMLResponse)
 async def categorias(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.PRODUCTOS, "ver")))
 ):
     """Árbol de categorías. Cuelga de Productos, no de Configuraciones."""
     return templates.TemplateResponse(
@@ -1002,7 +1110,7 @@ async def categorias(
 
 @router.get("/puntos-de-venta", response_class=HTMLResponse)
 async def puntos_de_venta(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.CONFIGURACION, "ver")))
 ):
     # ruta_activa apunta a /configuracion: la sección vive dentro del hub,
     # así el sidebar mantiene "Configuraciones" marcado.
@@ -1022,7 +1130,7 @@ async def puntos_de_venta(
 
 @router.get("/dispositivos", response_class=HTMLResponse)
 async def dispositivos(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.DISPOSITIVOS, "ver")))
 ):
     return templates.TemplateResponse(
         request,
@@ -1038,7 +1146,7 @@ async def dispositivos(
 
 @router.get(RUTA_HUB_REPORTES, response_class=HTMLResponse)
 async def reportes(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_ve_reportes))
 ):
     return templates.TemplateResponse(
         request,
@@ -1070,28 +1178,28 @@ def _sub_hub_reportes(request: Request, db: Session, usuario, titulo: str, secci
 
 @router.get(RUTA_REPORTES_PRODUCTO, response_class=HTMLResponse)
 async def reportes_de_producto(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_PRODUCTO)))
 ):
     return _sub_hub_reportes(request, db, usuario, "Reportes de Producto", SECCIONES_REPORTES_PRODUCTO)
 
 
 @router.get(RUTA_REPORTES_VENTAS, response_class=HTMLResponse)
 async def reportes_de_ventas(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_VENTAS)))
 ):
     return _sub_hub_reportes(request, db, usuario, "Reportes de Ventas", SECCIONES_VENTAS)
 
 
 @router.get(RUTA_REPORTES_CAJA, response_class=HTMLResponse)
 async def reportes_de_caja(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_CAJA)))
 ):
     return _sub_hub_reportes(request, db, usuario, "Reportes de Caja", SECCIONES_REPORTES_CAJA)
 
 
 @router.get(RUTA_REPORTES_PRODUCTIVIDAD, response_class=HTMLResponse)
 async def reportes_de_productividad(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_PRODUCTIVIDAD)))
 ):
     return _sub_hub_reportes(
         request, db, usuario, "Reportes de Productividad", SECCIONES_REPORTES_PRODUCTIVIDAD
@@ -1103,7 +1211,7 @@ async def reporte_de_productividad(
     slug: str,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver"))),
 ):
     """Los Reportes de Productividad comparten molde (`.../productividad/_base.html`)."""
     reporte = REPORTES_PRODUCTIVIDAD.get(slug)
@@ -1134,7 +1242,7 @@ async def reporte_de_caja(
     slug: str,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver"))),
 ):
     """Los siete Reportes de Caja comparten molde (`pages/reportes/caja/_base.html`)."""
     reporte = REPORTES_CAJA.get(slug)
@@ -1157,7 +1265,7 @@ async def reporte_de_caja(
 
 @router.get("/reportes/stock-bajo-minimo", response_class=HTMLResponse)
 async def reporte_stock_bajo_minimo(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver")))
 ):
     """
     Productos por debajo de su stock mínimo, por ubicación. Sin
@@ -1180,7 +1288,7 @@ async def reporte_historial_producto(
     request: Request,
     producto_id: int | None = None,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver"))),
 ):
     """
     Historial de un producto. `?producto_id=` lo abre con ese producto ya
@@ -1205,7 +1313,7 @@ async def reporte_historial_producto(
 
 @router.get("/reportes/analisis-ventas", response_class=HTMLResponse)
 async def reporte_analisis_ventas(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver")))
 ):
     """
     Cuánto vendió cada producto en 30/90 días y su primera y última venta.
@@ -1234,7 +1342,7 @@ async def reporte_analisis_ventas(
 
 @router.get(RUTA_HUB_STOCK, response_class=HTMLResponse)
 async def gestion_de_stock(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_ve_gestion_stock))
 ):
     """
     Página de menú del módulo: las tres pantallas cuelgan de acá.
@@ -1256,7 +1364,7 @@ async def gestion_de_stock(
 
 @router.get("/consulta-stock", response_class=HTMLResponse)
 async def consulta_stock(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver")))
 ):
     """Tabla cruzada de stock (todos los productos x todos los locales).
 
@@ -1324,6 +1432,7 @@ def _contexto_stock(request, db, usuario, titulo, ruta):
         puede_remitir=puede("crear"),
         puede_recibir=puede("editar", Recurso.STOCK_REMITO_RECEPCION),
         puede_auditar=puede("crear", Recurso.STOCK_AUDITORIA),
+        puede_aprobar_auditoria=puede("editar", Recurso.STOCK_AUDITORIA_APROBAR),
     )
 
 
@@ -1331,7 +1440,7 @@ def _contexto_stock(request, db, usuario, titulo, ruta):
 
 @router.get("/compras", response_class=HTMLResponse)
 async def compras(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.COMPRAS, "ver")))
 ):
     puede_crear = resolver_permiso(db, usuario.id, Modulo.COMPRAS, "crear")
     return templates.TemplateResponse(
@@ -1348,7 +1457,7 @@ async def compras(
 
 @router.get("/compras/nueva", response_class=HTMLResponse)
 async def compra_nueva(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.COMPRAS, "crear")))
 ):
     return templates.TemplateResponse(
         request,
@@ -1369,7 +1478,7 @@ async def compra_detalle_pagina(
     compra_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.COMPRAS, "ver"))),
 ):
     from app.models.compra import Compra
 
@@ -1394,7 +1503,7 @@ async def compra_detalle_pagina(
 
 @router.get("/stock", response_class=HTMLResponse)
 async def stock(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.STOCK, "editar"), (Modulo.STOCK, "crear", Recurso.STOCK_BAJA), (Modulo.STOCK, "editar", Recurso.STOCK_MOTIVOS_BAJA)))
 ):
     return templates.TemplateResponse(
         request,
@@ -1405,7 +1514,7 @@ async def stock(
 
 @router.get("/remitos", response_class=HTMLResponse)
 async def remitos(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.STOCK, "ver"), movil=True))
 ):
     dispositivo = _dispositivo_de_request(request, db)
     contexto = _contexto_stock(request, db, usuario, "Remitos", RUTA_HUB_STOCK)
@@ -1424,7 +1533,7 @@ async def remitos(
 
 @router.get("/motivos-baja", response_class=HTMLResponse)
 async def motivos_baja(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.STOCK, "ver")))
 ):
     """
     Catálogo de motivos de baja. Cuelga de /stock, igual que Categorías
@@ -1457,7 +1566,7 @@ async def motivos_baja(
 
 @router.get("/auditorias-inventario", response_class=HTMLResponse)
 async def auditorias_inventario(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.STOCK, "ver")))
 ):
     return templates.TemplateResponse(
         request,
@@ -1473,7 +1582,7 @@ async def auditorias_inventario(
 
 @router.get("/clientes", response_class=HTMLResponse)
 async def clientes(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.CLIENTES, "ver")))
 ):
     """
     ABM de clientes, con su ficha, sus puntos y sus señas.
@@ -1621,7 +1730,7 @@ def _contexto_ventas(request, db, usuario, titulo, **extra):
 
 @router.get("/ventas", response_class=HTMLResponse)
 async def ventas(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver"), movil=True))
 ):
     """
     La puerta del módulo. El equipo decide qué se sirve.
@@ -1643,7 +1752,7 @@ async def ventas(
 
 @router.get("/ventas/resumen-ventas", response_class=HTMLResponse)
 async def ventas_resumen(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver")))
 ):
     """
     El listado de ventas con sus filtros — lo que antes se servía
@@ -1661,7 +1770,7 @@ async def ventas_resumen(
 
 @router.get("/ventas/resumen-por-punto", response_class=HTMLResponse)
 async def ventas_resumen_por_punto(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver")))
 ):
     """
     Total por local y porcentaje cobrado con cada medio de pago. Sin
@@ -1681,7 +1790,7 @@ async def ventas_resumen_por_punto(
 
 @router.get("/ventas/resumen-diario", response_class=HTMLResponse)
 async def ventas_resumen_diario(
-    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_sesion)
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver")))
 ):
     """
     Un turno por fila, con su cantidad de ventas y total — para controlar
@@ -1709,18 +1818,21 @@ _PANTALLAS_MOBILE = {
     # Buscador y carrito en una sola pantalla: es "Nueva venta" y también
     # adonde lleva "Tenés una venta sin concluir" del home.
     "/ventas/carrito": {
+        "permiso": (Modulo.VENTAS, "crear"),
         "plantilla": "pages/ventas/mobile/carrito.html",
         "titulo": "Venta",
         "volver": "/ventas",
         "activa": "venta",
     },
     "/ventas/finalizar": {
+        "permiso": (Modulo.VENTAS, "crear"),
         "plantilla": "pages/ventas/mobile/finalizacion.html",
         "titulo": "Finalización de Compra",
         "volver": "/ventas/carrito",
         "activa": "venta",
     },
     "/ventas/consulta-stock": {
+        "permiso": (Modulo.STOCK, "ver"),
         "plantilla": "pages/ventas/mobile/consulta_stock.html",
         "titulo": "Consulta de Stock",
         "volver": "/ventas",
@@ -1729,6 +1841,7 @@ _PANTALLAS_MOBILE = {
         "extra": {"nivel_maximo": NIVEL_MAXIMO},
     },
     "/ventas/anular": {
+        "permiso": (Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR),
         "plantilla": "pages/ventas/mobile/anular.html",
         "titulo": "Anular Venta",
         "volver": "/ventas",
@@ -1737,30 +1850,35 @@ _PANTALLAS_MOBILE = {
     # Operaciones de caja (sesión 09): mismo layout y misma regla de "solo
     # desde un celular de local" que el flujo de venta.
     "/caja/operaciones": {
+        "permiso": (Modulo.CAJA, "ver"),
         "plantilla": "pages/caja/mobile/operaciones.html",
         "titulo": "Operaciones de Caja",
         "volver": "/ventas",
         "activa": "inicio",
     },
     "/caja/retiro-efectivo": {
+        "permiso": (Modulo.CAJA, "crear", Recurso.CAJA_RETIRO),
         "plantilla": "pages/caja/mobile/retiro_efectivo.html",
         "titulo": "Retiro de efectivo",
         "volver": "/caja/operaciones",
         "activa": "inicio",
     },
     "/caja/novedad": {
+        "permiso": (Modulo.CAJA, "crear"),
         "plantilla": "pages/caja/mobile/novedad.html",
         "titulo": "Novedad de caja",
         "volver": "/caja/operaciones",
         "activa": "inicio",
     },
     "/caja/retiro-mercaderia": {
+        "permiso": (Modulo.CAJA, "crear"),
         "plantilla": "pages/caja/mobile/retiro_mercaderia.html",
         "titulo": "Retiro de mercadería",
         "volver": "/caja/operaciones",
         "activa": "inicio",
     },
     "/caja/cobro-joyero": {
+        "permiso": (Modulo.CAJA, "crear"),
         "plantilla": "pages/caja/mobile/cobro_joyero.html",
         "titulo": "Cobro de joyero",
         "volver": "/caja/operaciones",
@@ -1769,6 +1887,7 @@ _PANTALLAS_MOBILE = {
     # Reporte "Movimientos de caja por turno" del local, con permiso de caja.
     # Se entra desde la barra inferior.
     "/caja/movimientos": {
+        "permiso": (Modulo.CAJA, "ver"),
         "plantilla": "pages/caja/mobile/movimientos.html",
         "titulo": "Movimientos de caja",
         "volver": "/ventas",
@@ -1776,6 +1895,7 @@ _PANTALLAS_MOBILE = {
     },
     # Alta de señas: se cobra en el mostrador, con el turno del local abierto.
     "/senas": {
+        "permiso": (Modulo.VENTAS, "crear"),
         "plantilla": "pages/senas/mobile/nueva.html",
         "titulo": "Señas",
         "volver": "/ventas",
@@ -1798,7 +1918,7 @@ def _registrar_pantallas_mobile() -> None:
         def _pagina(
             request: Request,
             db: Session = Depends(get_db),
-            usuario=Depends(requiere_sesion),
+            usuario=Depends(requiere_pagina(pantalla["permiso"], movil=True)),
             # Se captura por defecto: sin esto todas las closures leerían el
             # valor de la última vuelta del bucle.
             _p: dict = pantalla,
@@ -1869,7 +1989,10 @@ def _registrar_catalogos_ventas() -> None:
         def _pagina(
             request: Request,
             db: Session = Depends(get_db),
-            usuario=Depends(requiere_sesion),
+            # Ver el catálogo pide el mismo permiso que su listado en la API.
+            usuario=Depends(requiere_pagina(
+                (Modulo.CONFIGURACION, "ver", recurso) if recurso else (Modulo.CONFIGURACION, "ver")
+            )),
             _plantilla: str = plantilla,
             _titulo: str = titulo,
             _recurso=recurso,
@@ -1909,7 +2032,7 @@ async def cerrar_turno_page(
     turno_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.CAJA, "crear", Recurso.CAJA_ARQUEO), movil=True)),
 ):
     """
     Pantalla de arqueo y cierre de turno.
@@ -1941,7 +2064,7 @@ async def cerrar_turno_page(
 async def cambios_listado(
     request: Request,
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver"))),
 ):
     """Historial de cambios de producto. Solo existe en escritorio."""
     return templates.TemplateResponse(
@@ -1977,7 +2100,7 @@ async def cambios_nuevo(
     request: Request,
     codigo: str = "",
     db: Session = Depends(get_db),
-    usuario=Depends(requiere_sesion),
+    usuario=Depends(requiere_pagina((Modulo.VENTAS, "crear"), movil=True)),
 ):
     """
     Wizard de nuevo cambio, paso 0. Acepta ?codigo= para pre-llenar el
@@ -2042,7 +2165,7 @@ def _registrar_pantallas_mobile_cambios() -> None:
         def _pagina(
             request: Request,
             db: Session = Depends(get_db),
-            usuario=Depends(requiere_sesion),
+            usuario=Depends(requiere_pagina((Modulo.VENTAS, "crear"), movil=True)),
             _p: dict = pantalla,
         ):
             if not _es_dispositivo_de_local(_dispositivo_de_request(request, db)):

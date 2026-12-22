@@ -98,7 +98,7 @@ def listar(
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
     dispositivo=Depends(get_current_device),
-    autor=Depends(requiere_permiso(Modulo.STOCK, "ver")),
+    autor=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     """
     Filtros del Principio 5, todos resueltos en el backend.
@@ -305,7 +305,7 @@ def ubicaciones(
     ),
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    _=Depends(requiere_permiso(Modulo.STOCK, "ver")),
+    _=Depends(requiere_permiso(Modulo.STOCK, "ver", movil=True)),
 ):
     """
     Los puntos de venta que las pantallas de stock pueden ofrecer.
@@ -496,7 +496,9 @@ def crear_ingreso(
     request: Request,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
-    autor=Depends(requiere_permiso(Modulo.STOCK, "crear")),
+    # Compras y no "Stock: crear": ese lo tiene la vendedora para mandar
+    # remitos, y con él podría sumar mercadería a su local sin una compra.
+    autor=Depends(requiere_permiso(Modulo.COMPRAS, "crear")),
 ):
     """
     La puerta de entrada de la mercadería al sistema.

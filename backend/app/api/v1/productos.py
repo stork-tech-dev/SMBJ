@@ -173,7 +173,7 @@ def listar_variantes(
     pagina: int = Query(default=1, ge=1),
     tamano: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.PRODUCTOS, "ver")),
+    _=Depends(requiere_permiso(Modulo.PRODUCTOS, "ver", movil=True)),
 ):
     """
     Una fila por variante: es lo que tiene stock y lo que dice la etiqueta.

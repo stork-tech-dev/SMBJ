@@ -38,7 +38,7 @@ def listar(
     nivel: int | None = Query(default=None, ge=1, le=5),
     parent_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.PRODUCTOS, "ver")),
+    _=Depends(requiere_permiso(Modulo.PRODUCTOS, "ver", movil=True)),
 ):
     """Filtros del Principio 5, resueltos en el backend."""
     return servicio.listar_categorias(db, nombre=nombre, nivel=nivel, parent_id=parent_id)

@@ -377,8 +377,15 @@ def vendedora_en_local(client, db, crear_usuario, dar_permiso, roles, local):
     """Vendedora logueada en un celular asignado al local, con permiso de caja."""
     from app.models.dispositivo import Dispositivo
 
+    from app.core.permisos import Recurso
+
     crear_usuario("vende", ROL_VENDEDOR)
-    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo="caja", ver=True, crear=True)
+    rol = roles[ROL_VENDEDOR].id
+    dar_permiso(rol_id=rol, modulo="caja", ver=True, crear=True)
+    # Cada recurso con su casilla: el general de caja no habilita el retiro.
+    dar_permiso(rol_id=rol, modulo="caja", recurso=Recurso.CAJA_RETIRO, crear=True)
+    # El inicio del celular es /ventas.
+    dar_permiso(rol_id=rol, modulo="ventas", ver=True, crear=True)
     equipo = Dispositivo(punto_de_venta_id=local.id, activo=True, descripcion="Caja MPO")
     db.add(equipo)
     db.commit()

@@ -25,8 +25,13 @@ def test_catalogo_cubre_todos_los_recursos():
         assert any(recurso.value in c for c in claves), recurso.value
 
 
-def test_catalogo_tiene_una_sola_accion_por_recurso():
-    """Cada casillero es una única acción: si no, no sería un checkbox."""
+def test_catalogo_tiene_un_casillero_por_accion_de_cada_recurso():
+    """
+    Cada casillero es una única acción (si no, no sería un checkbox). Un
+    recurso con dos acciones —Promociones: ver y editar— tiene dos.
+    """
+    from app.core.permisos import ACCIONES_DE_RECURSO
+
     accesos = catalogo_accesos()
     por_recurso = {}
     for a in accesos:
@@ -34,7 +39,8 @@ def test_catalogo_tiene_una_sola_accion_por_recurso():
             por_recurso.setdefault(a["recurso"], []).append(a["accion"])
 
     for recurso, acciones in por_recurso.items():
-        assert len(acciones) == 1, f"{recurso} tiene {acciones}"
+        assert acciones == list(ACCIONES_DE_RECURSO[recurso]), f"{recurso} tiene {acciones}"
+    assert len({a["clave"] for a in accesos}) == len(accesos), "claves repetidas"
 
 
 def test_accesos_de_rol_marcan_lo_heredado(db, roles, dar_permiso):

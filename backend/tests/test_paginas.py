@@ -787,7 +787,7 @@ def test_temporada_es_el_mismo_desplegable_que_los_otros_pero_sin_buscador(
     assert html.count("alEscribir()") == 8
 
 
-def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, db, crear_usuario):
+def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, db, crear_usuario, dar_permiso, roles):
     """
     El checkbox hace que el producto NO descuente stock al vender. No es una
     decisión de quien carga mercadería: prendido por error, el sistema deja
@@ -795,24 +795,22 @@ def test_el_stock_infinito_solo_lo_ve_la_cuenta_maestra(client, db, crear_usuari
 
     Esconderlo no es la barrera —la API se puede llamar sin la pantalla, y de
     eso se ocupa `_validar_stock_infinito()` en el service—: lo que se evita
-    acá es ofrecerle a un vendedor una decisión que no es suya.
+    acá es ofrecerle a quien no es la Cuenta Maestra una decisión que no es
+    suya. (Supervisor: un Vendedor ni siquiera abre el listado, es escritorio.)
     """
     crear_usuario("cm", ROL_CUENTA_MAESTRA)
-    crear_usuario("vende", ROL_VENDEDOR)
+    crear_usuario("vende", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.PRODUCTOS, ver=True)
 
     client.post("/api/v1/auth/login", json={"username": "cm", "password": "Test1234!"})
     assert "form.stock_infinito" in client.get("/productos").text, (
         "la Cuenta Maestra tiene que poder elegirlo"
     )
 
-    # Desde un equipo de local: sin eso el Vendedor no ve ninguna pantalla.
-    client.cookies.set(
-        "device_uuid", _dispositivo(db, True, _local(db, crear_usuario).id)
-    )
     db.commit()
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
     html = client.get("/productos").text
-    assert "form.stock_infinito" not in html, "el vendedor no puede elegirlo"
+    assert "form.stock_infinito" not in html, "el supervisor no puede elegirlo"
     assert "Stock infinito" not in html
 
     # Pero sigue viendo el dato en la tabla: saber que un producto no
@@ -1115,16 +1113,12 @@ def test_la_campanita_solo_se_activa_para_duenos_y_maestra(client, crear_usuario
 
 def test_sidebar_se_filtra_por_permisos(client, db, crear_usuario, roles, dar_permiso):
     """
-    El sidebar usa la misma `resolver_permiso` que la API: un vendedor sin
-    permisos no ve los ítems de gestión.
+    El sidebar usa la misma `resolver_permiso` que la API: un usuario sin
+    permisos no ve los ítems de gestión. (Supervisor: el Vendedor no tiene
+    sidebar, trabaja solo en el celular.)
     """
-    crear_usuario("juan", ROL_VENDEDOR)
-    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True)
-    # Desde un equipo de local: sin eso el Vendedor no tiene sidebar. El
-    # home de ese equipo lleva a /ventas, así que se mira otra pantalla.
-    client.cookies.set(
-        "device_uuid", _dispositivo(db, True, _local(db, crear_usuario).id)
-    )
+    crear_usuario("juan", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.VENTAS, ver=True)
     db.commit()
     client.post("/api/v1/auth/login", json={"username": "juan", "password": "Test1234!"})
 
@@ -2355,30 +2349,40 @@ def test_los_otros_roles_no_necesitan_dispositivo_asignado(client, crear_usuario
     assert client.get("/stock", follow_redirects=False).status_code == 200
 
 
-def test_un_vendedor_con_local_asignado_no_elige_ubicacion(
-    client, db, crear_usuario, crear_punto_de_venta
+@pytest.mark.parametrize("ruta", [
+    "/stock", "/reportes", "/reportes/ventas", "/ventas/resumen-ventas", "/productos",
+    "/auditorias-inventario", "/clientes", "/cambios",
+])
+def test_el_vendedor_solo_entra_a_las_pantallas_del_celular(
+    client, db, crear_usuario, crear_punto_de_venta, dar_permiso, roles, ruta,
 ):
     """
-    Con una sola ubicación a la vista, un filtro por punto de venta no acota
-    nada: ofrecerlo sugiere que se puede mirar otro local, y no se puede.
+    El Vendedor trabaja SOLO con la versión de celular. Sus permisos de ver
+    (ventas, productos, stock, clientes) existen para que el celular funcione:
+    no le abren el escritorio aunque escriba la dirección.
     """
     from app.models.dispositivo import Dispositivo
     from app.models.punto_de_venta import TipoPuntoVenta
 
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     crear_usuario("vende", ROL_VENDEDOR)
+    rol = roles[ROL_VENDEDOR].id
+    for modulo in (Modulo.VENTAS, Modulo.PRODUCTOS, Modulo.STOCK, Modulo.CLIENTES, Modulo.REPORTES):
+        dar_permiso(rol_id=rol, modulo=modulo, ver=True, crear=True, editar=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
-    db.flush()
-
+    db.commit()
     client.cookies.set("device_uuid", str(equipo.uuid))
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
 
-    html = client.get("/stock").text
-    assert 'id="f-punto"' not in html, "el filtro de ubicación no debería estar"
-    # Y la pantalla sí se dibuja: este equipo tiene local.
-    assert "<table" in html
-    assert f"puntoFijo: {local.id}" in html
+    resp = client.get(ruta, follow_redirects=False)
+    assert resp.status_code == 303 and resp.headers["location"] == "/?sin_permiso=1"
+    # El inicio la manda a su home del celular con el aviso.
+    resp = client.get("/?sin_permiso=1", follow_redirects=False)
+    assert resp.headers["location"] == "/ventas?sin_permiso=1"
+    # Y las del celular sí se abren.
+    for movil in ("/ventas", "/ventas/carrito", "/ventas/consulta-stock", "/remitos", "/cambios/nuevo"):
+        assert client.get(movil, follow_redirects=False).status_code == 200, movil
 
 
 def test_la_pantalla_de_stock_no_deja_editar_la_cantidad(client, crear_usuario):
@@ -2468,37 +2472,30 @@ def test_las_pantallas_no_ofrecen_acciones_sin_permiso(
     ofrecer una acción que siempre termina en 403 es peor que no ofrecerla:
     quien la toca no tiene forma de saber que nunca le iba a funcionar.
 
-    Un vendedor cuenta y da de baja en su local, pero no ingresa mercadería
-    ni arma envíos ni aprueba conteos.
+    Un supervisor que cuenta y da de baja, pero no ingresa mercadería ni
+    arma envíos ni define mínimos ni aprueba conteos.
     """
     from app.core.permisos import Modulo, Recurso
-    from app.models.dispositivo import Dispositivo
-    from app.models.punto_de_venta import TipoPuntoVenta
 
-    local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
-    crear_usuario("vende", ROL_VENDEDOR)
-    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.STOCK, ver=True)
-    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.STOCK,
-                recurso=Recurso.STOCK_BAJA, crear=True)
-    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.STOCK,
-                recurso=Recurso.STOCK_AUDITORIA, crear=True)
-
-    equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
-    db.add(equipo)
+    crear_usuario("vende", ROL_SUPERVISOR)
+    rol = roles[ROL_SUPERVISOR].id
+    dar_permiso(rol_id=rol, modulo=Modulo.STOCK, ver=True)
+    dar_permiso(rol_id=rol, modulo=Modulo.STOCK, recurso=Recurso.STOCK_BAJA, crear=True)
+    dar_permiso(rol_id=rol, modulo=Modulo.STOCK, recurso=Recurso.STOCK_AUDITORIA, crear=True)
     db.flush()
-    client.cookies.set("device_uuid", str(equipo.uuid))
     client.post("/api/v1/auth/login", json={"username": "vende", "password": "Test1234!"})
 
     stock = client.get("/stock").text
-    assert "Ingreso de mercadería" not in stock, "el vendedor no ingresa mercadería"
-    assert "abrirBaja(f)" in stock, "sí puede dar de baja en su local"
+    assert "Ingreso de mercadería" not in stock, "no ingresa mercadería"
+    assert "abrirBaja(f)" in stock, "sí puede dar de baja"
     assert "abrirMinimos(f)" not in stock, "los mínimos los define quien administra"
 
     remitos = client.get("/remitos").text
     assert "Armar envío" not in remitos, "armar envíos es de Distribución"
 
     auditorias = client.get("/auditorias-inventario").text
-    assert "Iniciar conteo" in auditorias, "sí puede contar su local"
+    assert "Iniciar conteo" in auditorias, "sí puede contar"
+    assert "Finalizar conteo" not in auditorias, "cerrar el conteo lo aprueba el depósito"
 
 
 def test_las_pantallas_de_stock_no_dependen_del_permiso_de_configuracion(
@@ -2581,7 +2578,7 @@ def test_las_pantallas_del_flujo_son_solo_mobile(client, crear_usuario):
 
 
 def test_el_layout_mobile_no_arrastra_el_sidebar(client, db, crear_usuario,
-                                                 crear_punto_de_venta):
+                                                 crear_punto_de_venta, dar_permiso, roles):
     """
     En el celular no hay sidebar: lo reemplaza la barra inferior fija, con
     los tres destinos al alcance del pulgar.
@@ -2591,6 +2588,7 @@ def test_el_layout_mobile_no_arrastra_el_sidebar(client, db, crear_usuario,
 
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     crear_usuario("vende", ROL_VENDEDOR)
+    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True, crear=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
     db.flush()
@@ -2607,8 +2605,7 @@ def test_el_layout_mobile_no_arrastra_el_sidebar(client, db, crear_usuario,
 
 
 def test_sin_turno_el_boton_de_nueva_venta_se_ve_apagado(
-    client, db, crear_usuario, crear_punto_de_venta, asegurar_turno
-):
+    client, db, crear_usuario, crear_punto_de_venta, asegurar_turno, dar_permiso, roles):
     """
     Sin turno iniciado no se vende: "Nueva venta" (home y barra inferior)
     se dibuja apagado, y se prende cuando el local tiene turno abierto.
@@ -2620,6 +2617,7 @@ def test_sin_turno_el_boton_de_nueva_venta_se_ve_apagado(
 
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     vendedora = crear_usuario("vende", ROL_VENDEDOR)
+    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True, crear=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
     db.flush()
@@ -2644,7 +2642,7 @@ def test_sin_turno_el_boton_de_nueva_venta_se_ve_apagado(
 
 
 def test_la_barra_inferior_respeta_el_area_segura(client, db, crear_usuario,
-                                                  crear_punto_de_venta):
+                                                  crear_punto_de_venta, dar_permiso, roles):
     """
     Sin `env(safe-area-inset-bottom)` la barra queda debajo del indicador de
     gestos del iPhone y el botón central se vuelve intocable — justo el que
@@ -2655,6 +2653,7 @@ def test_la_barra_inferior_respeta_el_area_segura(client, db, crear_usuario,
 
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     crear_usuario("vende", ROL_VENDEDOR)
+    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True, crear=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
     db.flush()
@@ -2782,14 +2781,14 @@ def test_sin_permiso_de_reportes_no_se_ve_el_grupo(client, crear_usuario):
 
 
 def test_la_consulta_de_stock_mobile_tiene_filtros_por_categoria(
-    client, db, crear_usuario, crear_punto_de_venta,
-):
+    client, db, crear_usuario, crear_punto_de_venta, dar_permiso, roles):
     """"Filtros" al lado de "Ver todos los locales", con la cascada de niveles."""
     from app.models.dispositivo import Dispositivo
     from app.models.punto_de_venta import TipoPuntoVenta
 
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     crear_usuario("vende", ROL_VENDEDOR)
+    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.STOCK, ver=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
     db.flush()
@@ -2818,6 +2817,7 @@ def test_la_consulta_de_stock_mobile_puede_agregar_varios_con_confirmacion(
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.VENTAS, ver=True, crear=True)
     crear_usuario("vende", ROL_VENDEDOR)
+    dar_permiso(rol_id=roles[ROL_VENDEDOR].id, modulo=Modulo.STOCK, ver=True)
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)
     db.flush()
@@ -2832,8 +2832,7 @@ def test_la_consulta_de_stock_mobile_puede_agregar_varios_con_confirmacion(
 
 @pytest.mark.parametrize("con_local", [True, False])
 def test_la_consulta_de_stock_mobile_de_otro_perfil_depende_de_su_local(
-    client, db, crear_usuario, crear_punto_de_venta, con_local,
-):
+    client, db, crear_usuario, crear_punto_de_venta, con_local, dar_permiso, roles):
     """
     Un perfil que no es vendedor CON local asignado usa como "mi sucursal" el
     local del celular (aunque el asignado sea otro), igual que la vendedora.
@@ -2845,6 +2844,7 @@ def test_la_consulta_de_stock_mobile_de_otro_perfil_depende_de_su_local(
     local = crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
     otro = crear_punto_de_venta("MNC", "Nuevo Centro", TipoPuntoVenta.LOCAL)
     supervisor = crear_usuario("super", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.STOCK, ver=True)
     supervisor.local_asignado_id = otro.id if con_local else None
     equipo = Dispositivo(descripcion="Caja", activo=True, punto_de_venta_id=local.id)
     db.add(equipo)

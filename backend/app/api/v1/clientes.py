@@ -93,7 +93,7 @@ def buscar(
     q: str = Query(min_length=1, description="Parte del nombre o del DNI"),
     limite: int = Query(default=10, ge=1, le=50),
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.CLIENTES, "ver")),
+    _=Depends(requiere_permiso(Modulo.CLIENTES, "ver", movil=True)),
 ):
     """
     El desplegable de sugerencias del punto de venta.
@@ -226,7 +226,7 @@ def cambiar_estado(
 def senas_del_cliente(
     cliente_id: int,
     db: Session = Depends(get_db),
-    _=Depends(requiere_permiso(Modulo.CLIENTES, "ver")),
+    _=Depends(requiere_permiso(Modulo.CLIENTES, "ver", movil=True)),
 ):
     """
     Lo que el punto de venta ofrece al cobrar.
