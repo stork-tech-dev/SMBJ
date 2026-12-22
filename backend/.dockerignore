@@ -7,3 +7,8 @@ venv/
 .ruff_cache/
 .mypy_cache/
 .git/
+# Archivos que genera la app en el servidor: no van dentro de la imagen.
+# Las fotos viven en el volumen de Railway; los PDF de remitos ya no se
+# guardan (se arman al pedirlos) y publicados en /static eran legibles sin sesión.
+app/static/productos/
+app/static/remitos/

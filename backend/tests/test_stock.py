@@ -2136,3 +2136,17 @@ def test_el_resumen_suma_y_cuenta_todo_no_una_pagina(client, db, autor, variante
     assert resumen["filas"] == total
     assert resumen["unidades"] == sum(f.cantidad for f in filas) == 13
     assert resumen["alertas"] == len(servicio.alertas(db, LIBRE, limite=500)) >= 1
+
+
+def test_al_arrancar_se_borran_los_pdf_viejos_de_remitos(tmp_path, monkeypatch):
+    """Los PDF que se guardaban en app/static/remitos se servían sin sesión."""
+    from app.reports import remito_pdf
+
+    viejo = tmp_path / "remitos"
+    viejo.mkdir()
+    (viejo / "R-000001.pdf").write_bytes(b"%PDF viejo")
+    monkeypatch.setattr(remito_pdf, "_DIRECTORIO_VIEJO", viejo)
+
+    remito_pdf.borrar_pdfs_viejos()
+    assert not viejo.exists()
+    remito_pdf.borrar_pdfs_viejos()  # sin carpeta, no falla

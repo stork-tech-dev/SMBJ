@@ -25,6 +25,11 @@ async def lifespan(_: FastAPI):
     # Los modelos se importan acá para que queden registrados en Base
     # aunque nadie los haya importado todavía.
     import app.models  # noqa: F401
+    from app.reports.remito_pdf import borrar_pdfs_viejos
+
+    # Los PDF de remitos que se guardaban en app/static/remitos se servían
+    # sin sesión: se borran en cada arranque (ya se arman al pedirlos).
+    borrar_pdfs_viejos()
 
     yield
 

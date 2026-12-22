@@ -20,6 +20,9 @@ El HTML se arma con el mismo Jinja2 que las pantallas —una plantilla en
 `templates/reports/`— y WeasyPrint lo convierte (`reports/pdf.py`).
 """
 
+import shutil
+from pathlib import Path
+
 from sqlalchemy.orm import Session
 
 from app.reports.pdf import imprimir
@@ -42,3 +45,18 @@ def url_del_pdf(remito) -> str:
     arma (con permiso y aislamiento por local), no un archivo.
     """
     return f"/api/v1/remitos/{remito.id}/pdf"
+
+
+# Donde se escribían los PDF antes de armarlos al pedirlo (migración 0059).
+# Todo `app/static` se sirve SIN sesión en `/static`, así que un PDF viejo
+# que quedara ahí sería legible por cualquiera que probara números.
+_DIRECTORIO_VIEJO = Path(__file__).resolve().parents[1] / "static" / "remitos"
+
+
+def borrar_pdfs_viejos() -> None:
+    """
+    Borra los PDF de remitos que se guardaban en disco. Ya no sirven —el PDF
+    se arma desde la base— y publicados en /static saltean el permiso y el
+    aislamiento por local. Se llama al arrancar la app: idempotente.
+    """
+    shutil.rmtree(_DIRECTORIO_VIEJO, ignore_errors=True)
