@@ -795,6 +795,72 @@ def test_plan_por_debajo_del_monto_minimo_no_se_ofrece(db, autor):
     assert len(servicio_medios.planes_disponibles(db, tarjeta.id, Decimal("50000"))) == 1
 
 
+def _medio_con_plan(db, autor, nombre="Go Cuotas", **plan):
+    medio = servicio_medios.crear_medio(db, autor, nombre=nombre, soporta_cuotas=True)
+    datos = {"cuotas": 3, "recargo_cliente": Decimal("10"), "costo_medio": Decimal("0"), **plan}
+    return medio, servicio_medios.crear_plan(db, autor, medio.id, **datos)
+
+
+def test_un_medio_con_planes_no_se_cobra_sin_elegir_uno(
+    db, autor, venta, crear_variante
+):
+    """Con planes cargados no hay "un pago" sin plan: la API lo rechaza."""
+    medio, plan = _medio_con_plan(db, autor)
+    variante = crear_variante("Anillo", "10000")
+    servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+
+    with pytest.raises(ReglaDeNegocio, match="Elegí el plan de cuotas de 'Go Cuotas'"):
+        servicio.registrar_pagos(db, autor, venta, [
+            {"medio_de_pago_id": medio.id, "monto": Decimal("10000")},
+        ])
+
+    servicio.registrar_pagos(db, autor, venta, [
+        {"medio_de_pago_id": medio.id, "monto": Decimal("10000"), "plan_cuotas_id": plan.id},
+    ])
+    assert Decimal(venta.recargo_total) == Decimal("1000")
+
+
+def test_un_medio_sin_planes_para_ese_monto_no_sirve(db, autor, venta, crear_variante):
+    """Tiene planes, pero todos piden más: con ese medio no se cobra este monto."""
+    medio, _ = _medio_con_plan(db, autor, monto_minimo=Decimal("50000"))
+    variante = crear_variante("Anillo", "10000")
+    servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+
+    with pytest.raises(ReglaDeNegocio, match="no tiene planes de cuotas para un pago de"):
+        servicio.registrar_pagos(db, autor, venta, [
+            {"medio_de_pago_id": medio.id, "monto": Decimal("10000")},
+        ])
+
+
+def test_con_los_planes_inactivos_el_medio_se_cobra_sin_plan(
+    db, autor, venta, crear_variante
+):
+    medio, plan = _medio_con_plan(db, autor)
+    plan.activo = False
+    db.flush()
+    variante = crear_variante("Anillo", "10000")
+    servicio.agregar_item(db, autor, venta, variante_id=variante.id)
+
+    servicio.registrar_pagos(db, autor, venta, [
+        {"medio_de_pago_id": medio.id, "monto": Decimal("10000")},
+    ])
+    assert Decimal(venta.recargo_total) == Decimal("0")
+
+
+def test_los_medios_para_cobrar_dicen_si_requieren_plan(db, autor, efectivo):
+    from app.api.v1.ventas import medios_disponibles_response
+
+    medio, plan = _medio_con_plan(db, autor)
+    filas = {
+        f.id: f for f in medios_disponibles_response(
+            servicio_medios.medios_para_cobrar(db, Decimal("10000"))
+        )
+    }
+    assert filas[medio.id].requiere_plan is True
+    assert [p.id for p in filas[medio.id].planes] == [plan.id]
+    assert filas[efectivo.id].requiere_plan is False
+
+
 def test_motivo_habilita_cuotas_sin_interes_por_debajo_del_minimo(db, autor):
     """
     Los planes SIN INTERÉS se ofrecen igual si el motivo lo habilita.

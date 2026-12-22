@@ -62,6 +62,18 @@ def planes_disponibles(
     ]
 
 
+def requiere_plan(medio: MedioDePago) -> bool:
+    """
+    Si para cobrar con este medio HAY que elegir un plan: admite cuotas y
+    tiene al menos un plan activo. Esos medios no se cobran "en un pago" sin
+    plan: si el negocio quiere ofrecer un pago, le carga un plan de 1 cuota.
+
+    Una sola regla para la pantalla (`MedioDisponible.requiere_plan`) y para
+    la validación de los pagos (`ventas._resolver_plan`).
+    """
+    return medio.soporta_cuotas and any(p.activo for p in medio.planes)
+
+
 def calcular_recargo(monto: Decimal, plan: PlanCuotas | None) -> Decimal:
     """
     Lo que suma financiar ESE monto con ese plan.

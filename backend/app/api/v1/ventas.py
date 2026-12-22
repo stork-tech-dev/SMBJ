@@ -551,6 +551,7 @@ def medios_disponibles_response(medios_y_planes) -> list[MedioDisponible]:
     filas = []
     for medio, planes in medios_y_planes:
         fila = MedioDisponible.model_validate(medio)
+        fila.requiere_plan = servicio_medios.requiere_plan(medio)
         fila.planes = [PlanCuotasResponse.model_validate(p) for p in planes]
         filas.append(fila)
     return filas

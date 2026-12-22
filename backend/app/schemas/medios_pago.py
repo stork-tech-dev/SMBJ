@@ -99,4 +99,8 @@ class MedioDisponible(BaseModel):
     nombre: str
     soporta_cuotas: bool
     es_sena: bool
+    # TRUE: tiene planes cargados y hay que elegir uno de `planes` (no se
+    # cobra en un pago sin plan). Con `planes` vacío, ese medio no sirve
+    # para este monto.
+    requiere_plan: bool = False
     planes: list[PlanCuotasResponse] = []

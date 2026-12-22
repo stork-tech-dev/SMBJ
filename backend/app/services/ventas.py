@@ -1184,9 +1184,20 @@ def _resolver_plan(
     Se revalida acá aunque la pantalla ya haya filtrado: la pantalla es un
     cliente más de la API, y un plan que no corresponde cobrado igual es
     plata de más al cliente.
+
+    Un medio con planes cargados (`requiere_plan`) no se cobra sin plan: o se
+    elige uno de los que habilita el monto, o, si no habilita ninguno, ese
+    medio no sirve para este pago.
     """
     if plan_id is None:
-        return None
+        if not servicio_medios.requiere_plan(medio):
+            return None
+        if servicio_medios.planes_disponibles(db, medio.id, monto, habilita_sin_interes):
+            raise ReglaDeNegocio(f"Elegí el plan de cuotas de '{medio.nombre}'")
+        raise ReglaDeNegocio(
+            f"'{medio.nombre}' no tiene planes de cuotas para un pago de ${monto}: "
+            "elegí otro medio"
+        )
 
     if not medio.soporta_cuotas:
         raise ReglaDeNegocio(f"'{medio.nombre}' no se cobra en cuotas")

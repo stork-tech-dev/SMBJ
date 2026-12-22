@@ -445,6 +445,9 @@ function finalizarVenta() {
                 window.toast(e.message, 'error');
                 this.medios = [];
             }
+            // Los planes dependen del total: un plan elegido puede dejar de
+            // estar, o quedar uno solo para preseleccionar.
+            this.lineas.forEach((l) => this.ajustarPlan(l));
         },
 
         async cargarSenas() {
@@ -542,6 +545,27 @@ function finalizarVenta() {
             return this.medioDe(linea)?.planes || [];
         },
 
+        /* El medio tiene planes cargados: hay que elegir uno (no hay "un
+           pago" sin plan). Con la lista vacía, no sirve para este monto. */
+        requierePlan(linea) {
+            return Boolean(this.medioDe(linea)?.requiere_plan);
+        },
+
+        /* Un plan que ya no se ofrece se descarta; si queda uno solo, se
+           elige solo — es la única opción y no hay nada que decidir. */
+        ajustarPlan(linea) {
+            const planes = this.planesDe(linea);
+            if (!planes.some((p) => p.id === linea.plan_cuotas_id)) linea.plan_cuotas_id = null;
+            if (linea.plan_cuotas_id === null && planes.length === 1) {
+                linea.plan_cuotas_id = planes[0].id;
+            }
+        },
+
+        planListo(linea) {
+            if (!this.requierePlan(linea)) return true;
+            return this.planesDe(linea).some((p) => p.id === linea.plan_cuotas_id);
+        },
+
         etiquetaPlan(plan) {
             const cuotas = plan.cuotas === 1 ? '1 pago' : `${plan.cuotas} cuotas`;
             return plan.sin_interes
@@ -576,7 +600,9 @@ function finalizarVenta() {
             // La seña cubre todo: no hay medios que elegir.
             if (this.aCubrir <= 0) return true;
             if (this.faltante !== 0) return false;
-            return this.lineas.every((l) => l.medio_de_pago_id && Number(l.monto) > 0);
+            return this.lineas.every(
+                (l) => l.medio_de_pago_id && Number(l.monto) > 0 && this.planListo(l),
+            );
         },
 
         agregarLinea() {
@@ -600,6 +626,7 @@ function finalizarVenta() {
 
         alCambiarMedio(indice) {
             this.lineas[indice].plan_cuotas_id = null;
+            this.ajustarPlan(this.lineas[indice]);
         },
 
         alCambiarMonto(indice) {
