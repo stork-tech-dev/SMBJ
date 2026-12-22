@@ -3,7 +3,8 @@
    y quién paga), sobre la respuesta de GET /cambios/{id}/diferencia.
 
    Lo usan "Ítems nuevos" —se actualiza con cada producto que se suma— y
-   "Confirmar", para que los dos muestren exactamente lo mismo.
+   "Confirmar" del celular y el paso Confirmar del escritorio, para que
+   todos muestren exactamente lo mismo.
 
    Parámetros:
      d  expresión Alpine con la respuesta (ej. `diferencia`).
@@ -29,6 +30,12 @@
                     pesos(Math.abs(Number({{ d }}.diferencia)))"></dd>
     </div>
 </dl>
+
+<p x-show="Number({{ d }}.unidades_mismo_producto) > 0" x-cloak
+   class="mt-4 text-sm text-texto-muted bg-surface-alt rounded-input px-3 py-2"
+   x-text="Number({{ d }}.unidades_mismo_producto) === 1
+           ? '1 producto se cambia por el mismo: no paga el aumento.'
+           : `${ {{ d }}.unidades_mismo_producto } productos se cambian por el mismo: no pagan el aumento.`"></p>
 
 <p x-show="{{ d }}.mensaje" x-cloak
    class="mt-4 text-sm text-texto-muted bg-surface-alt rounded-input px-3 py-2"

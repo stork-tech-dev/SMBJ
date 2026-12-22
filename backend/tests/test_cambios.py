@@ -1073,3 +1073,210 @@ def test_consultar_la_diferencia_no_reescribe_un_cambio_confirmado(
 
     servicio_cambios.calcular_diferencia(db, cambio)
     assert Decimal(devuelto.precio_reconocido) == Decimal("123")
+
+
+# ── Cambio por el mismo producto: no paga el aumento ───────────────────────
+
+
+@pytest.fixture
+def subir_precio(db, autor):
+    """Cambia el precio de un producto (y de sus variantes que lo heredan)."""
+    from app.services import productos as servicio_productos
+
+    def _subir(variante, precio):
+        servicio_productos.editar_producto(
+            db, autor, variante.producto_id, precio_usd=Decimal(precio)
+        )
+        db.flush()
+        db.refresh(variante)
+
+    return _subir
+
+
+@pytest.fixture
+def dos_variantes(db, autor, crear_variante, con_stock):
+    """
+    Un producto con dos variantes reales (talle 1 y talle 2), con stock.
+    La segunda puede tener precio propio. Devuelve (talle_1, talle_2).
+    """
+    from app.services import productos as servicio_productos
+
+    def _crear(precio, precio_segunda=None):
+        base = crear_variante("Anillo con talles", precio)
+        uno = servicio_productos.agregar_variante(
+            db, autor, base.producto_id, sufijo="1", descripcion_sufijo="Talle 1"
+        )
+        dos = servicio_productos.agregar_variante(
+            db, autor, base.producto_id, sufijo="2", descripcion_sufijo="Talle 2"
+        )
+        if precio_segunda is not None:
+            dos.precio_usd = Decimal(precio_segunda)
+            dos.precio_venta = Decimal(precio_segunda)
+        db.flush()
+        for v in (uno, dos):
+            con_stock(v, 3)
+        return uno, dos
+
+    return _crear
+
+
+def _anillo(venta):
+    return next(i for i in venta.items if i.variante.producto.descripcion == "Anillo")
+
+
+def test_mismo_codigo_con_aumento_no_paga_diferencia(db, autor, local, venta, subir_precio):
+    item = _anillo(venta)
+    subir_precio(item.variante, "1300")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+
+    calculo = servicio_cambios.calcular_diferencia(db, cambio)
+    assert calculo["diferencia"] == 0
+    assert calculo["unidades_mismo_producto"] == 1
+    assert _reconocidos(cambio) == [Decimal("1300")]
+
+
+def test_otra_variante_mas_cara_del_mismo_producto_no_paga(
+    db, autor, local, dispositivo, dos_variantes, asegurar_turno
+):
+    talle_1, talle_2 = dos_variantes("1000", "1800")
+    asegurar_turno(dispositivo.punto_de_venta_id, autor.id)
+    efectivo = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+    venta = servicio_ventas.iniciar_venta(db, autor, dispositivo, LIBRE)
+    servicio_ventas.agregar_item(db, autor, venta, variante_id=talle_1.id)
+    servicio_ventas.registrar_pagos(
+        db, autor, venta, [{"medio_de_pago_id": efectivo.id, "monto": venta.total}]
+    )
+    servicio_ventas.confirmar_venta(db, autor, venta, LIBRE)
+    db.flush()
+
+    cambio = _cambio_comun(db, autor, local, [venta], list(venta.items), [talle_2])
+    assert _diferencia(db, cambio) == 0
+
+
+def test_con_otro_producto_ademas_solo_se_cobra_el_otro(
+    db, autor, local, venta, subir_precio, crear_variante
+):
+    item = _anillo(venta)
+    subir_precio(item.variante, "1300")
+    collar = crear_variante("Collar", "700")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante, collar])
+
+    assert _diferencia(db, cambio) == Decimal("700")
+
+
+def test_cada_nueva_empareja_una_sola_devuelta(
+    db, autor, local, venta, subir_precio, crear_variante
+):
+    """Devuelve el anillo y el aro y se lleva el anillo (más caro): el aro vale lo normal."""
+    item = _anillo(venta)
+    aro = next(i for i in venta.items if i.id != item.id)
+    subir_precio(item.variante, "1300")
+    cambio = _cambio_comun(db, autor, local, [venta], [item, aro], [item.variante])
+
+    calculo = servicio_cambios.calcular_diferencia(db, cambio)
+    assert calculo["unidades_mismo_producto"] == 1
+    # 1300 (anillo emparejado) + 500 (aro) - 1300 nuevo: quedan 500 a favor.
+    assert calculo["diferencia"] == Decimal("-500")
+
+
+def test_si_el_precio_bajo_queda_a_favor_como_siempre(db, autor, local, venta, subir_precio):
+    item = _anillo(venta)
+    subir_precio(item.variante, "800")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+
+    assert _diferencia(db, cambio) == Decimal("-200")
+
+
+def test_si_saca_la_pareja_vuelve_al_valor_normal(
+    db, autor, local, venta, subir_precio, crear_variante
+):
+    """El valor se recalcula siempre: no queda pegado el del emparejamiento."""
+    from app.models.cambio import CambioItemNuevo
+
+    item = _anillo(venta)
+    subir_precio(item.variante, "1300")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+    assert _diferencia(db, cambio) == 0
+
+    for n in list(cambio.items_nuevos):
+        db.delete(n)
+    db.flush()
+    servicio_cambios.agregar_item_nuevo(db, cambio, crear_variante("Collar", "1300").id)
+    db.flush()
+    assert db.query(CambioItemNuevo).filter_by(cambio_id=cambio.id).count() == 1
+    assert _diferencia(db, cambio) == Decimal("300")
+
+
+def test_falla_por_otra_variante_mas_cara_no_paga(
+    db, autor, local, dos_variantes, crear_usuario
+):
+    from app.core.permisos import ROL_DUENO
+
+    talle_1, talle_2 = dos_variantes("1000", "1500")
+    autoriza = crear_usuario("auto", ROL_DUENO, nombre="Autoriza", es_autorizador=True)
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.FALLA, punto_de_venta_id=local.id,
+        autorizador_id=autoriza.id,
+    )
+    servicio_cambios.agregar_item_devuelto(db, cambio, talle_1.id)
+    servicio_cambios.agregar_item_nuevo(db, cambio, talle_2.id)
+
+    assert _diferencia(db, cambio) == 0
+
+
+def test_en_cadena_por_el_mismo_producto_no_paga(db, autor, local, venta, subir_precio):
+    item = _anillo(venta)
+    primero = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+    servicio_cambios.confirmar_cambio(db, autor, primero)
+    db.flush()
+    db.refresh(primero)
+
+    subir_precio(item.variante, "1500")
+    segundo, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[primero.codigo_cambio_nuevo],
+    )
+    servicio_cambios.agregar_item_devuelto(db, segundo, item.variante_id)
+    servicio_cambios.agregar_item_nuevo(db, segundo, item.variante_id)
+
+    assert _diferencia(db, segundo) == 0
+
+
+def test_2x1_la_unidad_del_mismo_producto_no_paga_y_la_otra_va_por_la_promo(
+    db, autor, local, venta_promo, subir_precio
+):
+    """
+    2x1 de $40.000 + $12.000. Devuelve las dos y se lleva solo la de $40.000,
+    que ahora vale $45.000: esa no paga el aumento; la de $12.000 se devuelve
+    sin llevarse otra cosa y se le reconoce a lo sumo lo que se pagó por ella.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["40000", "12000"])
+    cara = _item(venta, "40000")
+    barata = _item(venta, "12000")
+    subir_precio(cara.variante, "45000")
+    cambio = _cambio_comun(db, autor, local, [venta], [cara, barata], [cara.variante])
+
+    calculo = servicio_cambios.calcular_diferencia(db, cambio)
+    assert calculo["unidades_mismo_producto"] == 1
+    reconocido_barata = next(
+        Decimal(d.precio_reconocido) for d in cambio.items_devueltos if d.venta_item_id == barata.id
+    )
+    assert reconocido_barata <= Decimal(barata.precio_final)
+    assert calculo["diferencia"] == -reconocido_barata
+
+
+def test_confirmado_queda_sin_diferencia_y_no_se_revalua(
+    db, autor, local, venta, subir_precio
+):
+    item = _anillo(venta)
+    subir_precio(item.variante, "1300")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+    assert Decimal(cambio.diferencia) == 0
+
+    subir_precio(item.variante, "2000")
+    assert _reconocidos(cambio) == [Decimal("1300")]
+    assert _diferencia(db, cambio) == Decimal("0")

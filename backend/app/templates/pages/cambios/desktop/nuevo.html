@@ -7,6 +7,7 @@
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
+{% from "pages/cambios/mobile/_diferencia.html" import resumen_diferencia %}
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
@@ -330,29 +331,8 @@
         <div class="tarjeta rounded-[10px] p-8 space-y-6">
             <h2 class="text-xl font-black text-welcome">Confirmar cambio</h2>
 
-            {# Resumen #}
-            <dl class="grid gap-2 text-base">
-                <div class="flex justify-between">
-                    <dt class="text-texto-muted">Total devuelto</dt>
-                    <dd class="tabular-nums" x-text="pesos(diferencia.total_devuelto)"></dd>
-                </div>
-                <div class="flex justify-between">
-                    <dt class="text-texto-muted">Total nuevo</dt>
-                    <dd class="tabular-nums" x-text="pesos(diferencia.total_nuevo)"></dd>
-                </div>
-                <div class="flex justify-between text-lg font-black border-t border-borde pt-2"
-                     :class="Number(diferencia.diferencia) > 0 ? 'text-danger' :
-                             (Number(diferencia.diferencia) < 0 ? 'text-success' : 'text-texto')">
-                    <dt x-text="Number(diferencia.diferencia) > 0 ? 'El cliente paga' :
-                                (Number(diferencia.diferencia) < 0 ? 'A favor del cliente' : 'Sin diferencia')"></dt>
-                    <dd class="tabular-nums"
-                        x-text="Number(diferencia.diferencia) === 0 ? '—' :
-                                pesos(Math.abs(Number(diferencia.diferencia)))"></dd>
-                </div>
-            </dl>
-
-            <p x-show="diferencia.mensaje" class="text-sm text-texto-muted bg-surface-alt rounded-input px-3 py-2"
-               x-text="diferencia.mensaje"></p>
+            {# Resumen: el mismo del celular #}
+            {{ resumen_diferencia('diferencia') }}
 
             {# Medio de pago (solo si diferencia > 0) #}
             <div x-show="Number(diferencia.diferencia) > 0" class="space-y-3">

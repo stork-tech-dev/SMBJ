@@ -13,6 +13,9 @@ Reglas globales:
 - Si el producto nuevo no tiene stock en el local: aviso pero NO bloqueo,
   igual que en una venta (el stock queda en negativo para auditarlo).
 - La diferencia a favor del cliente NO se devuelve en dinero.
+- Cambio por el MISMO producto (mismo código u otra variante: talle o
+  color): esa unidad no paga diferencia aunque el precio haya subido. Ver
+  `_valuar_mismo_producto`.
 - Todo el efecto (stock, puntos, nuevo código) va en una sola transacción.
 """
 
@@ -308,7 +311,12 @@ def _repartir(devueltos: list[CambioItemDevuelto], total: Decimal) -> None:
         asignado += parte
 
 
-def _valuar_promociones(db: Session, cambio: Cambio) -> None:
+def _valuar_promociones(
+    db: Session,
+    cambio: Cambio,
+    excluir_devueltos: set[int] = frozenset(),
+    excluir_nuevos: set[int] = frozenset(),
+) -> None:
     """
     Fija el precio reconocido de las unidades devueltas que ENTRARON en una
     promoción en su venta (`VentaItem.en_grupo_promocion`). El resto de lo
@@ -330,21 +338,24 @@ def _valuar_promociones(db: Session, cambio: Cambio) -> None:
     el cliente se lleva menos joyas de las que devolvió, por ellas no se
     reconoce más de lo que pagó. (Pagó $40.000 por un 2x1 de $40.000 +
     $12.000 y se lleva una sola de $52.000: se le reconocen $40.000.)
+
+    Lo ya emparejado por mismo producto (`_valuar_mismo_producto`) queda
+    afuera: esas devueltas no se tocan, esas nuevas no se usan, y el tope
+    mira solo las unidades de la promo que quedaron libres.
     """
     de_promo = [
         d for d in cambio.items_devueltos
         if d.venta_item is not None
+        and d.id not in excluir_devueltos
         and d.venta_item.en_grupo_promocion
         and d.venta_item.venta.promocion_aplicada is not None
     ]
-    for d in cambio.items_devueltos:
-        if d.venta_item is not None:
-            d.precio_reconocido = Decimal(d.venta_item.precio_lista)
     if not de_promo:
         return
 
     # ---- Uno a uno -------------------------------------------------------
-    libres = sorted(cambio.items_nuevos, key=lambda n: (-Decimal(n.precio_actual), n.id))
+    nuevos_libres = [n for n in cambio.items_nuevos if n.id not in excluir_nuevos]
+    libres = sorted(nuevos_libres, key=lambda n: (-Decimal(n.precio_actual), n.id))
     for d in sorted(de_promo, key=lambda d: (-Decimal(d.venta_item.precio_lista), d.id)):
         foto = d.venta_item.venta.promocion_aplicada
         pareja = next(
@@ -372,14 +383,18 @@ def _valuar_promociones(db: Session, cambio: Cambio) -> None:
     por_venta: dict[int, list[CambioItemDevuelto]] = {}
     for d in de_promo:
         por_venta.setdefault(d.venta_item.venta_id, []).append(d)
+    emparejados = {
+        d.venta_item_id for d in cambio.items_devueltos if d.id in excluir_devueltos
+    }
     for venta_id, devueltos in por_venta.items():
         venta = devueltos[0].venta_item.venta
         de_la_promo = {
-            i.id for i in venta.items if i.en_grupo_promocion and i.id not in ya_devueltos
+            i.id for i in venta.items
+            if i.en_grupo_promocion and i.id not in ya_devueltos and i.id not in emparejados
         }
         if {d.venta_item_id for d in devueltos} != de_la_promo:
             continue
-        if len(cambio.items_nuevos) >= len(devueltos):
+        if len(nuevos_libres) >= len(devueltos):
             continue
         pagado = sum((Decimal(d.venta_item.precio_final) for d in devueltos), Decimal("0"))
         reconocido = sum((Decimal(d.precio_reconocido) for d in devueltos), Decimal("0"))
@@ -399,6 +414,9 @@ def calcular_precio_reconocido(
     material_nuevo: Categoria | None,
 ) -> Decimal:
     """
+    Es el valor NORMAL. Si se lleva el mismo producto, `_valuar_mismo_producto`
+    lo sube a lo que vale hoy la que se lleva (no paga aumento).
+
     CAMBIO COMÚN (comun):
       precio_lista del venta_item — el valor de lista al momento de la compra,
       SIN descuentos. Nunca precio_final. Si la unidad entró en una promoción
@@ -426,24 +444,53 @@ def calcular_precio_reconocido(
     raise ReglaDeNegocio(f"Tipo de cambio desconocido: {tipo}")
 
 
-def es_mismo_producto_sin_diferencia(
-    db: Session,
-    variante_devuelta: Variante,
-    variante_nueva: Variante,
-) -> bool:
+def _valor_normal(db: Session, cambio: Cambio, d: CambioItemDevuelto) -> Decimal:
     """
-    TRUE si ambas variantes pertenecen al mismo producto padre y TODAS las
-    variantes de ese producto heredan el precio (precio_usd=NULL).
+    Lo que vale la unidad devuelta sin la regla de mismo producto ni la de
+    promociones, según de dónde viene. Se recalcula cada vez que se calcula
+    la diferencia: así, si la pareja de mismo producto se va, el valor vuelve
+    a ser el de siempre.
+    """
+    if d.cambio_item_nuevo is not None:
+        return Decimal(d.cambio_item_nuevo.precio_actual)
+    if d.retiro_mercaderia_id is not None:
+        return Decimal(db.get(RetiroMercaderia, d.retiro_mercaderia_id).precio_lista)
+    return calcular_precio_reconocido(
+        cambio.tipo, d.venta_item, d.variante, d.variante, None, None
+    )
 
-    Cuando aplica: el precio_reconocido = precio_actual de la variante nueva
-    (el cliente no paga diferencia aunque el precio haya subido).
+
+def _valuar_mismo_producto(
+    db: Session, cambio: Cambio
+) -> tuple[set[int], set[int]]:
     """
-    if variante_devuelta.producto_id != variante_nueva.producto_id:
-        return False
-    variantes = db.execute(
-        select(Variante).where(Variante.producto_id == variante_devuelta.producto_id)
-    ).scalars().all()
-    return all(v.precio_usd is None and v.precio_venta is None for v in variantes)
+    Cambio por el MISMO producto (mismo código u otra variante del mismo
+    producto: talle o color): esa unidad no paga diferencia aunque el precio
+    haya subido. Se le reconoce lo que vale hoy la que se lleva; si bajó, se
+    queda con su valor normal (no pierde lo que tenía a favor).
+
+    Uno a uno: las devueltas, de la de más valor a la de menos, toman cada
+    una la nueva más cara todavía libre del mismo producto. Lo demás es un
+    cambio normal. Vale para todos los tipos y orígenes.
+
+    Devuelve (ids de devueltas emparejadas, ids de nuevas usadas).
+    """
+    libres = sorted(cambio.items_nuevos, key=lambda n: (-Decimal(n.precio_actual), n.id))
+    devueltos_usados: set[int] = set()
+    nuevos_usados: set[int] = set()
+    for d in sorted(
+        cambio.items_devueltos, key=lambda d: (-Decimal(d.precio_reconocido), d.id)
+    ):
+        pareja = next(
+            (n for n in libres if n.variante.producto_id == d.variante.producto_id), None
+        )
+        if pareja is None:
+            continue
+        libres.remove(pareja)
+        devueltos_usados.add(d.id)
+        nuevos_usados.add(pareja.id)
+        d.precio_reconocido = max(Decimal(d.precio_reconocido), Decimal(pareja.precio_actual))
+    return devueltos_usados, nuevos_usados
 
 
 # ── Búsqueda de venta para cambio ──────────────────────────────────────────
@@ -1186,17 +1233,24 @@ def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
     """
     Calcula la diferencia actual del cambio pendiente.
 
-    En un cambio común, lo devuelto que entró en una promoción de su venta se
-    valúa con la regla de promociones (ver `_valuar_promociones`), que
-    depende de lo que se lleva: por eso se recalcula acá cada vez.
+    Lo reconocido depende de lo que se lleva, por eso se recalcula acá cada
+    vez: primero la regla de mismo producto (`_valuar_mismo_producto`) y,
+    en un cambio común, con lo que quedó libre, la de promociones
+    (`_valuar_promociones`).
     """
     db.refresh(cambio)
 
     # Solo un pendiente se revalúa: en uno confirmado o cancelado lo
     # reconocido es historia y se lee tal como quedó. Si no, consultar la
     # diferencia (GET, con permiso de ver) reescribiría un cambio cerrado.
-    if cambio.tipo == TipoCambio.COMUN and cambio.estado == EstadoCambio.PENDIENTE:
-        _valuar_promociones(db, cambio)
+    mismo_producto = 0
+    if cambio.estado == EstadoCambio.PENDIENTE:
+        for d in cambio.items_devueltos:
+            d.precio_reconocido = _valor_normal(db, cambio, d)
+        devueltos, nuevos = _valuar_mismo_producto(db, cambio)
+        mismo_producto = len(devueltos)
+        if cambio.tipo == TipoCambio.COMUN:
+            _valuar_promociones(db, cambio, devueltos, nuevos)
         db.flush()
     total_devuelto = sum(
         (Decimal(i.precio_reconocido) for i in cambio.items_devueltos), Decimal("0")
@@ -1211,6 +1265,7 @@ def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
         "total_devuelto": total_devuelto,
         "total_nuevo": total_nuevo,
         "a_favor_cliente": a_favor,
+        "unidades_mismo_producto": mismo_producto,
         "mensaje": (
             "La diferencia queda a favor del cliente. No se devuelve en dinero: "
             "el cliente puede llevar más productos o la pierde."

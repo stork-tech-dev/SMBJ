@@ -156,6 +156,9 @@ class DiferenciaResponse(BaseModel):
     total_devuelto: Decimal
     total_nuevo: Decimal
     a_favor_cliente: bool  # diferencia < 0
+    # Unidades que se cambian por el mismo producto (otra variante o el
+    # mismo código): no pagan aumento.
+    unidades_mismo_producto: int = 0
     mensaje: str | None  # aviso de plazo vencido o cambios previos
 
 
