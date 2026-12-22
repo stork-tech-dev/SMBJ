@@ -277,6 +277,16 @@ Reglas:
   - Lo que se lleva se cobra a **precio de lista**, sin las promociones que haya ese día.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
+#### Cambio por el mismo producto: no paga el aumento
+
+Si el cliente se lleva **el mismo producto** que devuelve (el mismo código, u otra variante: otro talle u otro color), **no paga diferencia aunque el precio haya subido**. Vale para todos los tipos de cambio.
+
+- Va **uno a uno**: cada producto que se lleva sirve para uno solo de los que devuelve. Si devuelve dos anillos iguales y se lleva uno, uno no paga el aumento y el otro se cuenta como siempre.
+- Si además se lleva **otros productos**, esos se cobran como en cualquier cambio. *Ejemplo:* devuelve un anillo que compró a $10.000 y hoy vale $13.000, y se lleva el mismo anillo en otro talle más un aro de $7.000: paga solo los **$7.000** del aro.
+- Si el precio **bajó**, no pierde nada: se le reconoce lo de siempre y la diferencia queda a su favor.
+- Si el producto era de una **promoción**, la unidad que se cambia por la misma no paga el aumento, y el resto de la promoción se calcula con las reglas de arriba.
+- En el resumen de la diferencia aparece el aviso **"N productos se cambian por el mismo: no pagan el aumento"**.
+
 ### El autorizador del cambio por falla
 
 Como un cambio por falla no tiene ticket, alguien tiene que responsabilizarse de aprobarlo. Por eso se elige de una lista de personas habilitadas como **autorizadores** — esa lista la administra la Cuenta Maestra desde el módulo de Usuarios, con el casillero **"Autorizador de cambios y novedades de caja"** (ver el manual de Usuarios y Roles). Es la misma lista que aparece en el campo "Autorizó" de las novedades de caja. Si no aparece nadie en la lista, avisale a la Cuenta Maestra para que habilite al menos una persona.
@@ -301,7 +311,7 @@ No. Las ventas confirmadas solo se pueden anular y volver a registrar.
 Solo si el turno de ayer sigue abierto (no se cerró). Si ya se cerró el turno, esa venta solo la puede anular una supervisora o el dueño desde la computadora.
 
 **¿Qué pasa si el cambio de un producto tarda varios días y el precio subió?**
-Para cambio común no importa: lo del ticket se toma al precio de lista **del día de la compra original** (o un porcentaje de ese precio, si se compró en una promoción). Lo nuevo sí va a su precio actual. Para cambio por falla y gift card física importa, porque ahí lo devuelto se valúa con el precio **actual**.
+Si se lleva **el mismo producto** (u otro talle o color), no paga el aumento. Si se lleva otra cosa: en un cambio común lo del ticket se toma al precio de lista **del día de la compra original** (o un porcentaje de ese precio, si se compró en una promoción), y lo nuevo va a su precio actual. En el cambio por falla y en la gift card física, lo devuelto se valúa con el precio **actual**.
 
 **¿Por qué en la computadora el código se revisa apenas lo agrego?**
 Para avisarte en el momento si no existe, si ya se usó, o si esos productos ya se cambiaron antes o el ticket pasó el plazo. Antes recién te enterabas al tocar "Iniciar".
