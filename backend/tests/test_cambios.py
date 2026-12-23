@@ -1387,3 +1387,101 @@ def test_una_vendedora_no_inicia_un_cambio_en_otro_local(db, autor, venta, local
     with pytest.raises(HTTPException) as error:
         api.iniciar(datos=datos, request=None, db=db, autor=autor, scope=propio)
     assert error.value.status_code == 403
+
+
+# ── La promoción se hereda en los cambios en cadena ────────────────────────
+
+
+def _confirmar_y_seguir(db, autor, local, cambio, devolver_variante, llevar):
+    """
+    Confirma `cambio` (si hay diferencia, en efectivo) y arma otro con su
+    ticket: devuelve esa variante y se lleva `llevar`.
+    """
+    medio = None
+    if _diferencia(db, cambio) > 0:
+        medio = next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo").id
+    servicio_cambios.confirmar_cambio(db, autor, cambio, medio_pago_diferencia_id=medio)
+    db.flush()
+    db.refresh(cambio)
+    siguiente, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[cambio.codigo_cambio_nuevo],
+    )
+    servicio_cambios.agregar_item_devuelto(db, siguiente, devolver_variante.id)
+    for variante in llevar:
+        servicio_cambios.agregar_item_nuevo(db, siguiente, variante.id)
+    db.flush()
+    return siguiente
+
+
+def test_2x1_por_el_mismo_y_despues_fuera_de_la_promo_vale_el_50(
+    db, autor, local, venta_promo, fuera_de_promo
+):
+    """
+    La de $12.000 del 2x1 por otra fuera de la promo vale $6.000. Pasando
+    antes por un cambio por la misma joya, sigue valiendo $6.000.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["40000", "12000"])
+    barata = _item(venta, "12000")
+    primero = _cambio_comun(db, autor, local, [venta], [barata], [barata.variante])
+    assert _diferencia(db, primero) == 0
+
+    collar = fuera_de_promo("15000")
+    segundo = _confirmar_y_seguir(db, autor, local, primero, barata.variante, [collar])
+    assert _diferencia(db, segundo) == Decimal("9000")
+    assert _reconocidos(segundo) == [Decimal("6000")]
+    assert segundo.items_devueltos[0].en_promocion is True
+
+
+def test_2x1_por_otra_de_la_promo_y_despues_fuera_paga_lo_mismo_que_directo(
+    db, autor, local, venta_promo, crear_variante, fuera_de_promo
+):
+    """
+    Directo: la de $12.000 por una de $15.000 fuera de la promo paga $9.000.
+    En dos pasos: por una de $15.000 de la promo paga $3.000, y esa por la de
+    afuera paga $6.000. Total, los mismos $9.000.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["40000", "12000"])
+    barata = _item(venta, "12000")
+    de_la_promo = crear_variante("Anillo de la promo", "15000")
+    primero = _cambio_comun(db, autor, local, [venta], [barata], [de_la_promo])
+    assert _diferencia(db, primero) == Decimal("3000")
+
+    segundo = _confirmar_y_seguir(
+        db, autor, local, primero, de_la_promo, [fuera_de_promo("15000")]
+    )
+    assert _diferencia(db, segundo) == Decimal("6000")
+
+
+def test_la_promo_heredada_vale_completa_si_vuelve_a_la_promo(
+    db, autor, local, venta_promo, crear_variante, fuera_de_promo
+):
+    """
+    Si en el cambio siguiente se lleva otra de la promo, vale completa, como
+    siempre; y la promo pasa a esa: un tercer cambio fuera de la promo
+    vuelve a valer el 50%.
+    """
+    from app.models.promocion import TipoPromocion
+
+    venta, _ = venta_promo(TipoPromocion.DOS_X_UNO, ["40000", "12000"])
+    barata = _item(venta, "12000")
+    primero = _cambio_comun(db, autor, local, [venta], [barata], [barata.variante])
+
+    otra = crear_variante("Otra de la promo", "12000")
+    segundo = _confirmar_y_seguir(db, autor, local, primero, barata.variante, [otra])
+    assert _diferencia(db, segundo) == 0
+
+    tercero = _confirmar_y_seguir(db, autor, local, segundo, otra, [fuera_de_promo("12000")])
+    assert _diferencia(db, tercero) == Decimal("6000")
+
+
+def test_sin_promocion_la_nueva_no_hereda_nada(db, autor, local, venta, crear_variante):
+    item = _anillo(venta)
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [crear_variante("Collar", "1000")])
+    _diferencia(db, cambio)
+    assert cambio.items_nuevos[0].promocion_aplicada is None
+    assert cambio.items_nuevos[0].valor_fuera_de_promo is None

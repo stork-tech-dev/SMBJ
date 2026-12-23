@@ -363,6 +363,19 @@ class CambioItemNuevo(Base):
     # aumento. Ver `services.cambios._valuar_mismo_producto`.
     valor_reconocible: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
 
+    # La promoción que esta unidad HEREDA de la que devolvió, cuando la
+    # devuelta había entrado en una promoción y se cambió por algo de esa
+    # misma promo (o por el mismo producto). Si mañana se devuelve en otro
+    # cambio, se valúa con la regla de esa promo: por algo de la promo vale
+    # completa, por otra cosa vale `valor_fuera_de_promo`. Sin esto, pasar
+    # por un cambio intermedio borraba el descuento de la promoción.
+    promocion_aplicada_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("promociones_aplicadas.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    valor_fuera_de_promo: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+
     # Nivel 1 del árbol de categorías (Material) del producto nuevo
     material_id: Mapped[int | None] = mapped_column(
         BigInteger,
@@ -371,5 +384,6 @@ class CambioItemNuevo(Base):
     )
 
     cambio: Mapped["Cambio"] = relationship(back_populates="items_nuevos")
+    promocion_aplicada: Mapped["PromocionAplicada | None"] = relationship()  # noqa: F821
     variante: Mapped["Variante"] = relationship()
     material: Mapped["Categoria | None"] = relationship()

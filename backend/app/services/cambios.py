@@ -311,6 +311,49 @@ def _repartir(devueltos: list[CambioItemDevuelto], total: Decimal) -> None:
         asignado += parte
 
 
+def _promo_de(d: CambioItemDevuelto):
+    """
+    (foto de la promoción, valor fuera de la promo) si la unidad devuelta
+    viene de una promoción; None si no.
+
+    - De una venta: si entró en la promoción (`en_grupo_promocion`). Fuera
+      de la promo vale el 50% de su lista en un 2x1, el 66% en un 3x2, y lo
+      que pagó en una de porcentaje.
+    - De un cambio anterior (en cadena): si esa unidad heredó la promoción
+      de la que se devolvió entonces (`CambioItemNuevo.promocion_aplicada`).
+    """
+    vi = d.venta_item
+    if vi is not None and vi.en_grupo_promocion and vi.venta.promocion_aplicada is not None:
+        foto = vi.venta.promocion_aplicada
+        if foto.tipo == TipoPromocion.PORCENTAJE:
+            return foto, Decimal(vi.precio_final)
+        lista = Decimal(vi.precio_lista)
+        return foto, (lista * _VALOR_SIN_PROMO[foto.tipo]).quantize(
+            Decimal("0.01"), rounding=ROUND_FLOOR
+        )
+    unidad = d.cambio_item_nuevo
+    if unidad is not None and unidad.promocion_aplicada is not None:
+        return unidad.promocion_aplicada, Decimal(unidad.valor_fuera_de_promo)
+    return None
+
+
+def _pasar_promo(d: CambioItemDevuelto, nueva: CambioItemNuevo, completo: Decimal) -> None:
+    """
+    La nueva que tomó el lugar de una devuelta de promo HEREDA la promoción:
+    se lleva el mismo descuento (lo que la devuelta vale completa menos lo
+    que vale fuera de la promo). Así, si mañana la cambia por otra cosa, vale
+    lo mismo que habría valido la devuelta original, y no se puede pasar por
+    un cambio intermedio para cobrar la promo completa.
+    """
+    promo = _promo_de(d)
+    if promo is None:
+        return
+    foto, fuera = promo
+    descuento = max(completo - fuera, Decimal("0"))
+    nueva.promocion_aplicada = foto
+    nueva.valor_fuera_de_promo = max(_valor_de_unidad(nueva) - descuento, Decimal("0"))
+
+
 def _valuar_promociones(
     db: Session,
     cambio: Cambio,
@@ -342,13 +385,15 @@ def _valuar_promociones(
     Lo ya emparejado por mismo producto (`_valuar_mismo_producto`) queda
     afuera: esas devueltas no se tocan, esas nuevas no se usan, y el tope
     mira solo las unidades de la promo que quedaron libres.
+
+    Una unidad que el cliente se llevó en un cambio anterior en lugar de
+    una de promo hereda esa promoción (`_promo_de`) y se valúa igual; la
+    nueva que la reemplaza la hereda a su vez (`_pasar_promo`). El tope por
+    ticket es solo de las unidades de una venta.
     """
     de_promo = [
         d for d in cambio.items_devueltos
-        if d.venta_item is not None
-        and d.id not in excluir_devueltos
-        and d.venta_item.en_grupo_promocion
-        and d.venta_item.venta.promocion_aplicada is not None
+        if d.id not in excluir_devueltos and _promo_de(d) is not None
     ]
     if not de_promo:
         return
@@ -356,8 +401,9 @@ def _valuar_promociones(
     # ---- Uno a uno -------------------------------------------------------
     nuevos_libres = [n for n in cambio.items_nuevos if n.id not in excluir_nuevos]
     libres = sorted(nuevos_libres, key=lambda n: (-Decimal(n.precio_actual), n.id))
-    for d in sorted(de_promo, key=lambda d: (-Decimal(d.venta_item.precio_lista), d.id)):
-        foto = d.venta_item.venta.promocion_aplicada
+    for d in sorted(de_promo, key=lambda d: (-Decimal(d.precio_reconocido), d.id)):
+        foto, fuera = _promo_de(d)
+        completo = Decimal(d.precio_reconocido)  # su valor normal, recién puesto
         pareja = next(
             (
                 n for n in libres
@@ -365,16 +411,12 @@ def _valuar_promociones(
             ),
             None,
         )
-        lista = Decimal(d.venta_item.precio_lista)
         if pareja is not None:
             libres.remove(pareja)
-            d.precio_reconocido = lista
-        elif foto.tipo == TipoPromocion.PORCENTAJE:
-            d.precio_reconocido = Decimal(d.venta_item.precio_final)
+            d.precio_reconocido = completo
+            _pasar_promo(d, pareja, completo)
         else:
-            d.precio_reconocido = (lista * _VALOR_SIN_PROMO[foto.tipo]).quantize(
-                Decimal("0.01"), rounding=ROUND_FLOOR
-            )
+            d.precio_reconocido = fuera
 
     # ---- Tope por ticket -------------------------------------------------
     ya_devueltos = set(db.execute(
@@ -382,6 +424,8 @@ def _valuar_promociones(
     ).scalars())
     por_venta: dict[int, list[CambioItemDevuelto]] = {}
     for d in de_promo:
+        if d.venta_item is None:
+            continue
         por_venta.setdefault(d.venta_item.venta_id, []).append(d)
     emparejados = {
         d.venta_item_id for d in cambio.items_devueltos if d.id in excluir_devueltos
@@ -486,12 +530,15 @@ def _valuar_mismo_producto(
     cambio normal. Vale para todos los tipos y orígenes.
 
     La nueva emparejada guarda en `valor_reconocible` lo que de verdad
-    está pagado, para el próximo cambio en cadena (ver `_valor_de_unidad`).
+    está pagado, para el próximo cambio en cadena (ver `_valor_de_unidad`),
+    y hereda la promoción de la devuelta si tenía (`_pasar_promo`).
 
     Devuelve (ids de devueltas emparejadas, ids de nuevas usadas).
     """
     for n in cambio.items_nuevos:
         n.valor_reconocible = None
+        n.promocion_aplicada = None
+        n.valor_fuera_de_promo = None
     libres = sorted(cambio.items_nuevos, key=lambda n: (-Decimal(n.precio_actual), n.id))
     devueltos_usados: set[int] = set()
     nuevos_usados: set[int] = set()
@@ -512,6 +559,8 @@ def _valuar_mismo_producto(
         # El aumento no se cobró: la nueva queda pagada solo hasta `normal`.
         # Si mañana la cambia por otra cosa, vale eso y no su precio de hoy.
         pareja.valor_reconocible = normal if precio > normal else None
+        # Si la devuelta era de una promoción, la nueva la hereda.
+        _pasar_promo(d, pareja, normal)
     return devueltos_usados, nuevos_usados
 
 
@@ -1198,8 +1247,12 @@ def _agregar_devuelto_de_cambio(
         cambio_item_nuevo_id=unidad.id,
         variante_id=variante.id,
         precio_reconocido=_valor_de_unidad(unidad),
-        en_promocion=False,
-        tipo_promo=None,
+        # Si heredó una promoción, se marca como cualquier unidad de promo.
+        en_promocion=unidad.promocion_aplicada is not None,
+        tipo_promo=(
+            TipoPromo(unidad.promocion_aplicada.tipo.value)
+            if unidad.promocion_aplicada is not None else None
+        ),
         material_id=material.id if material else None,
     )
     db.add(item)
