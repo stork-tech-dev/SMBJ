@@ -1660,3 +1660,112 @@ def test_se_puede_cambiar_en_un_local_lo_comprado_en_otro(
     assert cambio.punto_de_venta_id == local_ajeno.id
     assert venta.punto_de_venta_id != local_ajeno.id
     assert cambio.origenes[0].venta_id == venta.id
+
+
+# ── Quitar productos y buscar para el cambio ───────────────────────────────
+
+
+def test_se_quita_lo_cargado_por_error_en_los_dos_pasos(
+    db, autor, local, venta, crear_variante
+):
+    item = _anillo(venta)
+    collar = crear_variante("Collar", "3000")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [collar])
+    assert _diferencia(db, cambio) == Decimal("2000")
+
+    servicio_cambios.quitar_item_nuevo(db, cambio, cambio.items_nuevos[0].id)
+    assert cambio.items_nuevos == []
+    assert _diferencia(db, cambio) == Decimal("-1000")
+
+    servicio_cambios.quitar_item_devuelto(db, cambio, cambio.items_devueltos[0].id)
+    assert cambio.items_devueltos == []
+    # La unidad vuelve a estar disponible para devolverse.
+    servicio_cambios.agregar_item_devuelto(db, cambio, item.variante_id, item.id)
+    db.refresh(cambio)
+    assert len(cambio.items_devueltos) == 1
+
+
+def test_no_se_quita_de_un_cambio_confirmado_ni_de_otro_cambio(db, autor, local, venta):
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    confirmado = _cambio_con(db, autor, local, venta, anillo)
+    servicio_cambios.confirmar_cambio(db, autor, confirmado)
+    db.flush()
+    with pytest.raises(ReglaDeNegocio, match="pendiente"):
+        servicio_cambios.quitar_item_nuevo(db, confirmado, confirmado.items_nuevos[0].id)
+
+    aro = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][1]
+    otro = _cambio_con(db, autor, local, venta, aro)
+    with pytest.raises(NoEncontrado):
+        servicio_cambios.quitar_item_devuelto(db, otro, confirmado.items_devueltos[0].id)
+
+
+def test_api_quitar_corta_desde_otro_local(db, autor, local, venta, local_ajeno):
+    from fastapi import HTTPException
+
+    from app.api.v1 import cambios as api
+    from app.core.device_scope import DeviceScope
+
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio = _cambio_con(db, autor, local, venta, anillo)
+    ajeno = DeviceScope(restringido=True, punto_de_venta_id=local_ajeno.id)
+    with pytest.raises(HTTPException) as error:
+        api.quitar_item_nuevo(
+            cambio_id=cambio.id, item_id=cambio.items_nuevos[0].id, db=db, scope=ajeno, _=None
+        )
+    assert error.value.status_code == 403
+
+    resp = api.quitar_item_nuevo(
+        cambio_id=cambio.id, item_id=cambio.items_nuevos[0].id, db=db,
+        scope=DeviceScope(restringido=True, punto_de_venta_id=local.id), _=None,
+    )
+    assert resp.status_code == 204
+
+
+def test_buscar_trae_nombre_completo_foto_y_stock_del_local(
+    db, autor, local, venta, dos_variantes, local_ajeno
+):
+    from app.services import stock as servicio_stock
+    from app.models.stock import TipoMovimiento
+
+    talle_1, talle_2 = dos_variantes("1000")  # 3 de cada una en el local
+    servicio_stock.aplicar_movimiento(
+        db, autor, tipo=TipoMovimiento.INGRESO_PROVEEDOR, variante_id=talle_1.id,
+        cantidad=7, punto_venta_destino_id=local_ajeno.id,
+    )
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio = _cambio_con(db, autor, local, venta, anillo)
+
+    filas, total = servicio_cambios.buscar_productos(db, cambio, "Anillo con talles")
+    assert total == 2
+    por_descripcion = {f["descripcion"]: f for f in filas}
+    assert set(por_descripcion) == {"Anillo con talles — Talle 1", "Anillo con talles — Talle 2"}
+    # El stock es el del local del cambio, no el total (el otro local tiene 7 más).
+    assert por_descripcion["Anillo con talles — Talle 1"]["stock"] == 3
+    assert "foto_url" in filas[0] and filas[0]["codigo"]
+
+
+def test_buscar_pagina_de_a_10(db, autor, local, venta, crear_variante):
+    for n in range(12):
+        crear_variante(f"Solitario {n:02d}", "1000")
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio = _cambio_con(db, autor, local, venta, anillo)
+
+    primera, total = servicio_cambios.buscar_productos(db, cambio, "Solitario")
+    segunda, _ = servicio_cambios.buscar_productos(db, cambio, "Solitario", pagina=2)
+    assert total == 12
+    assert len(primera) == 10 and len(segunda) == 2
+    assert not {f["variante_id"] for f in primera} & {f["variante_id"] for f in segunda}
+
+
+def test_las_pantallas_tienen_agregar_ver_mas_y_quitar(client, db, autor, dispositivo):
+    """Los dos pasos del celular: botón Agregar, Ver más y el tacho para quitar."""
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    for paso, agregar in (("devueltos", "agregar(r)"), ("nuevos", "agregarConControl(r)")):
+        html = client.get(f"/cambios/nuevo/{paso}?id=1").text
+        assert f'@click="{agregar}"' in html
+        assert "Ver más resultados" in html
+        assert 'quitar(i)' in html
+        assert "Stock en el local" in html

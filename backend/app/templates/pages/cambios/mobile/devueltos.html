@@ -2,6 +2,7 @@
 {% extends "pages/ventas/mobile/_base.html" %}
 
 {% from "components/icons.html" import icono %}
+{% from "pages/cambios/_productos.html" import resultados_busqueda, boton_quitar %}
 {% from "components/badge.html" import badge_dinamico %}
 {% from "components/boton_escanear.html" import boton_escanear %}
 
@@ -33,20 +34,7 @@
         No se encontró ningún producto con ese código.
     </p>
 
-    <ul x-show="scan.resultados.length" x-cloak class="mt-3 divide-y divide-borde">
-        <template x-for="r in scan.resultados" :key="r.id">
-            <li>
-                <button type="button" @click="agregar(r)" :disabled="enviando"
-                        class="w-full py-3 flex items-center justify-between gap-3 text-left
-                               min-h-toque disabled:opacity-60">
-                    <span class="min-w-0 flex-1">
-                        <span class="block text-base font-medium truncate" x-text="r.descripcion"></span>
-                        <span class="block text-sm text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></span>
-                    </span>
-                </button>
-            </li>
-        </template>
-    </ul>
+    {{ resultados_busqueda('scan.resultados', 'agregar(r)', 'scan.total', 'verMas()', 'enviando') }}
 
     <p x-show="cargando" class="mt-8 text-center text-sm text-texto-disabled">Cargando…</p>
 
@@ -62,7 +50,7 @@
                 <template x-for="i in items" :key="i.id">
                     <li class="py-3 flex items-center justify-between gap-3">
                         <span class="min-w-0 flex-1">
-                            <span class="block text-base font-medium truncate"
+                            <span class="block text-base font-medium break-words"
                                   x-text="i.variante_descripcion"></span>
                             <span class="flex items-center gap-2 text-sm text-texto-muted">
                                 <span x-text="i.variante_sku"></span>
@@ -71,6 +59,7 @@
                         </span>
                         <span class="shrink-0 text-base font-black text-welcome tabular-nums"
                               x-text="pesos(i.precio_reconocido)"></span>
+                        {{ boton_quitar('quitar(i)', 'i.variante_descripcion') }}
                     </li>
                 </template>
             </ul>

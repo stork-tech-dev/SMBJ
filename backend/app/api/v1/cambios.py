@@ -16,7 +16,7 @@ cambios. Cancelar también.
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -38,6 +38,7 @@ from app.schemas.cambios import (
     ItemNuevoRequest,
     ItemNuevoResponse,
     OrigenCambioResponse,
+    ProductoParaCambioResponse,
     StockEnCambioResponse,
     TicketCambioResponse,
     VentaParaCambioResponse,
@@ -341,6 +342,78 @@ def agregar_item_nuevo(
     db.refresh(item)
 
     return _item_nuevo_response(item, aviso)
+
+
+@router.delete(
+    "/{cambio_id}/items-devueltos/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Quitar un ítem devuelto cargado por error",
+)
+def quitar_item_devuelto(
+    cambio_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
+):
+    """Solo en un cambio pendiente (409 si no). No mueve stock: un pendiente no reserva nada."""
+    return _quitar(db, _obtener(db, cambio_id, scope), item_id, servicio.quitar_item_devuelto)
+
+
+@router.delete(
+    "/{cambio_id}/items-nuevos/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Quitar un ítem nuevo cargado por error",
+)
+def quitar_item_nuevo(
+    cambio_id: int,
+    item_id: int,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
+):
+    """Solo en un cambio pendiente (409 si no). La diferencia se recalcula en `/diferencia`."""
+    return _quitar(db, _obtener(db, cambio_id, scope), item_id, servicio.quitar_item_nuevo)
+
+
+def _quitar(db: Session, cambio: Cambio, item_id: int, quitar) -> Response:
+    try:
+        quitar(db, cambio, item_id)
+    except NoEncontrado as exc:
+        db.rollback()
+        raise _404(exc) from exc
+    except ReglaDeNegocio as exc:
+        db.rollback()
+        raise _409(exc) from exc
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{cambio_id}/productos",
+    response_model=RespuestaPaginada[ProductoParaCambioResponse],
+    summary="Buscar productos para el cambio, con el stock de su local",
+)
+def buscar_productos(
+    cambio_id: int,
+    busqueda: str = Query(..., min_length=1, max_length=100),
+    pagina: int = Query(default=1, ge=1),
+    tamano: int = Query(default=10, ge=1, le=50),
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
+):
+    """
+    Por código, SKU o descripción, como la venta. Cada fila trae la
+    descripción completa (producto + variante), la foto, el precio y el
+    stock en el local del cambio; `total` dice si hay más para "Ver más".
+    """
+    cambio = _obtener(db, cambio_id, scope)
+    filas, total = servicio.buscar_productos(db, cambio, busqueda, pagina, tamano)
+    return RespuestaPaginada[ProductoParaCambioResponse](
+        total=total, pagina=pagina, tamano=tamano,
+        resultados=[ProductoParaCambioResponse(**f) for f in filas],
+    )
 
 
 @router.get(

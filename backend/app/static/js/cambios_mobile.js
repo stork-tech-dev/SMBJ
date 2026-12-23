@@ -13,7 +13,6 @@
    ========================================================================== */
 
 const URL_CAMBIOS = '/api/v1/cambios';
-const URL_VARIANTES = '/api/v1/productos/variantes';
 const URL_AUTORIZADORES = '/api/v1/usuarios/autorizadores';
 
 // Largo del código de cambio: el mismo que genera el backend
@@ -231,7 +230,8 @@ function cambioDevueltos() {
         cargando: true,
         enviando: false,
         items: [],
-        scan: { codigo: '', resultados: [], sinResultados: false },
+        // Buscar, "Ver más" y la fila de resultados: compartidos (app.js).
+        ...window.busquedaProductosCambio(),
 
         pesos: (v) => window.pesos(v),
 
@@ -254,37 +254,30 @@ function cambioDevueltos() {
             }
         },
 
-        async buscar() {
-            const codigo = this.scan.codigo.trim();
-            if (!codigo) return;
-            this.scan.resultados = [];
-            this.scan.sinResultados = false;
-
-            try {
-                const params = new URLSearchParams({ busqueda: codigo, tamano: 10 });
-                const datos = await pedir(`${URL_VARIANTES}?${params}`);
-                if (!datos.resultados?.length) {
-                    this.scan.sinResultados = true;
-                } else {
-                    this.scan.resultados = datos.resultados.map((r) => ({
-                        ...r,
-                        descripcion: r.producto?.descripcion || r.descripcion || '',
-                    }));
-                }
-            } catch (e) {
-                window.toast(e.message, 'error');
-            }
-        },
-
         async agregar(variante) {
             this.enviando = true;
             try {
                 const item = await pedir(`${URL_CAMBIOS}/${this.cambioId}/items-devueltos`, {
                     method: 'POST',
-                    body: JSON.stringify({ variante_id: variante.id, venta_item_id: null }),
+                    body: JSON.stringify({ variante_id: variante.variante_id, venta_item_id: null }),
                 });
                 this.items.push(item);
-                this.scan = { codigo: '', resultados: [], sinResultados: false };
+                this.limpiarBusqueda();
+            } catch (e) {
+                window.toast(e.message, 'error');
+            } finally {
+                this.enviando = false;
+            }
+        },
+
+        // Un producto cargado por error: se saca del cambio pendiente.
+        async quitar(item) {
+            this.enviando = true;
+            try {
+                await pedir(`${URL_CAMBIOS}/${this.cambioId}/items-devueltos/${item.id}`, {
+                    method: 'DELETE',
+                });
+                this.items = this.items.filter((i) => i.id !== item.id);
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {
@@ -311,7 +304,8 @@ function cambioNuevos() {
         items: [],
         // Respuesta de GET /cambios/{id}/diferencia, al día con lo agregado.
         diferencia: null,
-        scan: { codigo: '', resultados: [], sinResultados: false },
+        // Buscar, "Ver más" y la fila de resultados: compartidos (app.js).
+        ...window.busquedaProductosCambio(),
         // Modal "¿Agregar sin stock?" (`window.confirmacionSinStock`).
         confirmacion: { abierta: false, titulo: '', mensaje: '', advertencia: '', accion: () => {} },
 
@@ -337,28 +331,6 @@ function cambioNuevos() {
             }
         },
 
-        async buscar() {
-            const codigo = this.scan.codigo.trim();
-            if (!codigo) return;
-            this.scan.resultados = [];
-            this.scan.sinResultados = false;
-
-            try {
-                const params = new URLSearchParams({ busqueda: codigo, tamano: 10 });
-                const datos = await pedir(`${URL_VARIANTES}?${params}`);
-                if (!datos.resultados?.length) {
-                    this.scan.sinResultados = true;
-                } else {
-                    this.scan.resultados = datos.resultados.map((r) => ({
-                        ...r,
-                        descripcion: r.producto?.descripcion || r.descripcion || '',
-                    }));
-                }
-            } catch (e) {
-                window.toast(e.message, 'error');
-            }
-        },
-
         /* Igual que el carrito de la venta: con stock agrega directo; sin
            stock en el local, primero pide controlar el código (lo más común
            es haber escaneado otra cosa). */
@@ -366,7 +338,7 @@ function cambioNuevos() {
             this.enviando = true;
             let sinStock;
             try {
-                sinStock = await window.sinStockEnCambio(this.cambioId, variante.id);
+                sinStock = await window.sinStockEnCambio(this.cambioId, variante.variante_id);
             } catch (e) {
                 window.toast(e.message, 'error');
                 this.enviando = false;
@@ -378,8 +350,7 @@ function cambioNuevos() {
             }
             this.enviando = false;
             this.confirmacion = window.confirmacionSinStock(
-                `${variante.codigo_completo}${variante.verificador || ''} ${variante.descripcion}\n`
-                    + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
+                `${variante.codigo} ${variante.descripcion}\n` + this.pesos(variante.precio),
                 () => {
                     this.confirmacion.abierta = false;
                     this.agregar(variante);
@@ -392,15 +363,32 @@ function cambioNuevos() {
             try {
                 const item = await pedir(`${URL_CAMBIOS}/${this.cambioId}/items-nuevos`, {
                     method: 'POST',
-                    body: JSON.stringify({ variante_id: variante.id }),
+                    body: JSON.stringify({ variante_id: variante.variante_id }),
                 });
                 this.items.push(item);
                 // El aviso del backend: él sabe cuántas unidades de esta
                 // variante ya hay en el cambio (con 1 en stock, la segunda
                 // también avisa).
                 if (item.aviso) window.toast(item.aviso, 'error');
-                this.scan = { codigo: '', resultados: [], sinResultados: false };
+                this.limpiarBusqueda();
                 await this.calcularDiferencia();
+            } catch (e) {
+                window.toast(e.message, 'error');
+            } finally {
+                this.enviando = false;
+            }
+        },
+
+        // Un producto cargado por error: se saca y la diferencia se recalcula.
+        async quitar(item) {
+            this.enviando = true;
+            try {
+                await pedir(`${URL_CAMBIOS}/${this.cambioId}/items-nuevos/${item.id}`, {
+                    method: 'DELETE',
+                });
+                this.items = this.items.filter((i) => i.id !== item.id);
+                if (this.items.length) await this.calcularDiferencia();
+                else this.diferencia = null;
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {

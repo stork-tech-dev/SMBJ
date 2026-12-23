@@ -177,6 +177,28 @@ def cantidad_en(db: Session, variante_id: int, punto_de_venta_id: int) -> int:
     ).scalar_one()
 
 
+def cantidades_en(
+    db: Session, variante_ids: list[int], punto_de_venta_id: int
+) -> dict[int, int]:
+    """
+    `cantidad_en` para varias variantes con una sola consulta (una página de
+    resultados): {variante_id: cantidad}. La que no tiene fila vale 0.
+    """
+    if not variante_ids:
+        return {}
+    filas = db.execute(
+        select(Stock.variante_id, func.coalesce(func.sum(Stock.cantidad), 0))
+        .where(
+            Stock.variante_id.in_(variante_ids),
+            Stock.punto_de_venta_id == punto_de_venta_id,
+        )
+        .group_by(Stock.variante_id)
+    ).all()
+    cantidades = {v: 0 for v in variante_ids}
+    cantidades.update({v: int(c) for v, c in filas})
+    return cantidades
+
+
 def aplicar_movimiento(
     db: Session,
     autor: Usuario,

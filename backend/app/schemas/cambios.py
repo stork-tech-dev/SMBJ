@@ -115,6 +115,22 @@ class StockEnCambioResponse(BaseModel):
     stock_infinito: bool
 
 
+class ProductoParaCambioResponse(BaseModel):
+    """
+    Un resultado de la búsqueda de productos del cambio, como la consulta de
+    stock: descripción completa (producto + variante), foto, precio y stock
+    en el local del cambio.
+    """
+
+    variante_id: int
+    codigo: str
+    descripcion: str
+    foto_url: str | None
+    precio: Decimal
+    stock: int
+    stock_infinito: bool
+
+
 class OrigenCambioResponse(BaseModel):
     """Un ticket del cambio: una venta, un retiro de mercadería o un cambio anterior."""
 

@@ -84,6 +84,46 @@ window.planEnUnPago = function (medios, medioId) {
     return medio && medio.planes && medio.planes.length ? medio.planes[0].id : null;
 };
 
+// Búsqueda de productos de la pantalla del cambio (celular y computadora):
+// se mezcla en el componente Alpine, que tiene que tener `cambioId`. Trae de
+// a 10 con el stock del local del cambio; `verMas()` suma la página
+// siguiente. Ver `pages/cambios/_productos.html`.
+window.busquedaProductosCambio = function () {
+    const VACIA = () => ({ codigo: '', resultados: [], sinResultados: false, total: 0, pagina: 1 });
+    return {
+        scan: VACIA(),
+
+        async buscar() {
+            const codigo = this.scan.codigo.trim();
+            if (!codigo) return;
+            this.scan = { ...VACIA(), codigo };
+            await this._paginaDeProductos(1);
+        },
+
+        async verMas() {
+            await this._paginaDeProductos(this.scan.pagina + 1);
+        },
+
+        limpiarBusqueda() {
+            this.scan = VACIA();
+        },
+
+        async _paginaDeProductos(pagina) {
+            const params = new URLSearchParams({ busqueda: this.scan.codigo, pagina, tamano: 10 });
+            try {
+                const datos = await window.pedir(`/api/v1/cambios/${this.cambioId}/productos?${params}`);
+                this.scan.pagina = pagina;
+                this.scan.total = datos.total;
+                this.scan.resultados = pagina === 1
+                    ? datos.resultados : [...this.scan.resultados, ...datos.resultados];
+                this.scan.sinResultados = datos.total === 0;
+            } catch (e) {
+                window.toast(e.message, 'error');
+            }
+        },
+    };
+};
+
 window.pesos = function (valor) {
     if (valor === null || valor === undefined || valor === '') return '—';
     const n = Number(valor);

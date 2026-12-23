@@ -8,6 +8,7 @@
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 {% from "pages/cambios/mobile/_diferencia.html" import resumen_diferencia %}
+{% from "pages/cambios/_productos.html" import resultados_busqueda, boton_quitar %}
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
@@ -168,28 +169,17 @@
             </p>
             <div class="flex gap-2">
                 <input x-model="scan.codigo" placeholder="Escanear o tipear código"
-                       @keydown.enter="buscarProducto('devuelto')"
+                       @keydown.enter="buscar()"
                        class="campo-linea flex-1"
                        x-ref="inputDevuelto">
-                <button type="button" @click="buscarProducto('devuelto')"
+                <button type="button" @click="buscar()"
                         class="h-control px-4 rounded-input bg-primary text-white text-sm
                                hover:opacity-90">
                     Buscar
                 </button>
             </div>
 
-            {# Resultado de la búsqueda #}
-            <div x-show="scan.resultados.length > 0" class="space-y-2">
-                <p class="text-xs font-semibold text-texto-muted">Resultados:</p>
-                <template x-for="r in scan.resultados" :key="r.id">
-                    <button type="button" @click="agregarDevuelto(r)"
-                            class="w-full text-left rounded-input border border-borde px-3 py-2
-                                   hover:border-primary hover:bg-primary/5 transition-colors">
-                        <p class="text-sm font-medium" x-text="r.descripcion + (r.descripcion_sufijo ? ' · ' + r.descripcion_sufijo : '')"></p>
-                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></p>
-                    </button>
-                </template>
-            </div>
+            {{ resultados_busqueda('scan.resultados', 'agregarDevuelto(r)', 'scan.total', 'verMas()', 'enviando') }}
             <p x-show="scan.sinResultados" class="text-sm text-danger">
                 No se encontró ninguna variante con ese código.
             </p>
@@ -211,8 +201,8 @@
             <ul class="divide-y divide-borde">
                 <template x-for="i in itemsDevueltos" :key="i.id">
                     <li class="py-3 flex items-center justify-between gap-4">
-                        <div class="min-w-0">
-                            <p class="text-sm truncate" x-text="i.variante_descripcion"></p>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm break-words" x-text="i.variante_descripcion"></p>
                             <p class="text-xs text-texto-muted font-mono flex items-center gap-2">
                                 <span x-text="i.variante_sku"></span>
                                 {{ badge_dinamico('etiquetaPromo(i)', 'info') }}
@@ -220,6 +210,7 @@
                         </div>
                         <span class="text-sm tabular-nums shrink-0 font-medium"
                               x-text="pesos(i.precio_reconocido)"></span>
+                        {{ boton_quitar("quitar('devuelto', i)", 'i.variante_descripcion') }}
                     </li>
                 </template>
             </ul>
@@ -252,28 +243,17 @@
             </p>
             <div class="flex gap-2">
                 <input x-model="scan.codigo" placeholder="Escanear o tipear código"
-                       @keydown.enter="buscarProducto('nuevo')"
+                       @keydown.enter="buscar()"
                        class="campo-linea flex-1"
                        x-ref="inputNuevo">
-                <button type="button" @click="buscarProducto('nuevo')"
+                <button type="button" @click="buscar()"
                         class="h-control px-4 rounded-input bg-primary text-white text-sm
                                hover:opacity-90">
                     Buscar
                 </button>
             </div>
 
-            <div x-show="scan.resultados.length > 0" class="space-y-2">
-                <p class="text-xs font-semibold text-texto-muted">Resultados:</p>
-                <template x-for="r in scan.resultados" :key="r.id">
-                    <button type="button" @click="agregarNuevoConControl(r)" :disabled="enviando"
-                            class="w-full text-left rounded-input border border-borde px-3 py-2
-                                   hover:border-primary hover:bg-primary/5 transition-colors">
-                        <p class="text-sm font-medium" x-text="r.descripcion + (r.descripcion_sufijo ? ' · ' + r.descripcion_sufijo : '')"></p>
-                        <p class="text-xs text-texto-muted font-mono" x-text="r.codigo_completo + (r.verificador || '')"></p>
-                        <p class="text-xs text-primary tabular-nums" x-text="pesos(r.precio_venta_efectivo || r.precio_venta)"></p>
-                    </button>
-                </template>
-            </div>
+            {{ resultados_busqueda('scan.resultados', 'agregarNuevoConControl(r)', 'scan.total', 'verMas()', 'enviando') }}
             <p x-show="scan.sinResultados" class="text-sm text-danger">
                 No se encontró ninguna variante con ese código.
             </p>
@@ -295,12 +275,13 @@
             <ul class="divide-y divide-borde">
                 <template x-for="i in itemsNuevos" :key="i.id">
                     <li class="py-3 flex items-center justify-between gap-4">
-                        <div class="min-w-0">
-                            <p class="text-sm truncate" x-text="i.variante_descripcion"></p>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-sm break-words" x-text="i.variante_descripcion"></p>
                             <p class="text-xs text-texto-muted font-mono" x-text="i.variante_sku"></p>
                         </div>
                         <span class="text-sm tabular-nums shrink-0 font-medium"
                               x-text="pesos(i.precio_actual)"></span>
+                        {{ boton_quitar("quitar('nuevo', i)", 'i.variante_descripcion') }}
                     </li>
                 </template>
             </ul>

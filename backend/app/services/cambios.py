@@ -1636,6 +1636,63 @@ def confirmar_cambio(
     return cambio
 
 
+def quitar_item_devuelto(db: Session, cambio: Cambio, item_id: int) -> None:
+    """
+    Saca de un cambio pendiente un producto que se cargó como devuelto por
+    error. No mueve stock ni plata: un pendiente no reserva nada. La unidad
+    vuelve a quedar disponible para devolverse.
+    """
+    _quitar(db, cambio, CambioItemDevuelto, item_id)
+
+
+def quitar_item_nuevo(db: Session, cambio: Cambio, item_id: int) -> None:
+    """Saca de un cambio pendiente un producto que se cargó por error como el que se lleva."""
+    _quitar(db, cambio, CambioItemNuevo, item_id)
+
+
+def _quitar(db: Session, cambio: Cambio, modelo, item_id: int) -> None:
+    if cambio.estado != EstadoCambio.PENDIENTE:
+        raise ReglaDeNegocio("Solo se pueden quitar productos de un cambio pendiente")
+    item = db.get(modelo, item_id)
+    if item is None or item.cambio_id != cambio.id:
+        raise NoEncontrado("Ese producto no está en este cambio")
+    db.delete(item)
+    db.flush()
+    db.expire(cambio)
+
+
+def buscar_productos(
+    db: Session, cambio: Cambio, busqueda: str | None, pagina: int = 1, tamano: int = 10
+) -> tuple[list[dict], int]:
+    """
+    Lo que la pantalla del cambio ofrece al buscar un producto: cada variante
+    con su descripción completa (producto + variante, para distinguir los
+    "Solitario" entre sí), la foto, el precio y el stock en el LOCAL DEL
+    CAMBIO, como la consulta de stock. Paginado: `total` dice si hay más.
+    """
+    from app.services import productos as servicio_productos
+
+    variantes, total = servicio_productos.listar_variantes(
+        db, busqueda=busqueda, activo=True, pagina=pagina, tamano=tamano
+    )
+    stock = servicio_stock.cantidades_en(
+        db, [v.id for v in variantes], cambio.punto_de_venta_id
+    )
+    filas = [
+        {
+            "variante_id": v.id,
+            "codigo": v.codigo_con_verificador,
+            "descripcion": _descripcion(v),
+            "foto_url": v.foto_url,
+            "precio": Decimal(v.precio_venta_efectivo),
+            "stock": stock[v.id],
+            "stock_infinito": v.producto.stock_infinito,
+        }
+        for v in variantes
+    ]
+    return filas, total
+
+
 def cancelar_cambio(
     db: Session,
     autor: Usuario,

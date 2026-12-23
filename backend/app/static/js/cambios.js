@@ -7,7 +7,6 @@
    ========================================================================== */
 
 const URL_CAMBIOS    = '/api/v1/cambios';
-const URL_VARIANTES  = '/api/v1/productos/variantes';
 const URL_AUTORIZADORES = '/api/v1/usuarios/autorizadores';
 
 
@@ -117,7 +116,8 @@ function nuevoCambio(codigoInicial = '') {
         origenes: [],
         otroCodigo: '',
 
-        scan: { codigo: '', resultados: [], sinResultados: false },
+        // Buscar, "Ver más" y la fila de resultados: compartidos (app.js).
+        ...window.busquedaProductosCambio(),
 
         itemsDevueltos: [],
         itemsNuevos:    [],
@@ -255,32 +255,8 @@ function nuevoCambio(codigoInicial = '') {
 
         // ── Pasos 1 y 2: buscar producto ────────────────────────────────────
 
-        async buscarProducto(destino) {
-            const codigo = this.scan.codigo.trim();
-            if (!codigo) return;
-            this.scan.resultados    = [];
-            this.scan.sinResultados = false;
-
-            try {
-                const params = new URLSearchParams({ busqueda: codigo, tamano: 10 });
-                const resp = await fetch(`${URL_VARIANTES}?${params}`, { credentials: 'same-origin' });
-                if (!resp.ok) throw new Error('Error al buscar producto');
-                const datos = await resp.json();
-
-                if (!datos.resultados?.length) {
-                    this.scan.sinResultados = true;
-                } else {
-                    // Enriquecer con producto para mostrar descripción
-                    this.scan.resultados = datos.resultados.map(r => ({
-                        ...r,
-                        descripcion: r.producto?.descripcion || r.descripcion || '',
-                        descripcion_sufijo: r.descripcion_sufijo || '',
-                    }));
-                }
-            } catch (e) {
-                window.toast(e.message, 'error');
-            }
-        },
+        // `buscar()` y `verMas()` vienen de `busquedaProductosCambio`: la
+        // misma búsqueda para lo que devuelve y lo que se lleva.
 
         // ── Paso 1: agregar ítem devuelto ───────────────────────────────────
 
@@ -288,7 +264,7 @@ function nuevoCambio(codigoInicial = '') {
             if (!this.cambioId) return;
             this.enviando = true;
             try {
-                const body = { variante_id: variante.id, venta_item_id: null };
+                const body = { variante_id: variante.variante_id, venta_item_id: null };
                 const resp = await fetch(`${URL_CAMBIOS}/${this.cambioId}/items-devueltos`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -301,7 +277,7 @@ function nuevoCambio(codigoInicial = '') {
                 }
                 const item = await resp.json();
                 this.itemsDevueltos.push(item);
-                this.scan = { codigo: '', resultados: [], sinResultados: false };
+                this.limpiarBusqueda();
                 this.$nextTick(() => this.$refs.inputDevuelto?.focus());
             } catch (e) {
                 window.toast(e.message, 'error');
@@ -319,7 +295,7 @@ function nuevoCambio(codigoInicial = '') {
             this.enviando = true;
             let faltante;
             try {
-                faltante = await window.sinStockEnCambio(this.cambioId, variante.id);
+                faltante = await window.sinStockEnCambio(this.cambioId, variante.variante_id);
             } catch (e) {
                 window.toast(e.message, 'error');
                 this.enviando = false;
@@ -330,11 +306,8 @@ function nuevoCambio(codigoInicial = '') {
                 return;
             }
             this.enviando = false;
-            const descripcion = variante.descripcion
-                + (variante.descripcion_sufijo ? ' · ' + variante.descripcion_sufijo : '');
             this.sinStock = window.confirmacionSinStock(
-                `${variante.codigo_completo}${variante.verificador || ''} ${descripcion}\n`
-                    + this.pesos(variante.precio_venta_efectivo || variante.precio_venta),
+                `${variante.codigo} ${variante.descripcion}\n` + this.pesos(variante.precio),
                 () => {
                     this.sinStock.abierta = false;
                     this.agregarNuevo(variante);
@@ -346,7 +319,7 @@ function nuevoCambio(codigoInicial = '') {
             if (!this.cambioId) return;
             this.enviando = true;
             try {
-                const body = { variante_id: variante.id };
+                const body = { variante_id: variante.variante_id };
                 const resp = await fetch(`${URL_CAMBIOS}/${this.cambioId}/items-nuevos`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -362,8 +335,29 @@ function nuevoCambio(codigoInicial = '') {
                 // El aviso del backend cuenta las unidades que ya están en el
                 // cambio: con 1 en stock, la segunda también avisa.
                 if (item.aviso) window.toast(item.aviso, 'error');
-                this.scan = { codigo: '', resultados: [], sinResultados: false };
+                this.limpiarBusqueda();
                 this.$nextTick(() => this.$refs.inputNuevo?.focus());
+            } catch (e) {
+                window.toast(e.message, 'error');
+            } finally {
+                this.enviando = false;
+            }
+        },
+
+        // ── Pasos 1 y 2: quitar un producto cargado por error ───────────────
+
+        async quitar(destino, item) {
+            const ruta = destino === 'devuelto' ? 'items-devueltos' : 'items-nuevos';
+            this.enviando = true;
+            try {
+                await window.pedir(`${URL_CAMBIOS}/${this.cambioId}/${ruta}/${item.id}`, {
+                    method: 'DELETE',
+                });
+                if (destino === 'devuelto') {
+                    this.itemsDevueltos = this.itemsDevueltos.filter(i => i.id !== item.id);
+                } else {
+                    this.itemsNuevos = this.itemsNuevos.filter(i => i.id !== item.id);
+                }
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {

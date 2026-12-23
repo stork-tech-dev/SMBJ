@@ -329,6 +329,7 @@ _ENDPOINTS_DEL_CELULAR = {
                "arqueo_esperado", "registrar_arqueo"},
     "senas": {"medios_de_pago", "registrar", "comprobante"},
     "cambios": {"ticket", "iniciar", "obtener", "agregar_item_devuelto", "agregar_item_nuevo",
+                "quitar_item_devuelto", "quitar_item_nuevo", "buscar_productos",
                 "diferencia", "medios_de_pago", "confirmar", "stock_en_cambio"},
     "remitos": {"listar", "crear", "despachar", "confirmar", "detalle", "pdf"},
     "operaciones_caja": {"efectivo_disponible", "registrar_retiro", "conceptos_activos",
