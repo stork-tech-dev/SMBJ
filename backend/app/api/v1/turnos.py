@@ -54,6 +54,21 @@ def _punto_id(scope: DeviceScope) -> int:
     return scope.punto_de_venta_id
 
 
+def _exigir_turno_del_local(db: Session, turno_id: int, scope: DeviceScope) -> None:
+    """
+    404 si el turno no existe; 403 si es de otro local que el del dispositivo
+    (para una vendedora). Los endpoints del turno y su arqueo lo piden por
+    id: sin esto, cambiando el número en la URL se vería o se cerraría la
+    caja de otro local.
+    """
+    punto = db.execute(
+        select(Turno.punto_de_venta_id).where(Turno.id == turno_id)
+    ).scalar_one_or_none()
+    if punto is None:
+        raise _404(NoEncontrado("Turno no encontrado"))
+    scope.exigir(punto)
+
+
 def _turno_to_response(turno) -> TurnoResponse:
     return TurnoResponse(
         id=turno.id,
@@ -221,9 +236,11 @@ def listar_turnos(
 def ver_turno(
     turno_id: int,
     _=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    scope: DeviceScope = Depends(get_device_scope),
     db: Session = Depends(get_db),
 ):
     """Devuelve el detalle completo de un turno, con vendedoras y datos de usuario."""
+    _exigir_turno_del_local(db, turno_id, scope)
     turno = db.execute(
         select(Turno)
         .where(Turno.id == turno_id)
@@ -246,9 +263,11 @@ def ver_turno(
 def arqueo_esperado(
     turno_id: int,
     _=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO, movil=True)),
+    scope: DeviceScope = Depends(get_device_scope),
     db: Session = Depends(get_db),
 ):
     """Calcula el arqueo esperado del turno según los pagos registrados."""
+    _exigir_turno_del_local(db, turno_id, scope)
     try:
         resultado = srv_arqueo.calcular_esperado(turno_id, db)
     except NoEncontrado as e:
@@ -270,9 +289,11 @@ def registrar_arqueo(
     body: ArqueoRegistrarRequest,
     request: Request,
     usuario=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO, movil=True)),
+    scope: DeviceScope = Depends(get_device_scope),
     db: Session = Depends(get_db),
 ):
     """Registra el arqueo declarado por el usuario al cerrar el turno."""
+    _exigir_turno_del_local(db, turno_id, scope)
     try:
         arqueo = srv_arqueo.registrar_arqueo(
             turno_id=turno_id,
@@ -295,9 +316,11 @@ def registrar_arqueo(
 def ver_arqueo(
     turno_id: int,
     _=Depends(requiere_permiso(Modulo.CAJA, "crear", recurso=Recurso.CAJA_ARQUEO)),
+    scope: DeviceScope = Depends(get_device_scope),
     db: Session = Depends(get_db),
 ):
     """Devuelve el arqueo registrado para el turno, con todos sus ítems."""
+    _exigir_turno_del_local(db, turno_id, scope)
     arqueo = db.execute(
         select(Arqueo)
         .where(Arqueo.turno_id == turno_id)

@@ -535,3 +535,53 @@ def test_una_venta_abierta_al_cerrar_la_caja_cuenta_en_el_turno_en_que_se_cobra(
     vendedora = crear_usuario("vende", ROL_VENDEDOR)
     servicio_ventas.anular_venta(db, vendedora, venta, motivo="Se equivocó de talle")
     assert venta.estado.value == "anulada"
+
+
+def test_una_vendedora_no_ve_ni_cierra_la_caja_de_otro_local(
+    db, autor, local, crear_punto_de_venta
+):
+    """
+    El turno y su arqueo se piden por id: desde el celular de otro local
+    cortan con 403, y el turno sigue abierto.
+    """
+    from fastapi import HTTPException
+
+    from app.api.v1 import turnos as api
+    from app.core.device_scope import DeviceScope
+    from app.models.punto_de_venta import TipoPuntoVenta
+    from app.schemas.turnos import ArqueoRegistrarRequest
+
+    turno = _turno(db, autor, local)
+    ajeno = DeviceScope(
+        restringido=True,
+        punto_de_venta_id=crear_punto_de_venta("AJN", "Local ajeno", TipoPuntoVenta.LOCAL).id,
+    )
+    propio = DeviceScope(restringido=True, punto_de_venta_id=local.id)
+
+    for intento in (
+        lambda s: api.ver_turno(turno_id=turno.id, _=None, scope=s, db=db),
+        lambda s: api.arqueo_esperado(turno_id=turno.id, _=None, scope=s, db=db),
+    ):
+        with pytest.raises(HTTPException) as error:
+            intento(ajeno)
+        assert error.value.status_code == 403
+        intento(propio)
+
+    for intento in (
+        lambda: api.registrar_arqueo(
+            turno_id=turno.id,
+            body=ArqueoRegistrarRequest(items=[], total_declarado=0),
+            request=None, usuario=autor, scope=ajeno, db=db,
+        ),
+        lambda: api.ver_arqueo(turno_id=turno.id, _=None, scope=ajeno, db=db),
+    ):
+        with pytest.raises(HTTPException) as error:
+            intento()
+        assert error.value.status_code == 403
+    db.refresh(turno)
+    assert turno.fecha_cierre is None
+
+    # Un turno que no existe sigue siendo 404, no 403.
+    with pytest.raises(HTTPException) as error:
+        api.ver_turno(turno_id=999999, _=None, scope=ajeno, db=db)
+    assert error.value.status_code == 404

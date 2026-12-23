@@ -1320,3 +1320,70 @@ def test_sin_aumento_la_unidad_vale_su_precio(db, autor, local, venta, subir_pre
     db.flush()
     db.refresh(cambio)
     assert cambio.items_nuevos[0].valor_reconocible is None
+
+
+# ── Aislamiento por dispositivo: una vendedora solo opera su local ─────────
+
+
+@pytest.fixture
+def local_ajeno(crear_punto_de_venta):
+    from app.models.punto_de_venta import TipoPuntoVenta
+
+    return crear_punto_de_venta("AJN", "Local ajeno", TipoPuntoVenta.LOCAL)
+
+
+def test_una_vendedora_no_toca_el_cambio_de_otro_local(db, autor, local, venta, local_ajeno):
+    """
+    Cada endpoint que pide el cambio por id corta con 403 si el cambio es de
+    otro local: cambiando el número en la URL no se ve ni se confirma.
+    """
+    from fastapi import HTTPException
+
+    from app.api.v1 import cambios as api
+    from app.core.device_scope import DeviceScope
+
+    cambio = _cambio_con(
+        db, autor, local, venta, servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    )
+    ajeno = DeviceScope(restringido=True, punto_de_venta_id=local_ajeno.id)
+    propio = DeviceScope(restringido=True, punto_de_venta_id=local.id)
+
+    for intento in (
+        lambda s: api.obtener(cambio_id=cambio.id, db=db, scope=s),
+        lambda s: api.diferencia(cambio_id=cambio.id, db=db, scope=s),
+        lambda s: api.medios_de_pago(cambio_id=cambio.id, db=db, scope=s),
+        lambda s: api.stock_en_cambio(
+            cambio_id=cambio.id, variante_id=cambio.items_nuevos[0].variante_id, db=db, scope=s
+        ),
+    ):
+        with pytest.raises(HTTPException) as error:
+            intento(ajeno)
+        assert error.value.status_code == 403
+        intento(propio)  # en su local, anda
+
+    with pytest.raises(HTTPException) as error:
+        api.confirmar(
+            cambio_id=cambio.id, datos=api.ConfirmarCambioRequest(), request=None,
+            db=db, autor=autor, scope=ajeno,
+        )
+    assert error.value.status_code == 403
+    with pytest.raises(HTTPException) as error:
+        api.cancelar(cambio_id=cambio.id, request=None, db=db, autor=autor, scope=ajeno)
+    assert error.value.status_code == 403
+
+
+def test_una_vendedora_no_inicia_un_cambio_en_otro_local(db, autor, venta, local_ajeno, local):
+    from fastapi import HTTPException
+
+    from app.api.v1 import cambios as api
+    from app.core.device_scope import DeviceScope
+    from app.schemas.cambios import IniciarCambioRequest
+
+    datos = IniciarCambioRequest(
+        tipo=TipoCambio.COMUN, punto_de_venta_id=local_ajeno.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    propio = DeviceScope(restringido=True, punto_de_venta_id=local.id)
+    with pytest.raises(HTTPException) as error:
+        api.iniciar(datos=datos, request=None, db=db, autor=autor, scope=propio)
+    assert error.value.status_code == 403

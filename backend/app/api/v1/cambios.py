@@ -166,11 +166,20 @@ def _respuesta_venta_cambio(venta: Venta) -> VentaParaCambioResponse:
     )
 
 
-def _obtener(db: Session, cambio_id: int) -> Cambio:
+def _obtener(db: Session, cambio_id: int, scope: DeviceScope) -> Cambio:
+    """
+    El cambio, solo si es del local del dispositivo (para una vendedora).
+
+    Los endpoints piden el cambio por id: sin este control, cambiando el
+    número en la URL se podría ver, completar, confirmar o cancelar un
+    cambio de otro local. Los roles superiores no tienen límite.
+    """
     try:
-        return servicio.obtener_cambio(db, cambio_id)
+        cambio = servicio.obtener_cambio(db, cambio_id)
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    scope.exigir(cambio.punto_de_venta_id)
+    return cambio
 
 
 # ── Búsqueda de ventas para cambio (en el router de ventas, pero acá el helper)
@@ -191,9 +200,12 @@ def iniciar(
     request: Request,
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
+    scope: DeviceScope = Depends(get_device_scope),
 ):
     """
     Crea un cambio en estado 'pendiente'. Validaciones:
+    - una vendedora solo lo inicia en el local de su dispositivo (403 si
+      manda otro `punto_de_venta_id`);
     - comun/promocion/gift_card_fisica: requiere uno o más códigos de cambio
       válidos y activos, de compras del mismo cliente; lo devuelto suma.
     - falla: requiere autorizador_id.
@@ -201,6 +213,7 @@ def iniciar(
     El response incluye una lista `avisos` si hay alertas (plazo vencido, etc.)
     en el header `X-Avisos`.
     """
+    scope.exigir(datos.punto_de_venta_id)
     try:
         cambio, avisos = servicio.iniciar_cambio(
             db,
@@ -241,9 +254,10 @@ def agregar_item_devuelto(
     datos: ItemDevueltoRequest,
     request: Request,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         item, avisos = servicio.agregar_item_devuelto(
             db, cambio, datos.variante_id, datos.venta_item_id, datos.retiro_mercaderia_id,
@@ -271,6 +285,7 @@ def agregar_origen(
     datos: AgregarOrigenRequest,
     request: Request,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
 ):
     """
@@ -278,7 +293,7 @@ def agregar_origen(
     todos los tickets suma. Mismas validaciones que al iniciar (código
     activo, mismo tipo, mismo cliente).
     """
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         servicio.agregar_origen(
             db, autor, cambio, datos.codigo_cambio, ip_origen=ip_de_request(request)
@@ -305,9 +320,10 @@ def agregar_item_nuevo(
     datos: ItemNuevoRequest,
     request: Request,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         item, aviso = servicio.agregar_item_nuevo(db, cambio, datos.variante_id)
     except (NoEncontrado, ReglaDeNegocio) as exc:
@@ -331,6 +347,7 @@ def stock_en_cambio(
     cambio_id: int,
     variante_id: int,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
@@ -340,7 +357,7 @@ def stock_en_cambio(
     """
     from app.services import stock as servicio_stock
 
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         variante = servicio_stock.obtener_variante(db, variante_id)
     except NoEncontrado as exc:
@@ -389,9 +406,10 @@ def ticket(
 def diferencia(
     cambio_id: int,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     calculo = servicio.calcular_diferencia(db, cambio)
     db.commit()  # persiste recálculo de precio_reconocido en ítems de promo
     return DiferenciaResponse(**calculo)
@@ -405,6 +423,7 @@ def diferencia(
 def medios_de_pago(
     cambio_id: int,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
@@ -415,7 +434,7 @@ def medios_de_pago(
     from app.api.v1.ventas import medios_disponibles_response
     from app.services import medios_pago as servicio_medios
 
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     diferencia = max(Decimal(servicio.calcular_diferencia(db, cambio)["diferencia"]), Decimal("0"))
     return medios_disponibles_response(servicio_medios.medios_para_cobrar(db, diferencia))
 
@@ -430,13 +449,14 @@ def confirmar(
     datos: ConfirmarCambioRequest,
     request: Request,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
 ):
     """
     Mueve el stock, ajusta puntos y genera el código de cambio para los
     nuevos ítems. Todo en una transacción.
     """
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         cambio = servicio.confirmar_cambio(
             db,
@@ -469,9 +489,10 @@ def cancelar(
     cambio_id: int,
     request: Request,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear")),
 ):
-    cambio = _obtener(db, cambio_id)
+    cambio = _obtener(db, cambio_id, scope)
     try:
         cambio = servicio.cancelar_cambio(
             db, autor, cambio, ip_origen=ip_de_request(request)
@@ -493,9 +514,10 @@ def cancelar(
 def obtener(
     cambio_id: int,
     db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
-    return _respuesta_cambio(_obtener(db, cambio_id))
+    return _respuesta_cambio(_obtener(db, cambio_id, scope))
 
 
 @router.get(
