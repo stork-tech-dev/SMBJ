@@ -54,6 +54,7 @@ def obtener_remito(db: Session, remito_id: int) -> Remito:
             joinedload(Remito.destino),
             joinedload(Remito.usuario_envio),
             joinedload(Remito.usuario_recepcion),
+            joinedload(Remito.usuario_cierre),
             joinedload(Remito.items).joinedload(RemitoItem.variante).joinedload(
                 Variante.producto
             ),
@@ -62,6 +63,23 @@ def obtener_remito(db: Session, remito_id: int) -> Remito:
 
     if remito is None:
         raise NoEncontrado("Remito inexistente")
+    return remito
+
+
+def _obtener_para_cambiar(db: Session, remito_id: int) -> Remito:
+    """
+    El remito con su fila BLOQUEADA hasta el fin de la transacción, para
+    despachar, recibir, cancelar o rechazar.
+
+    Sin el bloqueo, dos pedidos a la vez sobre el mismo envío (dos
+    cancelaciones, o cancelar mientras otro lo recibe) verían los dos el
+    estado viejo y moverían el stock dos veces. Con él, el segundo espera a
+    que el primero termine, ve el estado nuevo y corta con 409. Se bloquea
+    solo la fila de `remitos`, sin joins.
+    """
+    db.execute(select(Remito.id).where(Remito.id == remito_id).with_for_update())
+    remito = obtener_remito(db, remito_id)
+    db.refresh(remito, attribute_names=["estado"])
     return remito
 
 
@@ -208,7 +226,7 @@ def despachar(
     No mueve stock: ya se descontó al armar el envío. Lo que cambia es que
     desde acá el remito es un documento imprimible con su número.
     """
-    remito = obtener_remito(db, remito_id)
+    remito = _obtener_para_cambiar(db, remito_id)
     scope.exigir(remito.punto_venta_origen_id)
 
     if remito.estado != EstadoRemito.PENDIENTE:
@@ -277,15 +295,19 @@ def confirmar_recepcion(
     (`numero_confirma`). Tenerlo es la prueba de que la mercadería llegó a
     destino; si no coincide, 403.
     """
-    remito = obtener_remito(db, remito_id)
+    remito = _obtener_para_cambiar(db, remito_id)
 
     # Confirma el local que RECIBE, no el que mandó.
     scope.exigir(remito.punto_venta_destino_id)
 
-    if remito.estado not in (EstadoRemito.PENDIENTE, EstadoRemito.EN_CAMINO):
+    if remito.estado == EstadoRemito.PENDIENTE:
+        raise ReglaDeNegocio(
+            f"El remito {remito.numero} todavía no se despachó: no se puede recibir"
+        )
+    if remito.estado != EstadoRemito.EN_CAMINO:
         raise ReglaDeNegocio(
             f"El remito {remito.numero} ya está {remito.estado.value}: "
-            "no se puede volver a confirmar"
+            "no se puede recibir"
         )
 
     if not numero_confirma(numero_confirmacion, remito.numero):
@@ -384,6 +406,125 @@ def confirmar_recepcion(
         db,
         usuario_id=autor.id,
         accion="remito.confirmar",
+        entidad="remitos",
+        entidad_id=remito.id,
+        estado_anterior=antes,
+        estado_nuevo=remito,
+        ip_origen=ip_origen,
+    )
+    return remito
+
+
+def cancelar(
+    db: Session,
+    autor: Usuario,
+    scope: DeviceScope,
+    remito_id: int,
+    *,
+    motivo: str,
+    ip_origen: str | None = None,
+) -> Remito:
+    """
+    El que armó el envío lo da de baja antes de que se reciba (pendiente o
+    en camino): se armó mal, o no hay que mandarlo. El stock vuelve al
+    origen y queda quién, cuándo y por qué.
+
+    Lo cancela el ORIGEN, con el mismo permiso con que se arma y despacha.
+    """
+    remito = _obtener_para_cambiar(db, remito_id)
+    scope.exigir(remito.punto_venta_origen_id)
+    if remito.estado not in (EstadoRemito.PENDIENTE, EstadoRemito.EN_CAMINO):
+        raise ReglaDeNegocio(
+            f"El remito {remito.numero} ya está {remito.estado.value}: no se puede cancelar"
+        )
+    return _cerrar(
+        db, autor, remito, EstadoRemito.CANCELADO, motivo, "remito.cancelar", "cancelado",
+        ip_origen,
+    )
+
+
+def rechazar(
+    db: Session,
+    autor: Usuario,
+    scope: DeviceScope,
+    remito_id: int,
+    *,
+    motivo: str,
+    ip_origen: str | None = None,
+) -> Remito:
+    """
+    El depósito no acepta lo que le mandó un local: el stock vuelve al local
+    y queda quién, cuándo y por qué.
+
+    Solo un envío ya despachado (uno sin despachar lo cancela el local que
+    lo armó), solo hacia el CD y desde un lugar que no es el CD. Lo rechaza
+    el DESTINO, con el permiso de recibir remitos.
+    """
+    remito = _obtener_para_cambiar(db, remito_id)
+    scope.exigir(remito.punto_venta_destino_id)
+    if remito.destino.tipo != TipoPuntoVenta.CD or remito.origen.tipo == TipoPuntoVenta.CD:
+        raise ReglaDeNegocio("Solo el depósito rechaza un envío, y solo el que le manda un local")
+    if remito.estado == EstadoRemito.PENDIENTE:
+        raise ReglaDeNegocio(
+            f"El remito {remito.numero} todavía no se despachó: lo cancela el que lo armó"
+        )
+    if remito.estado != EstadoRemito.EN_CAMINO:
+        raise ReglaDeNegocio(
+            f"El remito {remito.numero} ya está {remito.estado.value}: no se puede rechazar"
+        )
+    return _cerrar(
+        db, autor, remito, EstadoRemito.RECHAZADO, motivo, "remito.rechazar", "rechazado",
+        ip_origen,
+    )
+
+
+def _cerrar(
+    db: Session,
+    autor: Usuario,
+    remito: Remito,
+    estado: EstadoRemito,
+    motivo: str,
+    accion: str,
+    palabra: str,
+    ip_origen: str | None,
+) -> Remito:
+    """Devuelve el stock al origen y deja el remito cancelado o rechazado."""
+    motivo = normalizar_texto(motivo)
+    if not motivo:
+        raise ReglaDeNegocio(f"Indicá por qué se {'cancela' if palabra == 'cancelado' else 'rechaza'} el envío")
+
+    antes = snapshot(remito)
+    # El sentido inverso del envío: la mercadería vuelve. Solo la punta que
+    # suma (el origen), porque el destino nunca la recibió. Atado al remito,
+    # para que el historial de stock lo muestre junto a la salida.
+    tipo = _tipo_de_movimiento(remito.destino, remito.origen)
+    for item in remito.items:
+        servicio_stock.aplicar_movimiento(
+            db,
+            autor,
+            tipo=tipo,
+            variante_id=item.variante_id,
+            cantidad=item.cantidad_enviada,
+            punto_venta_origen_id=remito.punto_venta_destino_id,
+            punto_venta_destino_id=remito.punto_venta_origen_id,
+            remito_id=remito.id,
+            puntas=("destino",),
+            notas=f"Vuelve por remito {remito.numero} {palabra}",
+            ip_origen=ip_origen,
+        )
+
+    remito.estado = estado
+    remito.usuario_cierre_id = autor.id
+    remito.usuario_cierre = autor
+    remito.fecha_cierre = ahora_db()
+    remito.motivo_cierre = motivo
+    remito.updated_at = ahora_db()
+    db.flush()
+
+    registrar_auditoria(
+        db,
+        usuario_id=autor.id,
+        accion=accion,
         entidad="remitos",
         entidad_id=remito.id,
         estado_anterior=antes,

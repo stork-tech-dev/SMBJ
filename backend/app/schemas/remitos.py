@@ -63,6 +63,12 @@ class RemitoItemResponse(BaseModel):
     variante: VarianteEnStock
 
 
+class RemitoCerrar(BaseModel):
+    """Cancelar o rechazar un envío: el motivo es obligatorio, queda registrado."""
+
+    motivo: str = Field(..., min_length=1, max_length=500)
+
+
 class RemitoResumen(BaseModel):
     """Una fila del listado: sin los ítems, que son del detalle."""
 
@@ -79,6 +85,10 @@ class RemitoResumen(BaseModel):
     # Nombres resueltos en el router (no son columnas: vienen de la relación).
     usuario_envio_nombre: str | None = None
     usuario_recepcion_nombre: str | None = None
+    # Solo en un envío cancelado o rechazado: quién, cuándo y por qué.
+    fecha_cierre: datetime | None = None
+    motivo_cierre: str | None = None
+    usuario_cierre_nombre: str | None = None
 
 
 class RemitoResponse(RemitoResumen):

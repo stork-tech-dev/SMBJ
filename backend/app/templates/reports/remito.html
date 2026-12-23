@@ -88,6 +88,16 @@
         {{ remito.items | sum(attribute='cantidad_enviada') }} unidades enviadas
     </div>
 
+    {# Cancelado o rechazado: el papel lo dice, para que no se use como válido. #}
+    {% if remito.estado.value in ('cancelado', 'rechazado') %}
+    <div class="notas" style="border: 2pt solid var(--color-danger); color: var(--color-danger); font-weight: bold;">
+        {{ 'RECHAZADO' if remito.estado.value == 'rechazado' else 'CANCELADO' }}
+        el {{ remito.fecha_cierre.strftime('%d/%m/%Y %H:%M') }}
+        por {{ remito.usuario_cierre.nombre if remito.usuario_cierre else '—' }}:
+        {{ remito.motivo_cierre }}. La mercadería volvió a {{ remito.origen.nombre }}.
+    </div>
+    {% endif %}
+
     {% if remito.notas %}
     <div class="notas">{{ remito.notas }}</div>
     {% endif %}

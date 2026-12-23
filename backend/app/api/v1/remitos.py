@@ -19,6 +19,7 @@ from app.core.permisos import Modulo, Recurso, requiere_permiso
 from app.core.utils import ip_de_request
 from app.schemas.comunes import RespuestaPaginada
 from app.schemas.remitos import (
+    RemitoCerrar,
     RemitoConfirmar,
     RemitoCrear,
     RemitoResponse,
@@ -46,6 +47,7 @@ def _resumen(remito) -> RemitoResumen:
     r = RemitoResumen.model_validate(remito)
     r.usuario_envio_nombre = remito.usuario_envio.nombre if remito.usuario_envio else None
     r.usuario_recepcion_nombre = remito.usuario_recepcion.nombre if remito.usuario_recepcion else None
+    r.usuario_cierre_nombre = remito.usuario_cierre.nombre if remito.usuario_cierre else None
     return r
 
 
@@ -53,6 +55,7 @@ def _response(remito) -> RemitoResponse:
     r = RemitoResponse.model_validate(remito)
     r.usuario_envio_nombre = remito.usuario_envio.nombre if remito.usuario_envio else None
     r.usuario_recepcion_nombre = remito.usuario_recepcion.nombre if remito.usuario_recepcion else None
+    r.usuario_cierre_nombre = remito.usuario_cierre.nombre if remito.usuario_cierre else None
     return r
 
 
@@ -222,6 +225,65 @@ def confirmar(
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
+    db.commit()
+    return _response(servicio.obtener_remito(db, remito_id))
+
+
+@router.patch(
+    "/{remito_id}/cancelar",
+    response_model=RemitoResponse,
+    summary="Cancelar un envío que todavía no se recibió",
+)
+def cancelar(
+    remito_id: int,
+    datos: RemitoCerrar,
+    request: Request,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(requiere_permiso(Modulo.STOCK, "crear", movil=True)),
+):
+    """
+    Lo cancela el ORIGEN (el que lo armó), pendiente o en camino: el stock
+    vuelve al origen y queda quién, cuándo y por qué.
+    """
+    return _cerrar(db, remito_id, lambda: servicio.cancelar(
+        db, autor, scope, remito_id, motivo=datos.motivo, ip_origen=ip_de_request(request)
+    ))
+
+
+@router.patch(
+    "/{remito_id}/rechazar",
+    response_model=RemitoResponse,
+    summary="El depósito rechaza el envío de un local",
+)
+def rechazar(
+    remito_id: int,
+    datos: RemitoCerrar,
+    request: Request,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(
+        requiere_permiso(Modulo.STOCK, "editar", Recurso.STOCK_REMITO_RECEPCION, movil=True)
+    ),
+):
+    """
+    Lo rechaza el DESTINO (el depósito), solo si ya se despachó: el stock
+    vuelve al local y queda quién, cuándo y por qué.
+    """
+    return _cerrar(db, remito_id, lambda: servicio.rechazar(
+        db, autor, scope, remito_id, motivo=datos.motivo, ip_origen=ip_de_request(request)
+    ))
+
+
+def _cerrar(db: Session, remito_id: int, accion) -> RemitoResponse:
+    try:
+        accion()
+    except NoEncontrado as exc:
+        db.rollback()
+        raise _404(exc) from exc
+    except ReglaDeNegocio as exc:
+        db.rollback()
+        raise _409(exc) from exc
     db.commit()
     return _response(servicio.obtener_remito(db, remito_id))
 

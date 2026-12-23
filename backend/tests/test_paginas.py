@@ -2429,7 +2429,11 @@ def test_el_remito_muestra_cada_accion_en_su_estado(client, crear_usuario):
     html = client.get("/remitos").text
 
     assert "r.estado === 'pendiente'" in html          # despachar
-    assert "['pendiente','en_camino'].includes(r.estado)" in html  # recibir
+    assert "r.estado === 'en_camino'" in html          # recibir: solo lo despachado
+    assert "['pendiente','en_camino'].includes(r.estado)" in html  # cancelar
+    assert "abrirCierre(r, 'cancelar')" in html
+    assert "puedeRechazar(r)" in html                  # rechazar: el depósito, despachado
+    assert "abrirCierre(r, 'rechazar')" in html
     assert 'x-show="r.pdf_url"' in html                # reimprimir
 
 

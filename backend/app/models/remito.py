@@ -41,12 +41,20 @@ class EstadoRemito(str, enum.Enum):
     `pendiente` ya descontó el stock del origen: la mercadería salió de la
     estantería aunque todavía no haya salido del edificio. Es lo que evita
     que dos envíos comprometan las mismas unidades.
+
+    `cancelado`: el que lo armó lo dio de baja antes de que se reciba
+    (pendiente o en camino). `rechazado`: el depósito no aceptó lo que le
+    mandó un local (ya despachado). En los dos, el stock volvió al origen y
+    queda quién, cuándo y por qué (`usuario_cierre_id`, `fecha_cierre`,
+    `motivo_cierre`).
     """
 
     PENDIENTE = "pendiente"
     EN_CAMINO = "en_camino"
     CONFIRMADO = "confirmado"
     CON_DIFERENCIA = "con_diferencia"
+    CANCELADO = "cancelado"
+    RECHAZADO = "rechazado"
 
 
 def _enum(tipo, nombre):
@@ -108,6 +116,14 @@ class Remito(Base):
 
     notas: Mapped[str | None] = mapped_column(Text)
 
+    # Quién canceló o rechazó el envío, cuándo y por qué. Solo en `cancelado`
+    # y `rechazado` (lo ata un CHECK): el estado dice cuál de las dos fue.
+    usuario_cierre_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT")
+    )
+    fecha_cierre: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    motivo_cierre: Mapped[str | None] = mapped_column(Text)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now()
     )
@@ -127,6 +143,9 @@ class Remito(Base):
     usuario_recepcion: Mapped["Usuario"] = relationship(  # noqa: F821  # type: ignore[name-defined]
         foreign_keys=[usuario_recepcion_id]
     )
+    usuario_cierre: Mapped["Usuario"] = relationship(  # noqa: F821  # type: ignore[name-defined]
+        foreign_keys=[usuario_cierre_id]
+    )
     items: Mapped[list["RemitoItem"]] = relationship(
         back_populates="remito", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -136,6 +155,12 @@ class Remito(Base):
         CheckConstraint(
             "punto_venta_origen_id <> punto_venta_destino_id",
             name="ck_remitos_origen_distinto_destino",
+        ),
+        # Un envío cancelado o rechazado dice siempre quién, cuándo y por qué.
+        CheckConstraint(
+            "estado NOT IN ('cancelado', 'rechazado') OR (usuario_cierre_id IS NOT NULL "
+            "AND fecha_cierre IS NOT NULL AND motivo_cierre IS NOT NULL)",
+            name="ck_remitos_cierre_completo",
         ),
     )
 

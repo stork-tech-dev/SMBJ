@@ -485,6 +485,7 @@ def test_la_recepcion_suma_al_destino(db, autor, con_stock, cd, local):
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 30}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
     servicio_remitos.confirmar_recepcion(
         db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
     )
@@ -510,6 +511,7 @@ def test_un_numero_de_confirmacion_incorrecto_no_recibe_nada(
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 10}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
 
     with pytest.raises(servicio_remitos.CodigoIncorrecto):
         servicio_remitos.confirmar_recepcion(
@@ -529,6 +531,7 @@ def test_alcanza_con_los_ultimos_4_digitos_del_numero(db, autor, con_stock, cd, 
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 10}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
     otros = "9999" if remito.numero[-4:] != "9999" else "1234"
     for incorrecto in (otros, remito.numero[-2:]):
         with pytest.raises(servicio_remitos.CodigoIncorrecto):
@@ -569,6 +572,7 @@ def test_recibir_menos_ajusta_el_origen(db, autor, con_stock, cd, local):
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 30}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
     servicio_remitos.confirmar_recepcion(
         db, autor, LIBRE, remito.id,
         numero_confirmacion=remito.numero,
@@ -594,6 +598,7 @@ def test_recibir_mas_ajusta_el_origen(db, autor, con_stock, cd, local):
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 10}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
     servicio_remitos.confirmar_recepcion(
         db, autor, LIBRE, remito.id,
         numero_confirmacion=remito.numero,
@@ -616,11 +621,12 @@ def test_un_remito_confirmado_no_se_confirma_dos_veces(db, autor, con_stock, cd,
         punto_venta_destino_id=local.id,
         items=[{"variante_id": con_stock.id, "cantidad": 10}],
     )
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
     servicio_remitos.confirmar_recepcion(
         db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
     )
 
-    with pytest.raises(ReglaDeNegocio, match="no se puede volver a confirmar"):
+    with pytest.raises(ReglaDeNegocio, match="no se puede recibir"):
         servicio_remitos.confirmar_recepcion(
             db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
         )
@@ -2150,3 +2156,190 @@ def test_al_arrancar_se_borran_los_pdf_viejos_de_remitos(tmp_path, monkeypatch):
     remito_pdf.borrar_pdfs_viejos()
     assert not viejo.exists()
     remito_pdf.borrar_pdfs_viejos()  # sin carpeta, no falla
+
+
+# ============================================================================
+# CANCELAR Y RECHAZAR UN ENVÍO
+# ============================================================================
+
+
+def _envio(db, autor, variante, origen, destino, cantidad=10):
+    return servicio_remitos.crear_remito(
+        db, autor, LIBRE,
+        punto_venta_origen_id=origen.id,
+        punto_venta_destino_id=destino.id,
+        items=[{"variante_id": variante.id, "cantidad": cantidad}],
+    )
+
+
+def _auditado(db, accion, remito_id):
+    from app.models.auditoria import Auditoria
+
+    return db.query(Auditoria).filter_by(accion=accion, entidad_id=remito_id).count()
+
+
+@pytest.mark.parametrize("despachado", [False, True])
+def test_cancelar_devuelve_el_stock_al_origen(db, autor, con_stock, cd, local, despachado):
+    remito = _envio(db, autor, con_stock, cd, local)
+    if despachado:
+        servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    assert servicio.cantidad_en(db, con_stock.id, cd.id) == 90
+
+    servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Se armó mal")
+    db.flush()
+
+    assert servicio.cantidad_en(db, con_stock.id, cd.id) == 100
+    assert servicio.cantidad_en(db, con_stock.id, local.id) == 0
+    assert remito.estado == EstadoRemito.CANCELADO
+    assert remito.usuario_cierre_id == autor.id
+    assert remito.fecha_cierre is not None
+    assert remito.motivo_cierre == "Se armó mal"
+    assert _auditado(db, "remito.cancelar", remito.id) == 1
+    # La vuelta queda atada al remito, junto a la salida.
+    assert db.query(MovimientoStock).filter_by(remito_id=remito.id).count() == 2
+
+
+def test_un_envio_cancelado_no_se_recibe_ni_despacha_ni_se_cancela_otra_vez(
+    db, autor, con_stock, cd, local
+):
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="No va")
+
+    with pytest.raises(ReglaDeNegocio, match="no se puede recibir"):
+        servicio_remitos.confirmar_recepcion(
+            db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+        )
+    with pytest.raises(ReglaDeNegocio, match="solo se despacha uno pendiente"):
+        servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    with pytest.raises(ReglaDeNegocio, match="no se puede cancelar"):
+        servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Otra vez")
+    assert servicio.cantidad_en(db, con_stock.id, cd.id) == 100
+
+
+def test_no_se_cancela_un_envio_recibido_ni_sin_motivo(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    with pytest.raises(ReglaDeNegocio, match="Indicá por qué"):
+        servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="   ")
+
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.confirmar_recepcion(
+        db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+    )
+    with pytest.raises(ReglaDeNegocio, match="no se puede cancelar"):
+        servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Tarde")
+
+
+def test_cancela_el_origen_no_el_destino(db, autor, con_stock, cd, local):
+    from fastapi import HTTPException
+
+    remito = _envio(db, autor, con_stock, cd, local)
+    del_local = DeviceScope(restringido=True, punto_de_venta_id=local.id)
+    with pytest.raises(HTTPException) as error:
+        servicio_remitos.cancelar(db, autor, del_local, remito.id, motivo="No lo quiero")
+    assert error.value.status_code == 403
+
+
+@pytest.fixture
+def stock_en_local(db, autor, con_stock, local):
+    servicio.aplicar_movimiento(
+        db, autor, tipo=TipoMovimiento.INGRESO_PROVEEDOR,
+        variante_id=con_stock.id, cantidad=20, punto_venta_destino_id=local.id,
+    )
+    return con_stock
+
+
+def test_el_deposito_rechaza_el_envio_de_un_local(db, autor, stock_en_local, cd, local):
+    remito = _envio(db, autor, stock_en_local, local, cd, cantidad=5)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    assert servicio.cantidad_en(db, stock_en_local.id, local.id) == 15
+
+    servicio_remitos.rechazar(db, autor, LIBRE, remito.id, motivo="Viene fallado")
+    db.flush()
+
+    assert servicio.cantidad_en(db, stock_en_local.id, local.id) == 20
+    assert servicio.cantidad_en(db, stock_en_local.id, cd.id) == 100
+    assert remito.estado == EstadoRemito.RECHAZADO
+    assert remito.motivo_cierre == "Viene fallado"
+    assert _auditado(db, "remito.rechazar", remito.id) == 1
+
+
+def test_no_se_rechaza_sin_despachar_ni_lo_que_manda_el_deposito(
+    db, autor, stock_en_local, cd, local
+):
+    del_local = _envio(db, autor, stock_en_local, local, cd, cantidad=5)
+    with pytest.raises(ReglaDeNegocio, match="lo cancela el que lo armó"):
+        servicio_remitos.rechazar(db, autor, LIBRE, del_local.id, motivo="No")
+
+    del_cd = _envio(db, autor, stock_en_local, cd, local)
+    servicio_remitos.despachar(db, autor, LIBRE, del_cd.id)
+    with pytest.raises(ReglaDeNegocio, match="Solo el depósito rechaza"):
+        servicio_remitos.rechazar(db, autor, LIBRE, del_cd.id, motivo="No")
+
+
+def test_rechaza_el_destino_no_el_local(db, autor, stock_en_local, cd, local):
+    from fastapi import HTTPException
+
+    remito = _envio(db, autor, stock_en_local, local, cd, cantidad=5)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    del_local = DeviceScope(restringido=True, punto_de_venta_id=local.id)
+    with pytest.raises(HTTPException) as error:
+        servicio_remitos.rechazar(db, autor, del_local, remito.id, motivo="No")
+    assert error.value.status_code == 403
+
+
+def test_no_se_recibe_un_envio_sin_despachar(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    with pytest.raises(ReglaDeNegocio, match="todavía no se despachó"):
+        servicio_remitos.confirmar_recepcion(
+            db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+        )
+    assert servicio.cantidad_en(db, con_stock.id, local.id) == 0
+
+
+def test_api_cancelar_responde_con_quien_y_por_que(client, db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.patch(f"/api/v1/remitos/{remito.id}/cancelar", json={"motivo": "Se armó mal"})
+    assert resp.status_code == 200, resp.text
+    datos = resp.json()
+    assert datos["estado"] == "cancelado"
+    assert datos["motivo_cierre"] == "Se armó mal"
+    assert datos["usuario_cierre_nombre"]
+    assert client.patch(f"/api/v1/remitos/{remito.id}/cancelar", json={"motivo": "x"}).status_code == 409
+    assert client.patch(f"/api/v1/remitos/{remito.id}/cancelar", json={"motivo": ""}).status_code == 422
+
+
+def test_el_pdf_de_un_envio_cancelado_lo_dice(db, autor, con_stock, cd, local):
+    from app.reports.remito_pdf import pdf_del_remito
+
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Se armó mal")
+    db.flush()
+    assert pdf_del_remito(db, remito).startswith(b"%PDF")
+
+
+
+def test_cancelar_bloquea_el_remito_antes_de_mirar_su_estado(db, autor, con_stock, cd, local):
+    """
+    Dos pedidos a la vez sobre el mismo envío no pueden mover el stock dos
+    veces: la fila del remito se bloquea (FOR UPDATE) antes de leer el estado.
+    """
+    from sqlalchemy import event
+
+    remito = _envio(db, autor, con_stock, cd, local)
+    sentencias = []
+    conexion = db.connection()
+
+    def anotar(conn, cursor, sql, *args):
+        sentencias.append(sql)
+
+    event.listen(conexion, "before_cursor_execute", anotar)
+    try:
+        servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Se armó mal")
+    finally:
+        event.remove(conexion, "before_cursor_execute", anotar)
+
+    assert "FOR UPDATE" in sentencias[0] and "remitos" in sentencias[0]

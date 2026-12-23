@@ -19,6 +19,8 @@ const ESTADOS = [
     { id: 'en_camino', etiqueta: 'En camino' },
     { id: 'confirmado', etiqueta: 'Confirmado' },
     { id: 'con_diferencia', etiqueta: 'Con diferencia' },
+    { id: 'cancelado', etiqueta: 'Cancelado' },
+    { id: 'rechazado', etiqueta: 'Rechazado' },
 ];
 
 function abmRemitos({ puntoFijo = null } = {}) {
@@ -44,6 +46,9 @@ function abmRemitos({ puntoFijo = null } = {}) {
         },
 
         detalle: { abierto: false, remito: null },
+
+        // Cancelar o rechazar, con el motivo (obligatorio).
+        cierre: { abierto: false, guardando: false, accion: 'cancelar', remito: null, motivo: '' },
 
         recepcion: {
             abierto: false, guardando: false, remito: null,
@@ -75,6 +80,8 @@ function abmRemitos({ puntoFijo = null } = {}) {
                 en_camino: 'text-primary',
                 confirmado: 'text-success',
                 con_diferencia: 'text-danger',
+                cancelado: 'text-texto-muted',
+                rechazado: 'text-danger',
             }[estado] || 'text-texto-muted';
         },
 
@@ -82,6 +89,17 @@ function abmRemitos({ puntoFijo = null } = {}) {
         pasos() {
             const r = this.detalle.remito;
             if (!r) return [];
+            if (this.estaCerrado(r)) {
+                // Cancelado o rechazado: no se recibió. El PDF existe desde
+                // el despacho, así que dice si llegó a salir.
+                return [
+                    { clave: 'armado', etiqueta: 'Armado', hecho: true,
+                      cuando: this.fecha(r.fecha_envio) },
+                    { clave: 'despachado', etiqueta: 'Despachado', hecho: !!r.pdf_url, cuando: '' },
+                    { clave: 'cierre', etiqueta: this.etiquetaEstado(r.estado), hecho: true,
+                      cuando: this.fecha(r.fecha_cierre) },
+                ];
+            }
             const recibido = ['confirmado', 'con_diferencia'].includes(r.estado);
             return [
                 { clave: 'armado', etiqueta: 'Armado', hecho: true,
@@ -296,6 +314,50 @@ function abmRemitos({ puntoFijo = null } = {}) {
                 window.toast(e.message, 'error');
             } finally {
                 a.guardando = false;
+            }
+        },
+
+        /* --- Cancelar / rechazar --- */
+
+        estaCerrado(r) {
+            return ['cancelado', 'rechazado'].includes(r?.estado);
+        },
+
+        /* Cancela el que lo armó (pendiente o en camino); rechaza el depósito
+           lo que le mandó un local, ya despachado. Las dos piden el motivo. */
+        puedeRechazar(r) {
+            return r.estado === 'en_camino' && r.destino?.tipo === 'cd' && r.origen?.tipo !== 'cd';
+        },
+
+        abrirCierre(remito, accion) {
+            this.cierre = { abierto: true, guardando: false, accion, remito, motivo: '' };
+        },
+
+        async guardarCierre() {
+            const c = this.cierre;
+            if (!c.motivo.trim()) {
+                window.toast(c.accion === 'cancelar'
+                    ? 'Indicá por qué se cancela el envío' : 'Indicá por qué se rechaza el envío', 'error');
+                return;
+            }
+            c.guardando = true;
+            try {
+                const r = await window.pedir(`/api/v1/remitos/${c.remito.id}/${c.accion}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ motivo: c.motivo.trim() }),
+                });
+                window.toast(
+                    `${r.numero} ${c.accion === 'cancelar' ? 'cancelado' : 'rechazado'}: `
+                        + `el stock volvió a ${r.origen.nombre}`,
+                    'exito',
+                );
+                c.abierto = false;
+                if (this.detalle.remito?.id === r.id) this.detalle.remito = r;
+                this.cargar();
+            } catch (e) {
+                window.toast(e.message, 'error');
+            } finally {
+                c.guardando = false;
             }
         },
 

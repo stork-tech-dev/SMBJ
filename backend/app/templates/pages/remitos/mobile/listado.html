@@ -5,6 +5,7 @@
    Bottom sheets a z-50, por encima del nav (z-40). #}
 {% extends "pages/ventas/mobile/_base.html" %}
 
+{% from "pages/remitos/_cierre.html" import modal_cierre %}
 {% from "components/icons.html" import icono %}
 {% from "components/boton_escanear.html" import boton_escanear %}
 
@@ -48,7 +49,7 @@
                         <p class="text-base font-semibold text-texto truncate"
                            x-text="r.numero"></p>
                         <p class="text-sm text-texto-muted truncate"
-                           x-text="(r.punto_venta_origen?.nombre || '') + ' → ' + (r.punto_venta_destino?.nombre || '')"></p>
+                           x-text="(r.origen?.nombre || '') + ' → ' + (r.destino?.nombre || '')"></p>
                         <p class="text-xs text-texto-disabled mt-1"
                            x-text="fecha(r.fecha_envio)"></p>
                     </div>
@@ -56,11 +57,21 @@
                 </div>
                 <div class="mt-3 flex gap-2">
                     {% if puede_recibir %}
-                    <button type="button"
+                    <button type="button" x-show="!puntoFijo || r.destino?.id === puntoFijo"
                             @click="abrirRecepcion(r.id)"
                             class="flex-1 h-boton bg-primary text-white text-sm font-semibold
                                    rounded-input hover:opacity-90">
                         Recibir
+                    </button>
+                    {% endif %}
+                    {% if puede_remitir %}
+                    {# Lo que mandó este local y todavía no se recibió: lo puede
+                       cancelar (el stock vuelve acá). #}
+                    <button type="button" x-show="puntoFijo && r.origen?.id === puntoFijo" x-cloak
+                            @click="abrirCierre(r, 'cancelar')"
+                            class="flex-1 h-boton border border-danger text-sm text-danger
+                                   rounded-input hover:bg-danger/10">
+                        Cancelar
                     </button>
                     {% endif %}
                     <button type="button"
@@ -94,7 +105,7 @@
                         <p class="text-base font-semibold text-texto truncate"
                            x-text="r.numero"></p>
                         <p class="text-sm text-texto-muted truncate"
-                           x-text="(r.punto_venta_origen?.nombre || '') + ' → ' + (r.punto_venta_destino?.nombre || '')"></p>
+                           x-text="(r.origen?.nombre || '') + ' → ' + (r.destino?.nombre || '')"></p>
                         <p class="text-xs text-texto-disabled mt-1"
                            x-text="fecha(r.fecha_envio)"></p>
                     </div>
@@ -108,6 +119,12 @@
                         Despachar
                     </button>
                     <button type="button"
+                            @click="abrirCierre(r, 'cancelar')"
+                            class="flex-1 h-boton border border-danger text-sm text-danger
+                                   rounded-input hover:bg-danger/10">
+                        Cancelar
+                    </button>
+                    <button type="button"
                             @click="abrirDetalle(r.id)"
                             class="flex-1 h-boton border border-borde text-sm text-texto-muted
                                    rounded-input hover:border-primary hover:text-primary">
@@ -119,19 +136,19 @@
     </section>
     {% endif %}
 
-    {# -------- Historial reciente (confirmado / con_diferencia) -------- #}
+    {# -------- Historial reciente (recibidos, cancelados y rechazados) -------- #}
     <section class="mt-5">
         <p class="text-xs font-semibold text-texto-disabled uppercase tracking-wide mb-2">
             Historial reciente
         </p>
 
-        <p x-show="!cargando && remitos.filter(r => ['confirmado','con_diferencia'].includes(r.estado)).length === 0"
+        <p x-show="!cargando && remitos.filter(r => ['confirmado','con_diferencia','cancelado','rechazado'].includes(r.estado)).length === 0"
            x-cloak
            class="p-4 rounded-input bg-surface-alt text-sm text-texto-muted text-center">
             Sin movimientos recientes
         </p>
 
-        <template x-for="r in remitos.filter(r => ['confirmado','con_diferencia'].includes(r.estado))" :key="r.id">
+        <template x-for="r in remitos.filter(r => ['confirmado','con_diferencia','cancelado','rechazado'].includes(r.estado))" :key="r.id">
             <button type="button"
                     @click="abrirDetalle(r.id)"
                     class="w-full mb-2 p-3 rounded-input bg-surface tarjeta text-left
@@ -139,9 +156,9 @@
                 {{ icono('remito', clases='w-5 h-5 text-texto-muted shrink-0') }}
                 <div class="flex-1 min-w-0">
                     <p class="text-sm font-semibold text-texto truncate"
-                       x-text="r.numero + ' · ' + (r.punto_venta_origen?.nombre || '') + ' → ' + (r.punto_venta_destino?.nombre || '')"></p>
+                       x-text="r.numero + ' · ' + (r.origen?.nombre || '') + ' → ' + (r.destino?.nombre || '')"></p>
                     <p class="text-xs text-texto-disabled mt-0.5"
-                       x-text="fecha(r.fecha_recepcion || r.fecha_envio)"></p>
+                       x-text="fecha(r.fecha_recepcion || r.fecha_cierre || r.fecha_envio)"></p>
                 </div>
                 <span class="shrink-0 text-xs font-semibold"
                       :class="colorEstado(r.estado)"
@@ -192,11 +209,20 @@
 
                     <p class="text-sm text-texto-muted mb-1">
                         <span class="font-medium text-texto">Origen: </span>
-                        <span x-text="detalle.remito.punto_venta_origen?.nombre"></span>
+                        <span x-text="detalle.remito.origen?.nombre"></span>
                     </p>
                     <p class="text-sm text-texto-muted mb-4">
                         <span class="font-medium text-texto">Destino: </span>
-                        <span x-text="detalle.remito.punto_venta_destino?.nombre"></span>
+                        <span x-text="detalle.remito.destino?.nombre"></span>
+                    </p>
+
+                    {# Cancelado o rechazado: quién y por qué. #}
+                    <p x-show="detalle.remito.motivo_cierre" x-cloak
+                       class="mb-4 p-3 rounded-input bg-danger/10 text-sm">
+                        <span class="font-semibold"
+                              x-text="(detalle.remito.estado === 'rechazado' ? 'Rechazado' : 'Cancelado')
+                                      + ' por ' + (detalle.remito.usuario_cierre_nombre || '—') + ': '"></span>
+                        <span x-text="detalle.remito.motivo_cierre"></span>
                     </p>
 
                     <p class="text-xs font-semibold text-texto-disabled uppercase tracking-wide mb-2">
@@ -414,6 +440,10 @@
     </div>
     {% endif %}
 
+    {% if puede_remitir %}
+    {# Cancelar un envío, con el motivo. #}
+    {{ modal_cierre() }}
+    {% endif %}
 </div>
 {% endif %}
 {% endblock %}

@@ -2,6 +2,7 @@
    /api/v1/remitos (Principio 1). #}
 {% extends "base.html" %}
 
+{% from "pages/remitos/_cierre.html" import modal_cierre %}
 {% from "components/icons.html" import icono %}
 {% from "components/combobox.html" import combobox %}
 {% from "components/botones.html" import accion, acciones %}
@@ -150,9 +151,19 @@
                                                          @click="despachar(r)"') }}
                                     {% endif %}
                                     {% if puede_recibir %}
+                                    {# Solo lo despachado: uno pendiente
+                                       todavía no salió. #}
                                     {{ accion('check', texto='Recibir',
-                                              atributos='x-show="[\'pendiente\',\'en_camino\'].includes(r.estado)" x-cloak
+                                              atributos='x-show="r.estado === \'en_camino\'" x-cloak
                                                          @click="abrirRecepcion(r.id)"') }}
+                                    {{ accion('borrar', texto='Rechazar',
+                                              atributos='x-show="puedeRechazar(r)" x-cloak
+                                                         @click="abrirCierre(r, \'rechazar\')"') }}
+                                    {% endif %}
+                                    {% if puede_remitir %}
+                                    {{ accion('borrar', texto='Cancelar',
+                                              atributos='x-show="[\'pendiente\',\'en_camino\'].includes(r.estado)" x-cloak
+                                                         @click="abrirCierre(r, \'cancelar\')"') }}
                                     {% endif %}
                                     {{ accion('ver', texto='PDF',
                                               atributos='x-show="r.pdf_url" x-cloak
@@ -367,6 +378,11 @@
                         <span class="font-medium text-texto"
                               x-text="detalle.remito?.usuario_envio_nombre || '—'"></span>
                     </span>
+                    <span x-show="detalle.remito?.usuario_cierre_nombre">
+                        <span x-text="detalle.remito?.estado === 'rechazado' ? 'Rechazado por:' : 'Cancelado por:'"></span>
+                        <span class="font-medium text-texto"
+                              x-text="detalle.remito?.usuario_cierre_nombre"></span>
+                    </span>
                     <span x-show="detalle.remito?.usuario_recepcion_nombre">
                         Recibido por:
                         <span class="font-medium text-texto"
@@ -412,6 +428,14 @@
                     </tbody>
                 </table>
 
+                {# Cancelado o rechazado: por qué. #}
+                <p x-show="detalle.remito?.motivo_cierre" x-cloak
+                   class="mt-4 p-3 rounded-input bg-danger/10 text-sm whitespace-pre-line">
+                    <span class="font-semibold"
+                          x-text="(detalle.remito?.estado === 'rechazado' ? 'Motivo del rechazo: ' : 'Motivo de la cancelación: ')"></span>
+                    <span x-text="detalle.remito?.motivo_cierre"></span>
+                </p>
+
                 <p x-show="detalle.remito?.notas" x-cloak
                    class="mt-4 p-3 rounded-input bg-surface-alt text-sm text-texto-muted
                           whitespace-pre-line" x-text="detalle.remito?.notas"></p>
@@ -427,6 +451,11 @@
             </div>
         </div>
     </div>
+
+    {% if puede_remitir or puede_recibir %}
+    {# ---------- Modal: cancelar o rechazar, con el motivo ---------- #}
+    {{ modal_cierre() }}
+    {% endif %}
 
     {% if puede_recibir %}
     {# ---------- Modal: confirmar recepción ---------- #}
