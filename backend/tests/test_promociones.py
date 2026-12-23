@@ -391,3 +391,83 @@ def test_porcentaje_no_se_aplica_en_sucursal_incorrecta(
     # La promo no aplica (venta en local_b, promo restringida a local_a)
     assert venta_b.promocion_id is None
     assert venta_b.items[0].en_promocion is False
+
+
+# ── Editar sin tocar los alcances ──────────────────────────────────────────
+
+
+def _alcance(tipo, ref):
+    return {"tipo_alcance": tipo, "referencia_id": ref}
+
+
+def _claves(promo):
+    return sorted((a.tipo_alcance.value, a.referencia_id) for a in promo.alcances)
+
+
+def test_editar_la_nota_con_los_mismos_alcances_guarda(db, autor, catalogo):
+    """El caso del 500: la pantalla manda los mismos alcances que ya tenía."""
+    categoria, _ = catalogo
+    alcances = [_alcance(TipoAlcance.CATEGORIA, categoria.id)]
+    promo = servicio_promociones.crear_promocion(
+        db, autor, nombre="2x1 Plata", tipo=TipoPromocion.DOS_X_UNO, alcances=alcances,
+    )
+    db.flush()
+    ids = sorted(a.id for a in promo.alcances)
+
+    servicio_promociones.editar_promocion(
+        db, autor, promo.id, nota="Solo los fines de semana", alcances=alcances
+    )
+    db.flush()
+    db.refresh(promo)
+
+    assert promo.nota == "Solo los fines de semana"
+    assert _claves(promo) == [("categoria", categoria.id)]
+    assert sorted(a.id for a in promo.alcances) == ids  # las mismas filas
+
+
+def test_editar_cambiando_alcances_deja_exactamente_la_lista_nueva(db, autor, catalogo):
+    categoria, _ = catalogo
+    otra = servicio_categorias.crear_categoria(db, autor, nombre="TestOro")
+    promo = servicio_promociones.crear_promocion(
+        db, autor, nombre="3x2 Mixto", tipo=TipoPromocion.TRES_X_DOS,
+        alcances=[_alcance(TipoAlcance.CATEGORIA, categoria.id)],
+    )
+    db.flush()
+
+    # Sale una, entra otra, y otra se manda repetida.
+    servicio_promociones.editar_promocion(
+        db, autor, promo.id,
+        alcances=[_alcance(TipoAlcance.CATEGORIA, otra.id), _alcance(TipoAlcance.CATEGORIA, otra.id)],
+    )
+    db.flush()
+    db.refresh(promo)
+    assert _claves(promo) == [("categoria", otra.id)]
+
+    # Y vuelve la primera junto a la que quedó.
+    servicio_promociones.editar_promocion(
+        db, autor, promo.id,
+        alcances=[_alcance(TipoAlcance.CATEGORIA, otra.id), _alcance(TipoAlcance.CATEGORIA, categoria.id)],
+    )
+    db.flush()
+    db.refresh(promo)
+    assert _claves(promo) == sorted([("categoria", otra.id), ("categoria", categoria.id)])
+
+
+def test_api_editar_promocion_con_los_mismos_alcances(client, db, autor, catalogo):
+    categoria, _ = catalogo
+    alcances = [_alcance(TipoAlcance.CATEGORIA, categoria.id)]
+    promo = servicio_promociones.crear_promocion(
+        db, autor, nombre="2x1 API", tipo=TipoPromocion.DOS_X_UNO, alcances=alcances,
+    )
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    resp = client.put(
+        f"/api/v1/configuracion/promociones/{promo.id}",
+        json={
+            "nota": "Nota nueva",
+            "alcances": [{"tipo_alcance": "categoria", "referencia_id": categoria.id}],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["nota"] == "Nota nueva"

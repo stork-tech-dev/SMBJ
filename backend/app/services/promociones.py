@@ -567,15 +567,29 @@ def editar_promocion(
                 "La promoción tiene que alcanzar al menos un producto o una categoría"
             )
         _validar_alcances(db, alcances)
-        # Se reemplaza la lista entera y no se hace un diff: el alcance es
-        # una definición, no un historial, y el `delete-orphan` de la
-        # relación se ocupa de las filas que salen.
-        promocion.alcances = [
-            PromocionAlcance(
-                tipo_alcance=a["tipo_alcance"], referencia_id=a["referencia_id"]
-            )
+        # Se reconcilia y no se reemplaza la lista entera: al reemplazarla,
+        # SQLAlchemy inserta las filas nuevas ANTES de borrar las huérfanas,
+        # y mandar los mismos alcances que ya tenía (editar solo la nota)
+        # chocaba contra `uq_promocion_alcance` con un 500. Los que siguen se
+        # dejan (misma fila), los que salen los borra el `delete-orphan` y
+        # los nuevos se agregan después de borrar.
+        # Las claves van con el enum: el tipo puede llegar como texto, y un
+        # miembro de enum no tiene el mismo hash que su valor.
+        deseados = {
+            (TipoAlcance(a["tipo_alcance"]), a["referencia_id"]): a
             for a in _sin_repetidos(alcances)
-        ]
+        }
+        actuales = {(a.tipo_alcance, a.referencia_id) for a in promocion.alcances}
+        salen = [a for a in promocion.alcances if (a.tipo_alcance, a.referencia_id) not in deseados]
+        for alcance in salen:
+            promocion.alcances.remove(alcance)
+        if salen:
+            db.flush()
+        promocion.alcances.extend(
+            PromocionAlcance(tipo_alcance=tipo, referencia_id=referencia)
+            for (tipo, referencia) in deseados
+            if (tipo, referencia) not in actuales
+        )
 
     promocion.updated_at = ahora_db()
     db.flush()
