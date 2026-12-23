@@ -420,7 +420,9 @@ function nuevoCambio(codigoInicial = '') {
             try {
                 const body = {
                     medio_pago_diferencia_id: difPositiva ? this.confirmacion.medio_pago_id : null,
-                    plan_cuotas_diferencia_id: null,
+                    plan_cuotas_diferencia_id: difPositiva
+                        ? window.planEnUnPago(this.medios, this.confirmacion.medio_pago_id)
+                        : null,
                     notas: this.confirmacion.notas || null,
                 };
                 const resp = await fetch(`${URL_CAMBIOS}/${this.cambioId}/confirmar`, {

@@ -1485,3 +1485,97 @@ def test_sin_promocion_la_nueva_no_hereda_nada(db, autor, local, venta, crear_va
     _diferencia(db, cambio)
     assert cambio.items_nuevos[0].promocion_aplicada is None
     assert cambio.items_nuevos[0].valor_fuera_de_promo is None
+
+
+# ── La diferencia se paga en un pago, nunca en cuotas ──────────────────────
+
+
+@pytest.fixture
+def medios_con_cuotas(db, autor):
+    """Una tarjeta con planes de 1 y de 6 cuotas, y un medio que solo existe en cuotas."""
+    def _plan(medio, cuotas):
+        return servicio_medios.crear_plan(
+            db, autor, medio.id, cuotas=cuotas,
+            recargo_cliente=Decimal("0"), costo_medio=Decimal("0"),
+        )
+
+    tarjeta = servicio_medios.crear_medio(db, autor, nombre="Tarjeta Prueba", soporta_cuotas=True)
+    un_pago = _plan(tarjeta, 1)
+    seis = _plan(tarjeta, 6)
+    go = servicio_medios.crear_medio(db, autor, nombre="Go Cuotas Prueba", soporta_cuotas=True)
+    _plan(go, 3)
+    db.flush()
+    db.refresh(tarjeta)
+    db.refresh(go)
+    return {"tarjeta": tarjeta, "un_pago": un_pago, "seis": seis, "go": go}
+
+
+@pytest.fixture
+def cambio_que_paga(db, autor, local, venta, crear_variante):
+    """Devuelve el anillo de $1.000 y se lleva un collar de $3.000: paga $2.000."""
+    cambio = _cambio_comun(
+        db, autor, local, [venta], [_anillo(venta)], [crear_variante("Collar", "3000")]
+    )
+    assert _diferencia(db, cambio) == Decimal("2000")
+    return cambio
+
+
+def _efectivo(db):
+    return next(m for m in servicio_medios.listar_medios(db) if m.nombre == "Efectivo")
+
+
+def test_para_la_diferencia_solo_se_ofrecen_medios_en_un_pago(
+    db, cambio_que_paga, medios_con_cuotas
+):
+    from app.api.v1 import cambios as api
+    from app.core.device_scope import DeviceScope
+
+    filas = {
+        m.nombre: m for m in api.medios_de_pago(
+            cambio_id=cambio_que_paga.id, db=db, scope=DeviceScope(restringido=False)
+        )
+    }
+    assert "Go Cuotas Prueba" not in filas
+    assert [p.cuotas for p in filas["Tarjeta Prueba"].planes] == [1]
+    assert filas["Efectivo"].planes == []
+
+
+def test_la_diferencia_no_se_paga_en_cuotas(db, autor, cambio_que_paga, medios_con_cuotas):
+    with pytest.raises(ReglaDeNegocio, match="en un pago, sin cuotas"):
+        servicio_cambios.confirmar_cambio(
+            db, autor, cambio_que_paga,
+            medio_pago_diferencia_id=medios_con_cuotas["tarjeta"].id,
+            plan_cuotas_diferencia_id=medios_con_cuotas["seis"].id,
+        )
+
+
+def test_un_medio_que_solo_cobra_en_cuotas_no_se_puede_usar(
+    db, autor, cambio_que_paga, medios_con_cuotas
+):
+    with pytest.raises(ReglaDeNegocio, match="solo cobra en cuotas"):
+        servicio_cambios.confirmar_cambio(
+            db, autor, cambio_que_paga,
+            medio_pago_diferencia_id=medios_con_cuotas["go"].id,
+        )
+
+
+def test_con_tarjeta_sin_plan_se_guarda_el_de_un_pago(
+    db, autor, cambio_que_paga, medios_con_cuotas
+):
+    cambio = servicio_cambios.confirmar_cambio(
+        db, autor, cambio_que_paga, medio_pago_diferencia_id=medios_con_cuotas["tarjeta"].id,
+    )
+    assert cambio.plan_cuotas_diferencia_id == medios_con_cuotas["un_pago"].id
+
+
+def test_efectivo_no_lleva_plan(db, autor, cambio_que_paga, medios_con_cuotas):
+    with pytest.raises(ReglaDeNegocio, match="en un pago, sin cuotas"):
+        servicio_cambios.confirmar_cambio(
+            db, autor, cambio_que_paga,
+            medio_pago_diferencia_id=_efectivo(db).id,
+            plan_cuotas_diferencia_id=medios_con_cuotas["un_pago"].id,
+        )
+    cambio = servicio_cambios.confirmar_cambio(
+        db, autor, cambio_que_paga, medio_pago_diferencia_id=_efectivo(db).id,
+    )
+    assert cambio.plan_cuotas_diferencia_id is None

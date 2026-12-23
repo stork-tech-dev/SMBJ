@@ -427,16 +427,19 @@ def medios_de_pago(
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
     """
-    Los mismos que ofrece una venta (activos, sin la seña), con los planes
-    que habilita la diferencia. Con el permiso de Ventas, como el resto del
-    cambio: el catálogo de Configuración no lo ve una vendedora.
+    Los medios para pagar la diferencia EN UN PAGO, sin cuotas: los que no
+    piden plan, y los que piden plan solo con su plan de 1 cuota. Un medio
+    que solo existe en cuotas no aparece. Con el permiso de Ventas, como el
+    resto del cambio: el catálogo de Configuración no lo ve una vendedora.
     """
     from app.api.v1.ventas import medios_disponibles_response
     from app.services import medios_pago as servicio_medios
 
     cambio = _obtener(db, cambio_id, scope)
     diferencia = max(Decimal(servicio.calcular_diferencia(db, cambio)["diferencia"]), Decimal("0"))
-    return medios_disponibles_response(servicio_medios.medios_para_cobrar(db, diferencia))
+    return medios_disponibles_response(
+        servicio_medios.medios_para_cobrar_en_un_pago(db, diferencia)
+    )
 
 
 @router.post(

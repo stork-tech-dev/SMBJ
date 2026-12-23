@@ -76,6 +76,14 @@ window.etiquetaPromo = function (item) {
     return { dos_x_uno: '2x1', tres_x_dos: '3x2', porcentaje: 'Promo %' }[item.tipo_promo] || 'Promo';
 };
 
+// El plan con el que se paga la diferencia de un cambio, que es siempre en
+// UN pago: la API (`/cambios/{id}/medios-de-pago`) ya trae cada medio con su
+// único plan de 1 cuota, o sin planes si el medio no los usa.
+window.planEnUnPago = function (medios, medioId) {
+    const medio = (medios || []).find(m => m.id === medioId);
+    return medio && medio.planes && medio.planes.length ? medio.planes[0].id : null;
+};
+
 window.pesos = function (valor) {
     if (valor === null || valor === undefined || valor === '') return '—';
     const n = Number(valor);

@@ -13,6 +13,8 @@ Reglas globales:
 - Si el producto nuevo no tiene stock en el local: aviso pero NO bloqueo,
   igual que en una venta (el stock queda en negativo para auditarlo).
 - La diferencia a favor del cliente NO se devuelve en dinero.
+- La diferencia a pagar es en UN pago: nunca en cuotas (ver
+  `medios_pago.medios_para_cobrar_en_un_pago`).
 - Cambio por el MISMO producto (mismo código u otra variante: talle o
   color): esa unidad no paga diferencia aunque el precio haya subido. Ver
   `_valuar_mismo_producto`.
@@ -1391,6 +1393,38 @@ def _controlar_que_no_se_devolvio_antes(db: Session, cambio: Cambio) -> None:
         )
 
 
+_SOLO_UN_PAGO = "La diferencia de un cambio se paga en un pago, sin cuotas"
+
+
+def _plan_en_un_pago(db: Session, medio, monto: Decimal, plan_id: int | None) -> int | None:
+    """
+    El plan con el que se guarda el pago de la diferencia, que es siempre en
+    UN pago (misma regla que el listado, `medios_para_cobrar_en_un_pago`):
+      - medio sin plan (efectivo, débito): no lleva plan;
+      - medio con planes (tarjeta): su plan de 1 cuota; si no llega, el único;
+      - medio que solo cobra en cuotas: no se puede usar.
+    """
+    from app.services import medios_pago as servicio_medios
+
+    if not servicio_medios.requiere_plan(medio):
+        if plan_id is not None:
+            raise ReglaDeNegocio(_SOLO_UN_PAGO)
+        return None
+    planes = servicio_medios.planes_en_un_pago(db, medio, monto)
+    if not planes:
+        raise ReglaDeNegocio(
+            f"'{medio.nombre}' solo cobra en cuotas: la diferencia de un cambio "
+            "se paga en un pago"
+        )
+    if plan_id is None:
+        if len(planes) > 1:
+            raise ReglaDeNegocio(f"Elegí el plan de un pago de '{medio.nombre}'")
+        return planes[0].id
+    if plan_id not in {p.id for p in planes}:
+        raise ReglaDeNegocio(_SOLO_UN_PAGO)
+    return plan_id
+
+
 def confirmar_cambio(
     db: Session,
     autor: Usuario,
@@ -1447,6 +1481,9 @@ def confirmar_cambio(
             raise ReglaDeNegocio(f"El medio de pago '{medio.nombre}' está inactivo")
         if medio.es_sena:
             raise ReglaDeNegocio("La diferencia de un cambio no se puede pagar con una seña")
+        plan_cuotas_diferencia_id = _plan_en_un_pago(
+            db, medio, diferencia, plan_cuotas_diferencia_id
+        )
         turno = turno_para_operar(cambio.punto_de_venta_id, db)
 
     antes = snapshot(cambio)

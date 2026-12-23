@@ -132,6 +132,37 @@ def medios_para_cobrar(
     ]
 
 
+def planes_en_un_pago(db: Session, medio: MedioDePago, monto: Decimal) -> list[PlanCuotas]:
+    """Los planes de 1 cuota que ESE monto habilita: cobrar con el medio en un pago."""
+    return [p for p in planes_disponibles(db, medio.id, monto) if p.cuotas == 1]
+
+
+def medios_para_cobrar_en_un_pago(
+    db: Session, monto: Decimal
+) -> list[tuple[MedioDePago, list[PlanCuotas]]]:
+    """
+    Lo que se ofrece para cobrar ESE monto en UN pago, sin cuotas (la
+    diferencia de un cambio):
+      - un medio que no pide plan (efectivo, débito, Mercado Pago) va sin planes;
+      - uno que pide plan (la tarjeta de crédito) va solo con sus planes de
+        1 cuota;
+      - uno que pide plan y no tiene ninguno de 1 cuota (Go Cuotas: solo
+        existe en cuotas) no se ofrece.
+
+    Una sola regla para el listado y para la validación al confirmar
+    (`cambios.confirmar_cambio`).
+    """
+    filas = []
+    for medio, _ in medios_para_cobrar(db, monto):
+        if not requiere_plan(medio):
+            filas.append((medio, []))
+            continue
+        planes = planes_en_un_pago(db, medio, monto)
+        if planes:
+            filas.append((medio, planes))
+    return filas
+
+
 # ============================================================================
 # ABM DE MEDIOS
 # ============================================================================

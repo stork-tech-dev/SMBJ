@@ -470,7 +470,9 @@ function cambioConfirmar() {
                     method: 'POST',
                     body: JSON.stringify({
                         medio_pago_diferencia_id: this.confirmacion.medio_pago_id || null,
-                        plan_cuotas_diferencia_id: null,
+                        plan_cuotas_diferencia_id: window.planEnUnPago(
+                            this.medios, this.confirmacion.medio_pago_id
+                        ),
                         notas: this.confirmacion.notas || null,
                     }),
                 });
