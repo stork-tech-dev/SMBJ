@@ -308,7 +308,15 @@ El aviso dice el motivo. *"Permiso de cámara denegado"*: el navegador tiene blo
 No. Sin turno iniciado el botón "Nueva venta" queda apagado y el sistema no deja abrir ni cobrar una venta. Si cerraron el turno mientras tenías una venta a medio cobrar, tampoco vas a poder confirmarla hasta que se abra un turno nuevo.
 
 **¿Qué pasa si se va la señal de internet mientras cobro?**
-La venta queda guardada como "en curso" hasta que vuelva la conexión.
+Mientras cargás productos y pagos, la venta queda guardada como "en curso" y la retomás cuando vuelve la conexión.
+
+**¿Y si se corta justo al tocar "Finalizar"?**
+Puede que la venta haya quedado confirmada aunque el celular no llegó a enterarse. El sistema muestra **"Se cortó internet. Estamos viendo si la venta quedó hecha…"** y vuelve a preguntar solo, apenas vuelve la conexión. **No la cargues de nuevo.**
+- Si quedó confirmada, aparece la pantalla **"Venta confirmada"** con el código de cambio para el ticket.
+- Si no llegó, te avisa **"La venta no llegó a confirmarse"**: revisá y tocá **Finalizar** de nuevo.
+- Si la conexión tarda más de dos minutos en volver, te avisa que abras la pantalla de nuevo cuando haya internet: ahí te muestra si la venta quedó hecha.
+
+Con los **cambios** pasa lo mismo: si quedó confirmado, vas a la pantalla del cambio listo con su código.
 
 **¿Puedo cambiar el medio de pago después de confirmar?**
 No. Las ventas confirmadas solo se pueden anular y volver a registrar.
