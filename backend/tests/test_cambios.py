@@ -1385,7 +1385,9 @@ def test_una_vendedora_no_inicia_un_cambio_en_otro_local(db, autor, venta, local
     )
     propio = DeviceScope(restringido=True, punto_de_venta_id=local.id)
     with pytest.raises(HTTPException) as error:
-        api.iniciar(datos=datos, request=None, db=db, autor=autor, scope=propio)
+        api.iniciar(
+            datos=datos, request=None, db=db, autor=autor, scope=propio, dispositivo=None
+        )
     assert error.value.status_code == 403
 
 
@@ -1579,3 +1581,82 @@ def test_efectivo_no_lleva_plan(db, autor, cambio_que_paga, medios_con_cuotas):
         db, autor, cambio_que_paga, medio_pago_diferencia_id=_efectivo(db).id,
     )
     assert cambio.plan_cuotas_diferencia_id is None
+
+
+# ── Al crear un cambio, el local lo pone el dispositivo ────────────────────
+
+
+@pytest.fixture
+def iniciar_desde(db, autor, venta):
+    """Llama al endpoint de iniciar como lo haría ese equipo, con ese alcance."""
+    from app.api.v1 import cambios as api
+    from app.core.device_scope import DeviceScope
+    from app.schemas.cambios import IniciarCambioRequest
+
+    def _iniciar(dispositivo, punto_de_venta_id, scope=None, codigo=None):
+        datos = IniciarCambioRequest(
+            tipo=TipoCambio.COMUN, punto_de_venta_id=punto_de_venta_id,
+            codigos_cambio=[codigo or venta.codigo_cambio],
+        )
+        return api.iniciar(
+            datos=datos, request=None, db=db, autor=autor,
+            scope=scope or DeviceScope(restringido=False), dispositivo=dispositivo,
+        )
+
+    return _iniciar
+
+
+def test_desde_el_celular_de_un_local_no_se_registra_a_nombre_de_otro(
+    db, iniciar_desde, dispositivo, local_ajeno
+):
+    """Aunque sea un Supervisor (sin restricción): el local es el del celular."""
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        iniciar_desde(dispositivo, local_ajeno.id)
+    assert error.value.status_code == 403
+    assert "local asignado a este dispositivo" in error.value.detail
+
+
+def test_desde_el_celular_el_cambio_queda_en_su_local(db, iniciar_desde, dispositivo, local):
+    assert iniciar_desde(dispositivo, None).punto_de_venta_id == local.id
+    db.rollback()
+    assert iniciar_desde(dispositivo, local.id).punto_de_venta_id == local.id
+
+
+def test_una_vendedora_sin_dispositivo_de_local_no_inicia_cambios(db, iniciar_desde, local):
+    from fastapi import HTTPException
+
+    from app.core.device_scope import MENSAJE_SIN_ASIGNACION, DeviceScope
+
+    with pytest.raises(HTTPException) as error:
+        iniciar_desde(None, local.id, scope=DeviceScope(restringido=True, sin_asignacion=True))
+    assert error.value.status_code == 403
+    assert error.value.detail == MENSAJE_SIN_ASIGNACION
+
+
+def test_desde_el_escritorio_se_elige_el_local(db, iniciar_desde, local_ajeno):
+    from fastapi import HTTPException
+
+    assert iniciar_desde(None, local_ajeno.id).punto_de_venta_id == local_ajeno.id
+    db.rollback()
+    with pytest.raises(HTTPException) as error:
+        iniciar_desde(None, None)
+    assert error.value.status_code == 409
+
+
+def test_se_puede_cambiar_en_un_local_lo_comprado_en_otro(
+    db, iniciar_desde, local_ajeno, venta
+):
+    """El ticket es de una venta del local; el cambio se hace en el celular de otro."""
+    from app.models.dispositivo import Dispositivo
+
+    celular_ajeno = Dispositivo(
+        punto_de_venta_id=local_ajeno.id, activo=True, descripcion="Celu ajeno"
+    )
+    db.add(celular_ajeno)
+    db.flush()
+    cambio = iniciar_desde(celular_ajeno, None)
+    assert cambio.punto_de_venta_id == local_ajeno.id
+    assert venta.punto_de_venta_id != local_ajeno.id
+    assert cambio.origenes[0].venta_id == venta.id

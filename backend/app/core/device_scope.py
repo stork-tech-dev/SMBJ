@@ -104,6 +104,44 @@ def get_punto_de_venta_scope(
     return DeviceScope(restringido=True, punto_de_venta_id=device.punto_de_venta_id)
 
 
+def es_dispositivo_de_local(dispositivo: Dispositivo | None) -> bool:
+    """TRUE si la request viene de un equipo asignado a un punto de venta."""
+    return (
+        dispositivo is not None
+        and dispositivo.activo
+        and dispositivo.punto_de_venta_id is not None
+    )
+
+
+def local_de_la_operacion(
+    dispositivo: Dispositivo | None, scope: DeviceScope, pedido: int | None
+) -> int:
+    """
+    El local de un alta que también puede hacerse desde el escritorio (hoy,
+    un cambio), con la misma regla que ventas, turnos y caja:
+
+    - Desde un dispositivo de local, cualquier rol: SIEMPRE el local del
+      dispositivo. Si el pedido manda otro, 403: sin esto, desde la caja de
+      un local se registraría una operación a nombre de otro.
+    - Un vendedor sin dispositivo de local: 403 (`MENSAJE_SIN_ASIGNACION`).
+    - Otro rol desde un equipo que no es de un local (el escritorio): el
+      local del pedido, que es obligatorio.
+    """
+    if es_dispositivo_de_local(dispositivo):
+        propio = dispositivo.punto_de_venta_id
+        if pedido is not None and pedido != propio:
+            DeviceScope(restringido=True, punto_de_venta_id=propio).exigir(pedido)
+        scope.exigir(propio)
+        return propio
+    if scope.restringido:
+        scope.exigir(pedido)
+    if pedido is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Indicá el local de la operación"
+        )
+    return pedido
+
+
 def get_device_scope(
     device: Dispositivo | None = Depends(get_current_device),
     usuario: Usuario = Depends(get_current_user),

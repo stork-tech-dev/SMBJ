@@ -29,7 +29,9 @@ class IniciarCambioRequest(BaseModel):
     # Solo para falla
     autorizador_id: int | None = None
     # Local donde se hace el cambio (puede diferir del local de compra)
-    punto_de_venta_id: int
+    # Lo decide el servidor desde el dispositivo de local (si viene otro,
+    # 403); desde el escritorio, obligatorio. Ver `local_de_la_operacion`.
+    punto_de_venta_id: int | None = None
 
 
 class ItemDevueltoRequest(BaseModel):

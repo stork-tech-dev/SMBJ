@@ -20,7 +20,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.device_scope import DeviceScope, get_device_scope
+from app.core.device_deps import get_current_device
+from app.core.device_scope import DeviceScope, get_device_scope, local_de_la_operacion
 from app.core.permisos import Modulo, requiere_permiso
 from app.core.utils import ahora_db, ip_de_request
 from app.models.cambio import Cambio, CambioItemDevuelto, CambioItemNuevo
@@ -201,11 +202,15 @@ def iniciar(
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
     scope: DeviceScope = Depends(get_device_scope),
+    dispositivo=Depends(get_current_device),
 ):
     """
     Crea un cambio en estado 'pendiente'. Validaciones:
-    - una vendedora solo lo inicia en el local de su dispositivo (403 si
-      manda otro `punto_de_venta_id`);
+    - el local lo decide el servidor (`local_de_la_operacion`): desde un
+      dispositivo de local, cualquier rol, es SIEMPRE el del dispositivo
+      (403 si el pedido manda otro); una vendedora sin dispositivo de local,
+      403; desde el escritorio, el `punto_de_venta_id` del pedido. El ticket
+      puede ser de una compra en otro local: eso no cambia;
     - comun/promocion/gift_card_fisica: requiere uno o más códigos de cambio
       válidos y activos, de compras del mismo cliente; lo devuelto suma.
     - falla: requiere autorizador_id.
@@ -213,13 +218,13 @@ def iniciar(
     El response incluye una lista `avisos` si hay alertas (plazo vencido, etc.)
     en el header `X-Avisos`.
     """
-    scope.exigir(datos.punto_de_venta_id)
+    punto = local_de_la_operacion(dispositivo, scope, datos.punto_de_venta_id)
     try:
         cambio, avisos = servicio.iniciar_cambio(
             db,
             autor,
             tipo=datos.tipo,
-            punto_de_venta_id=datos.punto_de_venta_id,
+            punto_de_venta_id=punto,
             codigos_cambio=datos.codigos_cambio,
             autorizador_id=datos.autorizador_id,
             ip_origen=ip_de_request(request),

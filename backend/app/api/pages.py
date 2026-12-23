@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.device_scope import es_dispositivo_de_local
 from app.core.permisos import (
     ROL_CUENTA_MAESTRA,
     ROL_VENDEDOR,
@@ -1655,13 +1656,8 @@ def _hay_turno_para_vender(request: Request, db: Session) -> bool:
     return True
 
 
-def _es_dispositivo_de_local(dispositivo) -> bool:
-    """TRUE si la request viene de un equipo asignado a un punto de venta."""
-    return (
-        dispositivo is not None
-        and dispositivo.activo
-        and dispositivo.punto_de_venta_id is not None
-    )
+# Una sola definición, la que usa también la API (`local_de_la_operacion`).
+_es_dispositivo_de_local = es_dispositivo_de_local
 
 
 def _punto_consulta_stock(usuario, dispositivo, scope) -> int:
