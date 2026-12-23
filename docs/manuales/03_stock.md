@@ -149,7 +149,9 @@ Desde la auditoría cerrada, hacé clic en **"Exportar XLS"** para descargar el 
 
 ## Remitos (transferencias entre locales)
 
-Un remito registra la transferencia de mercadería entre dos locales. El stock sale del origen cuando se despacha y entra al destino cuando se confirma la recepción.
+Un remito registra la transferencia de mercadería entre dos locales. El stock sale del origen **cuando se arma el envío** y entra al destino cuando se confirma la recepción.
+
+Estados de un remito: **Pendiente** (armado, sin despachar) → **En camino** (despachado) → **Confirmado** o **Con diferencia** (recibido). Si no llega a recibirse, puede quedar **Cancelado** o **Rechazado** (ver más abajo): en los dos casos la mercadería vuelve al stock del origen.
 
 ### Desde desktop
 
@@ -176,7 +178,7 @@ Un remito armado queda en estado **"Pendiente"** hasta que se despacha (la merca
 
 #### Confirmar la recepción (destino)
 
-1. En el listado, buscá el remito en estado "En camino".
+1. En el listado, buscá el remito en estado "En camino". Un remito **pendiente** (sin despachar) no se puede recibir: primero tiene que despacharse.
 2. Hacé clic en **"Recibir"**.
 3. **Ingresá el número del remito** (el que dice el papel que vino con la mercadería): completo (*R-000011*) o solo sus **últimos 4 dígitos** (*0011*). Este es el campo de confirmación obligatorio.
 4. Revisá las cantidades recibidas — vienen pre-cargadas con lo enviado. Modificá si recibiste menos.
@@ -184,6 +186,26 @@ Un remito armado queda en estado **"Pendiente"** hasta que se despacha (la merca
 6. Hacé clic en **"Confirmar recepción"**.
 
 Si las cantidades recibidas difieren de las enviadas, el estado queda en **"Con diferencia"** y se notifica al responsable.
+
+#### Cancelar un envío (origen)
+
+Si un envío se armó mal o ya no hay que mandarlo, quien lo armó lo puede cancelar mientras **no se haya recibido** (pendiente o en camino).
+
+1. En el listado, hacé clic en **"Cancelar"** en ese remito.
+2. Escribí el **motivo** (es obligatorio).
+3. Confirmá con **"Cancelar envío"**.
+
+La mercadería **vuelve al stock del origen** y el remito queda **"Cancelado"**. En el detalle y en el PDF queda quién lo canceló, cuándo y por qué. Un remito cancelado ya no se despacha ni se recibe.
+
+#### Rechazar un envío (depósito)
+
+El depósito puede rechazar lo que le mandó un local, por ejemplo si llegó fallado o no es lo pedido. Solo se rechaza un envío **ya despachado** (en camino); uno que el local todavía no despachó lo cancela el local.
+
+1. En el listado, hacé clic en **"Rechazar"** en ese remito.
+2. Escribí el **motivo** (es obligatorio).
+3. Confirmá con **"Rechazar envío"**.
+
+La mercadería **vuelve al stock del local** y el remito queda **"Rechazado"**, con quién lo rechazó, cuándo y por qué. Rechazar requiere el permiso de recepción de remitos.
 
 ### Desde mobile (celular del local)
 
@@ -193,9 +215,9 @@ La pantalla mobile muestra tres secciones:
 
 **1. Pendientes de recibir**: remitos en camino hacia tu local. Tocá **"Recibir"** para confirmar la recepción.
 
-**2. Armados sin despachar**: remitos que creaste pero aún no salieron. Tocá **"Despachar"** cuando la mercadería se va.
+**2. Armados sin despachar**: remitos que creaste pero aún no salieron. Tocá **"Despachar"** cuando la mercadería se va, o **"Cancelar"** si se armó mal (te pide el motivo y la mercadería vuelve a tu local). Lo que mandaste y sigue en camino también se puede cancelar desde "Pendientes de recibir".
 
-**3. Historial reciente**: remitos confirmados o con diferencia. Tocá cualquiera para ver el detalle.
+**3. Historial reciente**: remitos confirmados, con diferencia, cancelados o rechazados. Tocá cualquiera para ver el detalle (si se canceló o rechazó, muestra quién y por qué).
 
 #### Armar un envío desde mobile
 
