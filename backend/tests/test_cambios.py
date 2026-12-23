@@ -1280,3 +1280,43 @@ def test_confirmado_queda_sin_diferencia_y_no_se_revalua(
     subir_precio(item.variante, "2000")
     assert _reconocidos(cambio) == [Decimal("1300")]
     assert _diferencia(db, cambio) == Decimal("0")
+
+
+def test_cambiar_por_el_mismo_y_despues_por_otra_cosa_no_saltea_el_aumento(
+    db, autor, local, venta, subir_precio, crear_variante
+):
+    """
+    Compró el anillo a $1.000; hoy vale $1.300. Lo cambia por el mismo (no
+    paga el aumento) y después ese anillo por un collar de $1.300: paga los
+    $300, igual que si hubiera cambiado el anillo directo por el collar.
+    """
+    item = _anillo(venta)
+    subir_precio(item.variante, "1300")
+    primero = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+    servicio_cambios.confirmar_cambio(db, autor, primero)
+    db.flush()
+    db.refresh(primero)
+    assert Decimal(primero.items_nuevos[0].valor_reconocible) == Decimal("1000")
+
+    # El ticket del cambio muestra lo que vale devuelta: lo pagado.
+    ticket = servicio_cambios.items_del_ticket(db, primero.codigo_cambio_nuevo)
+    assert [i["precio"] for i in ticket["items"]] == [Decimal("1000")]
+
+    segundo, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[primero.codigo_cambio_nuevo],
+    )
+    servicio_cambios.agregar_item_devuelto(db, segundo, item.variante_id)
+    servicio_cambios.agregar_item_nuevo(db, segundo, crear_variante("Collar", "1300").id)
+    assert _diferencia(db, segundo) == Decimal("300")
+
+
+def test_sin_aumento_la_unidad_vale_su_precio(db, autor, local, venta, subir_precio):
+    """Si el precio no subió, no hay nada que guardar: vale su precio, como siempre."""
+    item = _anillo(venta)
+    subir_precio(item.variante, "800")
+    cambio = _cambio_comun(db, autor, local, [venta], [item], [item.variante])
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.flush()
+    db.refresh(cambio)
+    assert cambio.items_nuevos[0].valor_reconocible is None

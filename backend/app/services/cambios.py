@@ -444,6 +444,18 @@ def calcular_precio_reconocido(
     raise ReglaDeNegocio(f"Tipo de cambio desconocido: {tipo}")
 
 
+def _valor_de_unidad(unidad: CambioItemNuevo) -> Decimal:
+    """
+    Lo que vale, devuelta en un cambio en cadena, una unidad que el cliente
+    se llevó en un cambio anterior: el precio de ese día, salvo que se la
+    haya llevado por el mismo producto sin pagar el aumento (entonces lo que
+    de verdad pagó, `valor_reconocible`).
+    """
+    if unidad.valor_reconocible is not None:
+        return Decimal(unidad.valor_reconocible)
+    return Decimal(unidad.precio_actual)
+
+
 def _valor_normal(db: Session, cambio: Cambio, d: CambioItemDevuelto) -> Decimal:
     """
     Lo que vale la unidad devuelta sin la regla de mismo producto ni la de
@@ -452,7 +464,7 @@ def _valor_normal(db: Session, cambio: Cambio, d: CambioItemDevuelto) -> Decimal
     a ser el de siempre.
     """
     if d.cambio_item_nuevo is not None:
-        return Decimal(d.cambio_item_nuevo.precio_actual)
+        return _valor_de_unidad(d.cambio_item_nuevo)
     if d.retiro_mercaderia_id is not None:
         return Decimal(db.get(RetiroMercaderia, d.retiro_mercaderia_id).precio_lista)
     return calcular_precio_reconocido(
@@ -473,8 +485,13 @@ def _valuar_mismo_producto(
     una la nueva más cara todavía libre del mismo producto. Lo demás es un
     cambio normal. Vale para todos los tipos y orígenes.
 
+    La nueva emparejada guarda en `valor_reconocible` lo que de verdad
+    está pagado, para el próximo cambio en cadena (ver `_valor_de_unidad`).
+
     Devuelve (ids de devueltas emparejadas, ids de nuevas usadas).
     """
+    for n in cambio.items_nuevos:
+        n.valor_reconocible = None
     libres = sorted(cambio.items_nuevos, key=lambda n: (-Decimal(n.precio_actual), n.id))
     devueltos_usados: set[int] = set()
     nuevos_usados: set[int] = set()
@@ -489,7 +506,12 @@ def _valuar_mismo_producto(
         libres.remove(pareja)
         devueltos_usados.add(d.id)
         nuevos_usados.add(pareja.id)
-        d.precio_reconocido = max(Decimal(d.precio_reconocido), Decimal(pareja.precio_actual))
+        normal = Decimal(d.precio_reconocido)
+        precio = Decimal(pareja.precio_actual)
+        d.precio_reconocido = max(normal, precio)
+        # El aumento no se cobró: la nueva queda pagada solo hasta `normal`.
+        # Si mañana la cambia por otra cosa, vale eso y no su precio de hoy.
+        pareja.valor_reconocible = normal if precio > normal else None
     return devueltos_usados, nuevos_usados
 
 
@@ -742,7 +764,7 @@ def items_del_ticket(db: Session, codigo_cambio: str) -> dict:
         usados = set(db.execute(_cambio_items_ya_devueltos()).scalars())
         origen = "cambio"
         items = [
-            _item(i.variante, i.precio_actual, i.id not in usados, item_nuevo_id=i.id)
+            _item(i.variante, _valor_de_unidad(i), i.id not in usados, item_nuevo_id=i.id)
             for i in sorted(previo.items_nuevos, key=lambda i: i.id)
         ]
         historial = _historial(db, previo, CambioOrigen.cambio_previo_id, previo.id)
@@ -1146,7 +1168,8 @@ def _agregar_devuelto_de_cambio(
     """
     Ítem devuelto que el cliente se había llevado en un cambio anterior
     (cambio en cadena). Se reconoce el precio con el que entró en ese cambio
-    —el de lista de ese día—, igual que un cambio común reconoce el de lista
+    —el de lista de ese día, o lo pagado si se la llevó por el mismo producto
+    sin pagar el aumento (`_valor_de_unidad`)—, igual que un cambio común reconoce el de lista
     de la compra. Avisa cuántas veces ya se cambió (no bloquea).
     """
     unidad = db.get(CambioItemNuevo, item_nuevo_id)
@@ -1174,7 +1197,7 @@ def _agregar_devuelto_de_cambio(
         venta_item_id=None,
         cambio_item_nuevo_id=unidad.id,
         variante_id=variante.id,
-        precio_reconocido=Decimal(unidad.precio_actual),
+        precio_reconocido=_valor_de_unidad(unidad),
         en_promocion=False,
         tipo_promo=None,
         material_id=material.id if material else None,

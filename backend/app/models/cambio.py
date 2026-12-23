@@ -355,6 +355,14 @@ class CambioItemNuevo(Base):
     # Precio de venta actual al momento del cambio
     precio_actual: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
+    # Lo que vale la unidad si después se devuelve en otro cambio (en
+    # cadena), cuando es MENOS que `precio_actual`: se la llevó por el mismo
+    # producto sin pagar el aumento, así que está pagada solo hasta el valor
+    # de la que devolvió. NULL = vale `precio_actual`. Sin esto, cambiar
+    # primero por el mismo producto y después por otra cosa se saltearía el
+    # aumento. Ver `services.cambios._valuar_mismo_producto`.
+    valor_reconocible: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+
     # Nivel 1 del árbol de categorías (Material) del producto nuevo
     material_id: Mapped[int | None] = mapped_column(
         BigInteger,
