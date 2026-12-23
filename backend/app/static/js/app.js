@@ -372,6 +372,92 @@ window.pedir = async function (url, opciones = {}) {
     return resp.status === 204 ? null : resp.json();
 };
 
+/* --------------------------------------------------------------------------
+   Corte de internet al confirmar (venta o cambio)
+
+   Si la conexión se corta justo después de tocar Finalizar, el servidor puede
+   haber confirmado igual: la pantalla no se queda con "Failed to fetch", sino
+   que vuelve a preguntar en qué quedó y muestra el resultado real. Una sola
+   lógica para la venta y para el cambio (Principio 2).
+   -------------------------------------------------------------------------- */
+
+// Un corte de conexión: fetch falló sin respuesta del servidor (TypeError),
+// a diferencia de un error de la API, que trae `status`.
+window.esCorteDeConexion = function (e) {
+    return !!e && e.status === undefined && !e.sinConexion;
+};
+
+const _esperar = (ms) => new Promise((listo) => {
+    // Despierta antes si vuelve la conexión.
+    const alVolver = () => { clearTimeout(t); listo(); };
+    const t = setTimeout(() => { window.removeEventListener('online', alVolver); listo(); }, ms);
+    window.addEventListener('online', alVolver, { once: true });
+});
+
+/**
+ * `consultar()` hasta que el servidor responda: reintenta cada `cada` ms (o
+ * apenas vuelve internet) mientras el error sea un corte. Pasado `hasta`, lanza
+ * `{ sinConexion: true }`. Un error de la API se lanza enseguida.
+ */
+window.consultarHastaQueResponda = async function (consultar, { cada = 3000, hasta = 120000 } = {}) {
+    const limite = Date.now() + hasta;
+    for (;;) {
+        try {
+            return await consultar();
+        } catch (e) {
+            if (!window.esCorteDeConexion(e)) throw e;
+            if (Date.now() >= limite) throw { sinConexion: true };
+            await _esperar(cada);
+        }
+    }
+};
+
+/**
+ * Confirma sin perder el resultado si algo falla en el medio.
+ *   enviar      () => Promise: el pedido de confirmar.
+ *   consultar   () => Promise: el estado actual (GET de la venta o el cambio).
+ *   quedoHecho  (estado) => bool: si ese estado es "confirmado".
+ *   alCortarse  (bool) => void: prende/apaga el aviso "Se cortó internet…".
+ * Devuelve { hecho: true, dato, recuperado } si quedó confirmado (por el
+ * pedido o porque la consulta lo encontró así), o { hecho: false, error,
+ * estado, sinConexion } si no.
+ */
+window.confirmarSinPerderElResultado = async function ({ enviar, consultar, quedoHecho, alCortarse }) {
+    let error;
+    try {
+        return { hecho: true, dato: await enviar(), recuperado: false };
+    } catch (e) {
+        error = e;
+    }
+    const corte = window.esCorteDeConexion(error);
+    if (corte) alCortarse?.(true);
+    try {
+        // Otro error (p. ej. "ya no se puede modificar" al tocar de nuevo):
+        // también se pregunta, una vez, antes de mostrarlo.
+        const estado = await window.consultarHastaQueResponda(consultar, corte ? {} : { hasta: 0 });
+        if (quedoHecho(estado)) return { hecho: true, dato: estado, recuperado: true };
+        return { hecho: false, error, estado, sinConexion: false };
+    } catch (e) {
+        return { hecho: false, error, estado: null, sinConexion: !!e?.sinConexion || corte };
+    } finally {
+        if (corte) alCortarse?.(false);
+    }
+};
+
+/** El aviso cuando `confirmarSinPerderElResultado` no encontró la operación hecha. */
+window.mensajeSiNoQuedoHecho = function (r, que, boton) {
+    const masculino = que.startsWith('el ');
+    if (r.sinConexion) {
+        return `Sin conexión todavía. Cuando vuelva internet, abrí esta pantalla de nuevo: `
+            + `te vamos a mostrar si ${que} quedó ${masculino ? 'hecho' : 'hecha'}.`;
+    }
+    if (window.esCorteDeConexion(r.error)) {
+        const Que = que.charAt(0).toUpperCase() + que.slice(1);
+        return `${Que} no llegó a confirmarse. Revisá y tocá ${boton} de nuevo.`;
+    }
+    return r.error.message;
+};
+
 /**
  * Lo que se le pide a la vendedora antes de agregar algo sin stock en el
  * local, en una venta o en un cambio. Se puede —si lo tiene en la mano, el

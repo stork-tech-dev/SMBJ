@@ -9,6 +9,7 @@
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 {% from "pages/cambios/mobile/_diferencia.html" import resumen_diferencia %}
 {% from "pages/cambios/_productos.html" import resultados_busqueda, boton_quitar %}
+{% from "components/aviso_conexion.html" import aviso_conexion %}
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
@@ -309,6 +310,8 @@
 
     {# ===== PASO 3: Confirmar ===== #}
     <div x-show="paso === 3" class="mt-8 max-w-lg">
+        {# Si se cortó internet al confirmar: se está preguntando en qué quedó. #}
+        {{ aviso_conexion('verificando', 'el cambio') }}
         <div class="tarjeta rounded-[10px] p-8 space-y-6">
             <h2 class="text-xl font-black text-welcome">Confirmar cambio</h2>
 
@@ -346,7 +349,7 @@
                 <button type="button" @click="paso = 2"
                         class="h-boton px-4 rounded-input border border-borde text-sm
                                hover:border-primary hover:text-primary">← Volver</button>
-                <button type="button" @click="confirmar()" :disabled="enviando"
+                <button type="button" @click="confirmar()" :disabled="enviando || verificando"
                         class="h-boton px-8 rounded-input bg-primary text-white text-base
                                font-medium hover:opacity-90 disabled:opacity-60"
                         x-text="enviando ? 'Confirmando…' : 'Confirmar cambio'">

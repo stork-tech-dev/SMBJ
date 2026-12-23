@@ -14,6 +14,7 @@
 #}
 {% extends "pages/ventas/mobile/_base.html" %}
 
+{% from "components/aviso_conexion.html" import aviso_conexion %}
 {% from "components/icons.html" import icono %}
 {% from "components/buscador_cliente.html" import buscador_cliente %}
 {% from "components/cliente_alta_rapida.html" import cliente_alta_rapida %}
@@ -23,7 +24,10 @@
 {% block contenido_mobile %}
 <div x-data="finalizarVenta()" x-init="cargar()">
 
-    <p x-show="!venta && !cargando" x-cloak
+    {# Si se cortó internet al finalizar: se está preguntando en qué quedó. #}
+    {{ aviso_conexion('verificando', 'la venta') }}
+
+    <p x-show="!venta && !cargando && !confirmada && !verificando" x-cloak
        class="mt-16 text-center text-sm text-texto-disabled">
         No hay ninguna venta abierta.
         <a href="/ventas/carrito" class="block mt-2 text-primary font-semibold">Empezar una</a>
@@ -281,7 +285,7 @@
 
             <div class="mt-6 grid gap-3">
                 <button type="button" @click="confirmar()"
-                        :disabled="!puedeConfirmar || confirmando"
+                        :disabled="!puedeConfirmar || confirmando || verificando"
                         class="h-[3.25rem] rounded-input bg-primary text-white text-base
                                font-medium hover:bg-primary-hover disabled:opacity-60"
                         x-text="confirmando ? 'Confirmando…' : 'Finalizar'"></button>

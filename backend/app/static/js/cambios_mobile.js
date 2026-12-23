@@ -426,8 +426,12 @@ function cambioConfirmar() {
         diferencia: {},
         medios: [],
         confirmacion: { medio_pago_id: null, notas: '' },
+        // "Se cortó internet. Estamos viendo si el cambio quedó hecho…"
+        verificando: false,
 
         pesos: (v) => window.pesos(v),
+
+        get urlListo() { return `/cambios/nuevo/listo?id=${this.cambioId}`; },
 
         async init() {
             if (!this.cambioId) {
@@ -435,6 +439,13 @@ function cambioConfirmar() {
                 return;
             }
             try {
+                // Si se cortó internet al confirmar y se recargó, el cambio
+                // pudo quedar confirmado: se va directo a "Listo".
+                const cambio = await pedir(`${URL_CAMBIOS}/${this.cambioId}`);
+                if (cambio.estado === 'confirmado') {
+                    window.location.href = this.urlListo;
+                    return;
+                }
                 // Los medios los da el propio cambio (permiso de Ventas):
                 // el catálogo de Configuración no lo ve una vendedora, y
                 // el combo quedaba vacío sin avisar.
@@ -453,8 +464,8 @@ function cambioConfirmar() {
 
         async confirmar() {
             this.enviando = true;
-            try {
-                await pedir(`${URL_CAMBIOS}/${this.cambioId}/confirmar`, {
+            const r = await window.confirmarSinPerderElResultado({
+                enviar: () => pedir(`${URL_CAMBIOS}/${this.cambioId}/confirmar`, {
                     method: 'POST',
                     body: JSON.stringify({
                         medio_pago_diferencia_id: this.confirmacion.medio_pago_id || null,
@@ -463,12 +474,17 @@ function cambioConfirmar() {
                         ),
                         notas: this.confirmacion.notas || null,
                     }),
-                });
-                window.location.href = `/cambios/nuevo/listo?id=${this.cambioId}`;
-            } catch (e) {
-                window.toast(e.message, 'error');
-                this.enviando = false;
+                }),
+                consultar: () => pedir(`${URL_CAMBIOS}/${this.cambioId}`),
+                quedoHecho: (c) => c.estado === 'confirmado',
+                alCortarse: (si) => { this.verificando = si; },
+            });
+            if (r.hecho) {
+                window.location.href = this.urlListo;
+                return;
             }
+            this.enviando = false;
+            window.toast(window.mensajeSiNoQuedoHecho(r, 'el cambio', 'Confirmar cambio'), 'error', 8000);
         },
     };
 }

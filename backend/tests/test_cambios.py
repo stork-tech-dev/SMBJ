@@ -1769,3 +1769,49 @@ def test_las_pantallas_tienen_agregar_ver_mas_y_quitar(client, db, autor, dispos
         assert "Ver más resultados" in html
         assert 'quitar(i)' in html
         assert "Stock en el local" in html
+
+
+# ── Si se corta internet al confirmar ──────────────────────────────────────
+
+
+def test_las_pantallas_de_confirmar_avisan_si_se_corta_internet(client, db, autor, dispositivo):
+    """Venta y cambio (celular): el aviso y la recuperación están en la página."""
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    venta = client.get("/ventas/finalizar").text
+    assert "Se cortó internet." in venta
+    assert "si la venta quedó hecha" in venta
+    assert "verificando" in venta
+
+    cambio = client.get("/cambios/nuevo/confirmar?id=1").text
+    assert "si el cambio quedó hecho" in cambio
+    assert "No lo cargues de nuevo" in cambio
+
+
+def test_la_consulta_de_recuperacion_trae_la_venta_confirmada_con_su_codigo(
+    client, db, venta, dispositivo
+):
+    """Lo que pregunta el celular después de un corte: estado y código de cambio."""
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    datos = client.get(f"/api/v1/ventas/{venta.id}").json()
+    assert datos["estado"] == "confirmada"
+    assert datos["codigo_cambio"] == venta.codigo_cambio
+
+
+def test_la_consulta_de_recuperacion_trae_el_cambio_confirmado(
+    client, db, autor, local, venta, dispositivo
+):
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio = _cambio_con(db, autor, local, venta, anillo)
+    servicio_cambios.confirmar_cambio(db, autor, cambio)
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+    datos = client.get(f"/api/v1/cambios/{cambio.id}").json()
+    assert datos["estado"] == "confirmado"

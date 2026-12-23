@@ -44,6 +44,10 @@ function sumarAlCarrito(ventaId, varianteId) {
     });
 }
 
+// La venta que se está confirmando, por si se corta internet en el medio
+// (sessionStorage: es de esta pestaña y se va al cerrarla).
+const CLAVE_VENTA_POR_CONFIRMAR = 'venta_por_confirmar';
+
 /* Lo que comparten las pantallas del flujo: la venta en curso y el formato
    de importes. */
 function ventaBase() {
@@ -418,10 +422,19 @@ function finalizarVenta() {
         lineas: [{ medio_de_pago_id: null, monto: 0, plan_cuotas_id: null }],
         confirmando: false,
         confirmada: null,
+        // "Se cortó internet. Estamos viendo si la venta quedó hecha…"
+        verificando: false,
 
         async cargar() {
             await this.cargarVenta();
-            if (!this.venta) return;
+            if (!this.venta) {
+                // Sin venta abierta: si se cortó internet al finalizar y
+                // después se recargó, la venta pudo quedar confirmada sin que
+                // la vendedora viera el código. Se busca la que se estaba
+                // confirmando.
+                await this.recuperarConfirmada();
+                return;
+            }
 
             await this.cargarMedios();
             await this.cargarSenas();
@@ -666,32 +679,68 @@ function finalizarVenta() {
 
         async confirmar() {
             this.confirmando = true;
-            try {
-                // Dos pasos y no uno: registrar los pagos valida los planes y
-                // la seña ANTES de tocar el stock. Si algo está mal, la
-                // venta sigue abierta y corregible.
-                await pedir(`${API_VENTAS}/${this.venta.id}/pagos`, {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        // Si la seña cubre todo, no va ningún medio.
-                        pagos: this.aCubrir <= 0 ? [] : this.lineas.map((l) => ({
-                            medio_de_pago_id: l.medio_de_pago_id,
-                            monto: l.monto,
-                            plan_cuotas_id: l.plan_cuotas_id || null,
-                        })),
-                        usar_sena: this.usarSena && this.saldoSenas > 0,
-                    }),
-                });
+            const ventaId = this.venta.id;
+            // Por si se corta internet y la vendedora recarga: así la pantalla
+            // sabe qué venta mirar (ver `recuperarConfirmada`).
+            sessionStorage.setItem(CLAVE_VENTA_POR_CONFIRMAR, String(ventaId));
+            const r = await window.confirmarSinPerderElResultado({
+                enviar: () => this.enviarConfirmacion(ventaId),
+                consultar: () => pedir(`${API_VENTAS}/${ventaId}`),
+                quedoHecho: (v) => v.estado === 'confirmada',
+                alCortarse: (si) => { this.verificando = si; },
+            });
+            this.confirmando = false;
+            if (r.hecho) {
+                // La vendedora ve el código: ya no hace falta recordarla.
+                sessionStorage.removeItem(CLAVE_VENTA_POR_CONFIRMAR);
+                this.confirmada = r.dato;
+                window.toast(r.recuperado ? 'La venta quedó confirmada' : 'Venta confirmada', 'exito');
+                return;
+            }
+            // Sin conexión todavía: se deja la clave para cuando se reabra.
+            if (!r.sinConexion) sessionStorage.removeItem(CLAVE_VENTA_POR_CONFIRMAR);
+            // Volvió internet y sigue abierta: se muestra como quedó.
+            if (r.estado) this.venta = r.estado;
+            window.toast(window.mensajeSiNoQuedoHecho(r, 'la venta', 'Finalizar'), 'error', 8000);
+        },
 
-                this.confirmada = await pedir(`${API_VENTAS}/${this.venta.id}/confirmar`, {
-                    method: 'POST',
-                    body: '{}',
-                });
-                window.toast('Venta confirmada', 'exito');
+        async enviarConfirmacion(ventaId) {
+            // Dos pasos y no uno: registrar los pagos valida los planes y
+            // la seña ANTES de tocar el stock. Si algo está mal, la venta
+            // sigue abierta y corregible.
+            await pedir(`${API_VENTAS}/${ventaId}/pagos`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    // Si la seña cubre todo, no va ningún medio.
+                    pagos: this.aCubrir <= 0 ? [] : this.lineas.map((l) => ({
+                        medio_de_pago_id: l.medio_de_pago_id,
+                        monto: l.monto,
+                        plan_cuotas_id: l.plan_cuotas_id || null,
+                    })),
+                    usar_sena: this.usarSena && this.saldoSenas > 0,
+                }),
+            });
+            return pedir(`${API_VENTAS}/${ventaId}/confirmar`, { method: 'POST', body: '{}' });
+        },
+
+        /* La venta que se estaba confirmando cuando se cortó internet: si
+           quedó confirmada, se muestra su pantalla con el código de cambio. */
+        async recuperarConfirmada() {
+            const id = sessionStorage.getItem(CLAVE_VENTA_POR_CONFIRMAR);
+            if (!id) return;
+            this.verificando = true;
+            try {
+                const v = await window.consultarHastaQueResponda(() => pedir(`${API_VENTAS}/${id}`));
+                sessionStorage.removeItem(CLAVE_VENTA_POR_CONFIRMAR);
+                if (v.estado === 'confirmada') {
+                    this.confirmada = v;
+                    window.toast('La venta quedó confirmada', 'exito');
+                }
             } catch (e) {
-                window.toast(e.message, 'error');
+                // Sin conexión todavía: se deja la clave para el próximo intento.
+                if (!e?.sinConexion) sessionStorage.removeItem(CLAVE_VENTA_POR_CONFIRMAR);
             } finally {
-                this.confirmando = false;
+                this.verificando = false;
             }
         },
     };

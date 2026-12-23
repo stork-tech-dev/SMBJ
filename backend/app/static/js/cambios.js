@@ -127,6 +127,8 @@ function nuevoCambio(codigoInicial = '') {
         // llama `confirmacion` porque ese nombre ya es el del medio de pago.
         sinStock:       { abierta: false, titulo: '', mensaje: '', advertencia: '', accion: () => {} },
         resultado:      {},
+        // "Se cortó internet. Estamos viendo si el cambio quedó hecho…"
+        verificando:    false,
 
         medios: [],
         autorizadores: [],
@@ -411,32 +413,32 @@ function nuevoCambio(codigoInicial = '') {
             }
 
             this.enviando = true;
-            try {
-                const body = {
-                    medio_pago_diferencia_id: difPositiva ? this.confirmacion.medio_pago_id : null,
-                    plan_cuotas_diferencia_id: difPositiva
-                        ? window.planEnUnPago(this.medios, this.confirmacion.medio_pago_id)
-                        : null,
-                    notas: this.confirmacion.notas || null,
-                };
-                const resp = await fetch(`${URL_CAMBIOS}/${this.cambioId}/confirmar`, {
+            const body = {
+                medio_pago_diferencia_id: difPositiva ? this.confirmacion.medio_pago_id : null,
+                plan_cuotas_diferencia_id: difPositiva
+                    ? window.planEnUnPago(this.medios, this.confirmacion.medio_pago_id)
+                    : null,
+                notas: this.confirmacion.notas || null,
+            };
+            // Si se corta internet en el medio, se pregunta en qué quedó
+            // antes de mostrar un error (ver app.js).
+            const r = await window.confirmarSinPerderElResultado({
+                enviar: () => window.pedir(`${URL_CAMBIOS}/${this.cambioId}/confirmar`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
                     body: JSON.stringify(body),
-                });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo confirmar el cambio');
-                }
-                this.resultado = await resp.json();
+                }),
+                consultar: () => window.pedir(`${URL_CAMBIOS}/${this.cambioId}`),
+                quedoHecho: (c) => c.estado === 'confirmado',
+                alCortarse: (si) => { this.verificando = si; },
+            });
+            this.enviando = false;
+            if (r.hecho) {
+                this.resultado = r.dato;
                 this.paso = 4;
-                window.toast('Cambio confirmado correctamente', 'exito');
-            } catch (e) {
-                window.toast(e.message, 'error');
-            } finally {
-                this.enviando = false;
+                window.toast(r.recuperado ? 'El cambio quedó confirmado' : 'Cambio confirmado correctamente', 'exito');
+                return;
             }
+            window.toast(window.mensajeSiNoQuedoHecho(r, 'el cambio', 'Confirmar'), 'error', 8000);
         },
     };
 }

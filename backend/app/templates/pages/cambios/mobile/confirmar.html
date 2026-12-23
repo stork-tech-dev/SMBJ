@@ -3,9 +3,13 @@
 
 {% from "components/icons.html" import icono %}
 {% from "pages/cambios/mobile/_diferencia.html" import resumen_diferencia %}
+{% from "components/aviso_conexion.html" import aviso_conexion %}
 
 {% block contenido_mobile %}
 <div x-data="cambioConfirmar()" x-init="init()">
+
+    {# Si se cortó internet al confirmar: se está preguntando en qué quedó. #}
+    {{ aviso_conexion('verificando', 'el cambio') }}
 
     <p x-show="cargando" class="mt-16 text-center text-sm text-texto-disabled">Cargando…</p>
 
@@ -37,7 +41,7 @@
                           class="campo-linea resize-none"></textarea>
             </div>
 
-            <button type="button" @click="confirmar()" :disabled="enviando"
+            <button type="button" @click="confirmar()" :disabled="enviando || verificando"
                     class="mt-6 w-full h-boton rounded-input bg-primary text-white text-base
                            font-medium hover:bg-primary-hover disabled:opacity-60">
                 <span x-text="enviando ? 'Confirmando…' : 'Confirmar cambio'"></span>

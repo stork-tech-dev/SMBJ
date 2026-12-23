@@ -1,0 +1,25 @@
+{# ===========================================================================
+   Macro: aviso de corte de internet al confirmar una venta o un cambio.
+
+   Mientras la pantalla vuelve a preguntar en qué quedó (ver
+   `confirmarSinPerderElResultado` en app.js), la vendedora sabe qué está
+   pasando y no vuelve a cargar la operación.
+
+   Parámetros:
+     expr  expresión Alpine que lo muestra (ej. "verificando").
+     que   "la venta" / "el cambio".
+   =========================================================================== #}
+
+{% macro aviso_conexion(expr, que) %}
+<div x-show="{{ expr }}" x-cloak role="status" aria-live="polite"
+     class="mt-4 flex items-start gap-3 p-4 rounded-input bg-primary/10 text-texto">
+    <span class="mt-1 shrink-0 w-4 h-4 rounded-full border-2 border-primary border-t-transparent
+                 animate-spin" aria-hidden="true"></span>
+    {%- set masculino = que.startswith('el ') %}
+    <p class="text-sm">
+        <span class="font-semibold">Se cortó internet.</span>
+        Estamos viendo si {{ que }} quedó {{ 'hecho' if masculino else 'hecha' }}…
+        No {{ 'lo' if masculino else 'la' }} cargues de nuevo.
+    </p>
+</div>
+{% endmacro %}
