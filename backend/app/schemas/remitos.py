@@ -69,6 +69,12 @@ class RemitoCerrar(BaseModel):
     motivo: str = Field(..., min_length=1, max_length=500)
 
 
+class RemitoRevisar(BaseModel):
+    """Marcar revisado un remito con diferencia: la nota de qué pasó es obligatoria."""
+
+    nota: str = Field(..., min_length=1, max_length=1000)
+
+
 class RemitoResumen(BaseModel):
     """Una fila del listado: sin los ítems, que son del detalle."""
 
@@ -89,6 +95,12 @@ class RemitoResumen(BaseModel):
     fecha_cierre: datetime | None = None
     motivo_cierre: str | None = None
     usuario_cierre_nombre: str | None = None
+    # Recibido con diferencia: queda "a revisar" hasta que el stock central
+    # lo marca revisado, con la nota de qué pasó.
+    a_revisar: bool = False
+    fecha_revision: datetime | None = None
+    nota_revision: str | None = None
+    usuario_revision_nombre: str | None = None
 
 
 class RemitoResponse(RemitoResumen):

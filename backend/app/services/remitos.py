@@ -55,6 +55,7 @@ def obtener_remito(db: Session, remito_id: int) -> Remito:
             joinedload(Remito.usuario_envio),
             joinedload(Remito.usuario_recepcion),
             joinedload(Remito.usuario_cierre),
+            joinedload(Remito.usuario_revision),
             joinedload(Remito.items).joinedload(RemitoItem.variante).joinedload(
                 Variante.producto
             ),
@@ -402,6 +403,11 @@ def confirmar_recepcion(
     # El PDF no se regenera: se arma al pedirlo, así que ya sale con quién
     # recibió y lo recibido.
 
+    # Con diferencia: le avisa al stock central y a la Cuenta Maestra, y el
+    # remito queda "a revisar" hasta que lo marquen revisado.
+    if hubo_diferencia:
+        _avisar_diferencia(db, remito, autor)
+
     registrar_auditoria(
         db,
         usuario_id=autor.id,
@@ -534,6 +540,109 @@ def _cerrar(
     return remito
 
 
+def _avisar_diferencia(db: Session, remito: Remito, receptor: Usuario) -> None:
+    """
+    La campanita del stock central (Distribución) y de la Cuenta Maestra:
+    qué remito, a qué local, quién lo recibió y, por producto con
+    diferencia, cuánto se mandó y cuánto llegó. En `metadata` van todos los
+    productos, para quien quiera el detalle completo.
+    """
+    from app.core.permisos import ROLES_AVISO_REMITOS
+    from app.models.turno import TipoNotificacion
+    from app.services.arqueo import notificar_a_roles
+
+    def descripcion(item) -> str:
+        v = item.variante
+        nombre = v.producto.descripcion
+        if v.descripcion_sufijo:
+            nombre = f"{nombre} — {v.descripcion_sufijo}"
+        return f"{v.codigo_con_verificador} {nombre}"
+
+    productos = [
+        {
+            "variante_id": i.variante_id,
+            "producto": descripcion(i),
+            "enviado": i.cantidad_enviada,
+            "recibido": i.cantidad_recibida,
+        }
+        for i in remito.items
+    ]
+    con_diferencia = [p for p in productos if p["enviado"] != p["recibido"]]
+    completos = len(productos) - len(con_diferencia)
+
+    lineas = [
+        f"{remito.origen.nombre} → {remito.destino.nombre}. Lo recibió {receptor.nombre}.",
+        *(
+            f"• {p['producto']}: se mandaron {p['enviado']}, llegaron {p['recibido']}"
+            for p in con_diferencia
+        ),
+    ]
+    if completos == 1:
+        lineas.append("El otro producto llegó completo.")
+    elif completos > 1:
+        lineas.append(f"Los otros {completos} productos llegaron completos.")
+    notificar_a_roles(
+        db,
+        ROLES_AVISO_REMITOS,
+        TipoNotificacion.DIFERENCIA_REMITO,
+        f"Remito {remito.numero} recibido con diferencia",
+        "\n".join(lineas),
+        {
+            "remito_id": remito.id,
+            "numero": remito.numero,
+            "origen": remito.origen.nombre,
+            "destino": remito.destino.nombre,
+            "recibio": receptor.nombre,
+            "productos": productos,
+        },
+    )
+
+
+def revisar_diferencia(
+    db: Session,
+    autor: Usuario,
+    remito_id: int,
+    *,
+    nota: str,
+    ip_origen: str | None = None,
+) -> Remito:
+    """
+    El stock central marca revisado un remito recibido con diferencia, con
+    la nota de qué pasó. Hasta entonces el remito figura "a revisar".
+    No mueve stock: la recepción ya dejó cada punta como quedó.
+    """
+    remito = _obtener_para_cambiar(db, remito_id)
+    if remito.estado != EstadoRemito.CON_DIFERENCIA:
+        raise ReglaDeNegocio(
+            f"El remito {remito.numero} no tiene diferencia: no hay nada que revisar"
+        )
+    if remito.fecha_revision is not None:
+        raise ReglaDeNegocio(f"El remito {remito.numero} ya está revisado")
+    nota = normalizar_texto(nota)
+    if not nota:
+        raise ReglaDeNegocio("Escribí qué pasó con la diferencia")
+
+    antes = snapshot(remito)
+    remito.usuario_revision_id = autor.id
+    remito.usuario_revision = autor
+    remito.fecha_revision = ahora_db()
+    remito.nota_revision = nota
+    remito.updated_at = ahora_db()
+    db.flush()
+
+    registrar_auditoria(
+        db,
+        usuario_id=autor.id,
+        accion="remito.revisar_diferencia",
+        entidad="remitos",
+        entidad_id=remito.id,
+        estado_anterior=antes,
+        estado_nuevo=remito,
+        ip_origen=ip_origen,
+    )
+    return remito
+
+
 def listar_remitos(
     db: Session,
     scope: DeviceScope,
@@ -565,7 +674,12 @@ def listar_remitos(
             | (Remito.punto_venta_destino_id == propio)
         )
 
-    if estado:
+    if estado == "a_revisar":
+        # No es un estado guardado: con diferencia y todavía sin revisar.
+        consulta = consulta.where(
+            Remito.estado == EstadoRemito.CON_DIFERENCIA, Remito.fecha_revision.is_(None)
+        )
+    elif estado:
         consulta = consulta.where(Remito.estado == EstadoRemito(estado))
     if punto_venta_origen_id is not None:
         consulta = consulta.where(Remito.punto_venta_origen_id == punto_venta_origen_id)

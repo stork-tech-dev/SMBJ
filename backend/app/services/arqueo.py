@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
-from app.core.permisos import ROL_CUENTA_MAESTRA, ROL_DUENO
+from app.core.permisos import ROLES_AVISO_CAJA
 from app.core.utils import ahora_db
 from app.models.medio_pago import MedioDePago
 from app.models.rol import Rol
@@ -332,9 +332,41 @@ def _nombre_item(item: ArqueoItem, db: Session) -> str:
     return medio.nombre if medio else "Sin medio"
 
 
-# Quiénes reciben la notificación de diferencia en el arqueo (y ven la
-# campanita del header).
-ROLES_NOTIFICADOS = (ROL_DUENO, ROL_CUENTA_MAESTRA)
+# Quiénes reciben la notificación de diferencia en el arqueo.
+ROLES_NOTIFICADOS = ROLES_AVISO_CAJA
+
+
+def notificar_a_roles(
+    db: Session,
+    roles: tuple[str, ...],
+    tipo: TipoNotificacion,
+    titulo: str,
+    cuerpo: str,
+    metadata: dict,
+) -> None:
+    """
+    Una notificación (la campanita) para cada usuario activo de esos roles,
+    en la transacción del que la llama: si la acción que la origina falla,
+    no queda notificación suelta.
+    """
+    destinatarios = db.execute(
+        select(Usuario)
+        .join(Rol, Rol.id == Usuario.rol_id)
+        .where(Rol.nombre.in_(roles))
+        .where(Usuario.activo.is_(True))
+    ).scalars().all()
+
+    ahora = ahora_db()
+    for destinatario in destinatarios:
+        db.add(Notificacion(
+            usuario_id=destinatario.id,
+            tipo=tipo,
+            titulo=titulo,
+            cuerpo=cuerpo,
+            leida=False,
+            metadata_=metadata,
+            created_at=ahora,
+        ))
 
 
 def notificar_a_duenos(
@@ -344,31 +376,8 @@ def notificar_a_duenos(
     cuerpo: str,
     metadata: dict,
 ) -> None:
-    """
-    Una notificación para cada usuario activo con rol Dueño o Cuenta Maestra
-    (`ROLES_NOTIFICADOS`), en la transacción del que la llama: si la acción
-    que la origina falla, no queda notificación suelta.
-
-    La usan la diferencia de arqueo y la de apertura de turno.
-    """
-    duenos = db.execute(
-        select(Usuario)
-        .join(Rol, Rol.id == Usuario.rol_id)
-        .where(Rol.nombre.in_(ROLES_NOTIFICADOS))
-        .where(Usuario.activo.is_(True))
-    ).scalars().all()
-
-    ahora = ahora_db()
-    for dueno in duenos:
-        db.add(Notificacion(
-            usuario_id=dueno.id,
-            tipo=tipo,
-            titulo=titulo,
-            cuerpo=cuerpo,
-            leida=False,
-            metadata_=metadata,
-            created_at=ahora,
-        ))
+    """Las diferencias de caja: Dueño y Cuenta Maestra (`ROLES_AVISO_CAJA`)."""
+    notificar_a_roles(db, ROLES_AVISO_CAJA, tipo, titulo, cuerpo, metadata)
 
 
 def _notificar_diferencia(

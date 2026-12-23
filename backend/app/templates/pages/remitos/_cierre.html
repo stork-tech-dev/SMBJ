@@ -1,6 +1,12 @@
 {# ===========================================================================
-   Modal para cancelar o rechazar un envío, con el motivo (obligatorio). Lo
-   usan el listado de la computadora y el del celular (Principio 2).
+   Modales de un envío que necesitan un texto obligatorio:
+
+   modal_cierre()    cancelar o rechazar, con el motivo.
+   modal_revision()  marcar revisada una recepción con diferencia, con la
+                     nota de qué pasó (stock central, `revision` y
+                     `guardarRevision()` en remitos.js).
+
+   Lo usan el listado de la computadora y el del celular (Principio 2).
 
    Estado en `abmRemitos` (remitos.js): `cierre = { abierto, guardando,
    accion: 'cancelar' | 'rechazar', remito, motivo }`, `guardarCierre()`.
@@ -65,6 +71,57 @@
                                hover:opacity-90 disabled:opacity-60"
                         x-text="cierre.guardando ? 'Guardando…'
                                 : (cierre.accion === 'cancelar' ? 'Cancelar envío' : 'Rechazar envío')"></button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro modal_revision() %}
+<div x-show="revision.abierto" x-cloak
+     class="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 overflow-y-auto"
+     @keydown.escape.window="revision.abierto = false"
+     role="dialog" aria-modal="true" aria-labelledby="titulo-revision">
+    <div class="w-full max-w-[32rem] my-8 bg-surface rounded-[10px]
+                shadow-[0_0_15px_0_rgba(0,0,0,0.25)]">
+        <div class="flex items-start justify-between px-6 sm:px-10 pt-8 pb-2">
+            <div>
+                <h2 id="titulo-revision" class="text-lg font-black text-welcome"
+                    x-text="'Revisar la diferencia del ' + (revision.remito?.numero || '')"></h2>
+                <p class="mt-1 text-sm text-texto-muted">
+                    <span x-text="revision.remito?.origen.nombre"></span>
+                    <span class="mx-1 text-texto-disabled">→</span>
+                    <span x-text="revision.remito?.destino.nombre"></span>
+                </p>
+            </div>
+            <button type="button" @click="revision.abierto = false" aria-label="Cerrar"
+                    class="grid place-items-center min-h-toque min-w-toque -mt-2 text-texto-muted
+                           hover:text-texto">
+                {{ icono('cerrar', clases='w-6 h-6') }}
+            </button>
+        </div>
+
+        <form @submit.prevent="guardarRevision()" class="px-6 sm:px-10 pb-8 pt-4">
+            <p class="text-sm">
+                No mueve stock: la recepción ya dejó cada local como quedó. Deja
+                registrado qué pasó, y el remito deja de figurar <span class="font-semibold">a revisar</span>.
+            </p>
+            <div class="mt-4 flex flex-col gap-1">
+                <label for="revision-nota" class="text-sm font-semibold text-texto-header">
+                    ¿Qué pasó?<span class="text-danger ml-0.5">*</span>
+                </label>
+                <textarea id="revision-nota" x-model="revision.nota" rows="3" maxlength="1000" required
+                          placeholder="Ej.: faltaron 2, quedaron en el depósito y van en el próximo envío"
+                          class="campo-linea resize-none"></textarea>
+            </div>
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 mt-8">
+                <button type="button" @click="revision.abierto = false"
+                        class="h-boton px-5 rounded-input border border-borde text-base
+                               hover:border-primary hover:text-primary">Volver</button>
+                <button type="submit" :disabled="revision.guardando || !revision.nota.trim()"
+                        class="h-boton px-5 rounded-input bg-primary text-white text-base font-medium
+                               hover:bg-primary-hover disabled:opacity-60"
+                        x-text="revision.guardando ? 'Guardando…' : 'Marcar revisado'"></button>
             </div>
         </form>
     </div>

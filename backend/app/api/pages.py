@@ -29,7 +29,7 @@ from app.models.categoria import NIVEL_MAXIMO
 from app.services import configuracion as servicio_configuracion
 from app.services import roles as servicio_roles
 from app.services import usuarios as servicio_usuarios
-from app.services.arqueo import ROLES_NOTIFICADOS
+from app.core.permisos import ROLES_CON_CAMPANA
 from app.services.auth import debe_cambiar_password
 from config import settings
 
@@ -699,10 +699,11 @@ def contexto_base(request: Request, db: Session, actual, **extra) -> dict:
         # por la API—: esa vive en el service, que es por donde pasan todos
         # los clientes.
         "es_maestra": _es_maestra(actual),
-        # La campanita del header se activa para quienes reciben las
-        # notificaciones de diferencia de arqueo (Dueño y Cuenta Maestra).
+        # La campanita del header se activa para quienes reciben algún aviso:
+        # diferencias de caja (Dueño, Cuenta Maestra) y remitos recibidos con
+        # diferencia (Distribución, Cuenta Maestra).
         "recibe_notificaciones": (
-            actual.rol is not None and actual.rol.nombre in ROLES_NOTIFICADOS
+            actual.rol is not None and actual.rol.nombre in ROLES_CON_CAMPANA
         ),
         # El ícono "Caja" de la barra inferior mobile (movimientos de caja
         # del local). La barra está en TODAS las pantallas mobile —ventas,
@@ -1432,6 +1433,7 @@ def _contexto_stock(request, db, usuario, titulo, ruta):
         puede_motivos=puede("editar", Recurso.STOCK_MOTIVOS_BAJA),
         puede_remitir=puede("crear"),
         puede_recibir=puede("editar", Recurso.STOCK_REMITO_RECEPCION),
+        puede_revisar=puede("editar", Recurso.STOCK_REMITO_REVISAR),
         puede_auditar=puede("crear", Recurso.STOCK_AUDITORIA),
         puede_aprobar_auditoria=puede("editar", Recurso.STOCK_AUDITORIA_APROBAR),
     )

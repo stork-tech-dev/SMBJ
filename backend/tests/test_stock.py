@@ -2343,3 +2343,125 @@ def test_cancelar_bloquea_el_remito_antes_de_mirar_su_estado(db, autor, con_stoc
         event.remove(conexion, "before_cursor_execute", anotar)
 
     assert "FOR UPDATE" in sentencias[0] and "remitos" in sentencias[0]
+
+
+# ============================================================================
+# RECIBIDO CON DIFERENCIA: AVISO Y REVISIÓN
+# ============================================================================
+
+
+def _recibido_con_diferencia(db, autor, variante, cd, local, receptor=None):
+    remito = _envio(db, autor, variante, cd, local, cantidad=30)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.confirmar_recepcion(
+        db, receptor or autor, LIBRE, remito.id,
+        numero_confirmacion=remito.numero, recibidos={variante.id: 28},
+    )
+    db.flush()
+    return remito
+
+
+def _avisos(db, tipo="diferencia_remito"):
+    from app.models.turno import Notificacion, TipoNotificacion
+
+    return db.query(Notificacion).filter_by(tipo=TipoNotificacion(tipo)).all()
+
+
+def test_recibir_con_diferencia_avisa_al_stock_central_y_a_la_maestra(
+    db, autor, con_stock, cd, local, crear_usuario
+):
+    from app.core.permisos import ROL_DISTRIBUCION, ROL_DUENO, ROL_VENDEDOR
+
+    deposito = crear_usuario("deposito", ROL_DISTRIBUCION)
+    dueno = crear_usuario("dueno1", ROL_DUENO)
+    vendedora = crear_usuario("vende1", ROL_VENDEDOR, nombre="Ana Vende")
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local, receptor=vendedora)
+
+    avisos = _avisos(db)
+    destinatarios = {a.usuario_id for a in avisos}
+    assert deposito.id in destinatarios
+    assert autor.id in destinatarios            # el autor de los tests es la Cuenta Maestra
+    assert dueno.id not in destinatarios        # las diferencias de caja sí; esta no
+    assert vendedora.id not in destinatarios
+
+    aviso = avisos[0]
+    assert remito.numero in aviso.titulo
+    assert local.nombre in aviso.cuerpo and "Ana Vende" in aviso.cuerpo
+    assert "se mandaron 30, llegaron 28" in aviso.cuerpo
+    assert aviso.metadata_["productos"][0]["enviado"] == 30
+    assert aviso.metadata_["productos"][0]["recibido"] == 28
+
+
+def test_recibir_completo_no_avisa(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.confirmar_recepcion(
+        db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+    )
+    db.flush()
+    assert _avisos(db) == []
+
+
+def test_con_diferencia_queda_a_revisar_hasta_que_lo_revisan(db, autor, con_stock, cd, local):
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local)
+    filas, _ = servicio_remitos.listar_remitos(db, LIBRE, estado="a_revisar")
+    assert remito.id in {r.id for r in filas}
+
+    with pytest.raises(ReglaDeNegocio, match="Escribí qué pasó"):
+        servicio_remitos.revisar_diferencia(db, autor, remito.id, nota="  ")
+    servicio_remitos.revisar_diferencia(
+        db, autor, remito.id, nota="Faltaron 2: quedaron en el depósito"
+    )
+    db.flush()
+
+    assert remito.estado == EstadoRemito.CON_DIFERENCIA
+    assert remito.usuario_revision_id == autor.id and remito.fecha_revision is not None
+    assert remito.nota_revision == "Faltaron 2: quedaron en el depósito"
+    assert _auditado(db, "remito.revisar_diferencia", remito.id) == 1
+    filas, _ = servicio_remitos.listar_remitos(db, LIBRE, estado="a_revisar")
+    assert remito.id not in {r.id for r in filas}
+
+    with pytest.raises(ReglaDeNegocio, match="ya está revisado"):
+        servicio_remitos.revisar_diferencia(db, autor, remito.id, nota="Otra vez")
+
+
+def test_solo_se_revisa_un_remito_con_diferencia(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    with pytest.raises(ReglaDeNegocio, match="no tiene diferencia"):
+        servicio_remitos.revisar_diferencia(db, autor, remito.id, nota="Nada")
+
+
+def test_api_revisar_exige_el_permiso(client, db, autor, con_stock, cd, local, crear_usuario, roles, dar_permiso):
+    from app.core.permisos import ROL_SUPERVISOR, Modulo, Recurso
+
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local)
+    crear_usuario("super", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.STOCK, editar=True, ver=True)
+    db.commit()
+
+    client.post("/api/v1/auth/login", json={"username": "super", "password": "Test1234!"})
+    url = f"/api/v1/remitos/{remito.id}/revisar"
+    assert client.patch(url, json={"nota": "Revisado"}).status_code == 403
+
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.STOCK,
+                recurso=Recurso.STOCK_REMITO_REVISAR, editar=True)
+    db.commit()
+    resp = client.patch(url, json={"nota": "Faltaron 2"})
+    assert resp.status_code == 200, resp.text
+    datos = resp.json()
+    assert datos["a_revisar"] is False
+    assert datos["nota_revision"] == "Faltaron 2"
+    assert datos["usuario_revision_nombre"]
+
+
+def test_distribucion_ve_la_campana_y_sus_avisos(client, db, autor, con_stock, cd, local, crear_usuario):
+    from app.core.permisos import ROL_DISTRIBUCION
+
+    crear_usuario("deposito", ROL_DISTRIBUCION)
+    _recibido_con_diferencia(db, autor, con_stock, cd, local)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "deposito", "password": "Test1234!"})
+
+    assert client.get("/api/v1/notificaciones/contador").json()["no_leidas"] == 1
+    lista = client.get("/api/v1/notificaciones").json()
+    assert lista[0]["tipo"] == "diferencia_remito"

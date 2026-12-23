@@ -60,6 +60,9 @@ class Recurso(str, Enum):
     # —Vendedor— y no puede venir con el permiso general de editar stock,
     # que habilitaría también a aprobar auditorías.
     STOCK_REMITO_RECEPCION = "stock.remito_recepcion"
+    # Marcar como revisado un remito recibido con diferencia, con la nota de
+    # qué pasó. Es del stock central: el que recibió no se revisa a sí mismo.
+    STOCK_REMITO_REVISAR = "stock.remito_revisar"
     STOCK_MOTIVOS_BAJA = "stock.motivos_baja"
     # Las promociones las administra el Supervisor además de la Cuenta
     # Maestra. Va como recurso suelto y no con el permiso general de
@@ -81,6 +84,15 @@ ROL_SUPERVISOR = "supervisor"
 ROL_VENDEDOR = "vendedor"
 ROL_DISTRIBUCION = "distribucion"
 ROL_AUDITOR = "auditor"
+
+# Quiénes reciben cada aviso de la campanita del header.
+# - Diferencias de caja (arqueo, apertura de turno): Dueño y Cuenta Maestra.
+# - Remitos recibidos con diferencia: el stock central (Distribución) y la
+#   Cuenta Maestra.
+ROLES_AVISO_CAJA = (ROL_DUENO, ROL_CUENTA_MAESTRA)
+ROLES_AVISO_REMITOS = (ROL_DISTRIBUCION, ROL_CUENTA_MAESTRA)
+# Los que tienen la campanita: los que reciben algún aviso.
+ROLES_CON_CAMPANA = tuple(dict.fromkeys(ROLES_AVISO_CAJA + ROLES_AVISO_REMITOS))
 
 ROLES_SISTEMA = (
     ROL_CUENTA_MAESTRA,
@@ -119,6 +131,7 @@ LABEL_RECURSO: dict[Recurso, str] = {
     Recurso.STOCK_BAJA: "Baja de stock",
     Recurso.STOCK_AUDITORIA_APROBAR: "Aprobación de auditoría de inventario",
     Recurso.STOCK_REMITO_RECEPCION: "Recepción de remitos",
+    Recurso.STOCK_REMITO_REVISAR: "Revisión de diferencias de remitos",
     Recurso.STOCK_MOTIVOS_BAJA: "Motivos de baja",
     Recurso.STOCK_AUDITORIA: "Auditoría de inventario",
     Recurso.PROMOCIONES: "Promociones",
@@ -136,6 +149,7 @@ MODULO_DE_RECURSO: dict[Recurso, Modulo] = {
     Recurso.STOCK_AUDITORIA: Modulo.STOCK,
     Recurso.STOCK_AUDITORIA_APROBAR: Modulo.STOCK,
     Recurso.STOCK_REMITO_RECEPCION: Modulo.STOCK,
+    Recurso.STOCK_REMITO_REVISAR: Modulo.STOCK,
     Recurso.STOCK_MOTIVOS_BAJA: Modulo.STOCK,
     Recurso.PROMOCIONES: Modulo.CONFIGURACION,
 }
@@ -156,6 +170,7 @@ ACCIONES_DE_RECURSO: dict[Recurso, tuple[str, ...]] = {
     Recurso.STOCK_AUDITORIA: ("crear",),
     Recurso.STOCK_AUDITORIA_APROBAR: ("editar",),
     Recurso.STOCK_REMITO_RECEPCION: ("editar",),
+    Recurso.STOCK_REMITO_REVISAR: ("editar",),
     Recurso.STOCK_MOTIVOS_BAJA: ("editar",),
     # Ver el listado y administrarlas son dos casillas: el listado lo exige
     # GET /configuracion/promociones con "ver" sobre este recurso.
@@ -430,6 +445,19 @@ def requiere_permiso(
         return usuario
 
     return dependencia
+
+
+def requiere_campana(usuario=Depends(get_current_user)):
+    """
+    Dependency de la campanita: las notificaciones son de cada usuario, y
+    las tiene quien recibe algún aviso (`ROLES_CON_CAMPANA`).
+    """
+    if usuario.rol is None or usuario.rol.nombre not in ROLES_CON_CAMPANA:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tu perfil no recibe notificaciones",
+        )
+    return usuario
 
 
 def requiere_cuenta_maestra(usuario=Depends(get_current_user)):

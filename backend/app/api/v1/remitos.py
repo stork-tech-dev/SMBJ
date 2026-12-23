@@ -20,6 +20,7 @@ from app.core.utils import ip_de_request
 from app.schemas.comunes import RespuestaPaginada
 from app.schemas.remitos import (
     RemitoCerrar,
+    RemitoRevisar,
     RemitoConfirmar,
     RemitoCrear,
     RemitoResponse,
@@ -48,7 +49,16 @@ def _resumen(remito) -> RemitoResumen:
     r.usuario_envio_nombre = remito.usuario_envio.nombre if remito.usuario_envio else None
     r.usuario_recepcion_nombre = remito.usuario_recepcion.nombre if remito.usuario_recepcion else None
     r.usuario_cierre_nombre = remito.usuario_cierre.nombre if remito.usuario_cierre else None
+    _completar_revision(r, remito)
     return r
+
+
+def _completar_revision(r, remito) -> None:
+    """Si está "a revisar" y, si ya se revisó, quién lo hizo."""
+    r.a_revisar = remito.estado.value == "con_diferencia" and remito.fecha_revision is None
+    r.usuario_revision_nombre = (
+        remito.usuario_revision.nombre if remito.usuario_revision else None
+    )
 
 
 def _response(remito) -> RemitoResponse:
@@ -56,6 +66,7 @@ def _response(remito) -> RemitoResponse:
     r.usuario_envio_nombre = remito.usuario_envio.nombre if remito.usuario_envio else None
     r.usuario_recepcion_nombre = remito.usuario_recepcion.nombre if remito.usuario_recepcion else None
     r.usuario_cierre_nombre = remito.usuario_cierre.nombre if remito.usuario_cierre else None
+    _completar_revision(r, remito)
     return r
 
 
@@ -77,7 +88,7 @@ def _exigir_visible(remito, scope: DeviceScope) -> None:
 @router.get("", response_model=RespuestaPaginada[RemitoResumen], summary="Listado")
 def listar(
     estado: str | None = Query(
-        default=None, pattern="^(pendiente|en_camino|confirmado|con_diferencia)$"
+        default=None, pattern="^(pendiente|en_camino|confirmado|con_diferencia|cancelado|rechazado|a_revisar)$"
     ),
     punto_venta_origen_id: int | None = Query(default=None),
     punto_venta_destino_id: int | None = Query(default=None),
@@ -272,6 +283,27 @@ def rechazar(
     """
     return _cerrar(db, remito_id, lambda: servicio.rechazar(
         db, autor, scope, remito_id, motivo=datos.motivo, ip_origen=ip_de_request(request)
+    ))
+
+
+@router.patch(
+    "/{remito_id}/revisar",
+    response_model=RemitoResponse,
+    summary="Marcar revisado un remito recibido con diferencia",
+)
+def revisar(
+    remito_id: int,
+    datos: RemitoRevisar,
+    request: Request,
+    db: Session = Depends(get_db),
+    autor=Depends(requiere_permiso(Modulo.STOCK, "editar", Recurso.STOCK_REMITO_REVISAR)),
+):
+    """
+    El stock central deja la nota de qué pasó con la diferencia, y el remito
+    deja de figurar "a revisar". No mueve stock.
+    """
+    return _cerrar(db, remito_id, lambda: servicio.revisar_diferencia(
+        db, autor, remito_id, nota=datos.nota, ip_origen=ip_de_request(request)
     ))
 
 

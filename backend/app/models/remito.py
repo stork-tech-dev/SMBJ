@@ -124,6 +124,15 @@ class Remito(Base):
     fecha_cierre: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     motivo_cierre: Mapped[str | None] = mapped_column(Text)
 
+    # Un remito "con diferencia" queda A REVISAR hasta que alguien del stock
+    # central lo marca revisado, con la nota de qué pasó (permiso
+    # `stock.remito_revisar`). Solo en `con_diferencia` (lo ata un CHECK).
+    usuario_revision_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT")
+    )
+    fecha_revision: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    nota_revision: Mapped[str | None] = mapped_column(Text)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now()
     )
@@ -146,6 +155,9 @@ class Remito(Base):
     usuario_cierre: Mapped["Usuario"] = relationship(  # noqa: F821  # type: ignore[name-defined]
         foreign_keys=[usuario_cierre_id]
     )
+    usuario_revision: Mapped["Usuario"] = relationship(  # noqa: F821  # type: ignore[name-defined]
+        foreign_keys=[usuario_revision_id]
+    )
     items: Mapped[list["RemitoItem"]] = relationship(
         back_populates="remito", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -161,6 +173,14 @@ class Remito(Base):
             "estado NOT IN ('cancelado', 'rechazado') OR (usuario_cierre_id IS NOT NULL "
             "AND fecha_cierre IS NOT NULL AND motivo_cierre IS NOT NULL)",
             name="ck_remitos_cierre_completo",
+        ),
+        # La revisión es de un remito con diferencia, y va completa: quién,
+        # cuándo y la nota.
+        CheckConstraint(
+            "(usuario_revision_id IS NULL AND fecha_revision IS NULL AND nota_revision IS NULL)"
+            " OR (estado = 'con_diferencia' AND usuario_revision_id IS NOT NULL"
+            " AND fecha_revision IS NOT NULL AND nota_revision IS NOT NULL)",
+            name="ck_remitos_revision_completa",
         ),
     )
 

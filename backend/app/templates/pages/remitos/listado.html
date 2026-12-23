@@ -2,7 +2,7 @@
    /api/v1/remitos (Principio 1). #}
 {% extends "base.html" %}
 
-{% from "pages/remitos/_cierre.html" import modal_cierre %}
+{% from "pages/remitos/_cierre.html" import modal_cierre, modal_revision %}
 {% from "components/icons.html" import icono %}
 {% from "components/combobox.html" import combobox %}
 {% from "components/botones.html" import accion, acciones %}
@@ -124,8 +124,8 @@
                                ya está, y la diferencia hay que mirarla. #}
                             <td class="px-4 py-3 align-middle whitespace-nowrap">
                                 <span class="text-sm font-medium"
-                                      :class="colorEstado(r.estado)"
-                                      x-text="etiquetaEstado(r.estado)"></span>
+                                      :class="colorDe(r)"
+                                      x-text="etiquetaDe(r)"></span>
                             </td>
 
                             <td class="px-4 py-3 align-middle whitespace-nowrap text-sm text-texto-muted"
@@ -164,6 +164,11 @@
                                     {{ accion('borrar', texto='Cancelar',
                                               atributos='x-show="[\'pendiente\',\'en_camino\'].includes(r.estado)" x-cloak
                                                          @click="abrirCierre(r, \'cancelar\')"') }}
+                                    {% endif %}
+                                    {% if puede_revisar %}
+                                    {{ accion('check', texto='Revisar',
+                                              atributos='x-show="r.a_revisar" x-cloak
+                                                         @click="abrirRevision(r)"') }}
                                     {% endif %}
                                     {{ accion('ver', texto='PDF',
                                               atributos='x-show="r.pdf_url" x-cloak
@@ -428,6 +433,31 @@
                     </tbody>
                 </table>
 
+                {# Recibido con diferencia: si está a revisar, o qué se revisó. #}
+                <div x-show="detalle.remito?.estado === 'con_diferencia'" x-cloak
+                     class="mt-4 p-3 rounded-input text-sm"
+                     :class="detalle.remito?.a_revisar ? 'bg-danger/10' : 'bg-surface-alt'">
+                    <template x-if="detalle.remito?.a_revisar">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <span class="font-semibold text-danger">Con diferencia: a revisar por el stock central.</span>
+                            {% if puede_revisar %}
+                            <button type="button" @click="abrirRevision(detalle.remito)"
+                                    class="h-boton px-4 rounded-input bg-primary text-white text-sm
+                                           font-medium hover:bg-primary-hover">
+                                Marcar revisado
+                            </button>
+                            {% endif %}
+                        </div>
+                    </template>
+                    <template x-if="detalle.remito && !detalle.remito.a_revisar">
+                        <p class="whitespace-pre-line">
+                            <span class="font-semibold"
+                                  x-text="'Revisado por ' + (detalle.remito.usuario_revision_nombre || '—') + ': '"></span>
+                            <span x-text="detalle.remito.nota_revision"></span>
+                        </p>
+                    </template>
+                </div>
+
                 {# Cancelado o rechazado: por qué. #}
                 <p x-show="detalle.remito?.motivo_cierre" x-cloak
                    class="mt-4 p-3 rounded-input bg-danger/10 text-sm whitespace-pre-line">
@@ -455,6 +485,11 @@
     {% if puede_remitir or puede_recibir %}
     {# ---------- Modal: cancelar o rechazar, con el motivo ---------- #}
     {{ modal_cierre() }}
+    {% endif %}
+
+    {% if puede_revisar %}
+    {# ---------- Modal: revisar una diferencia, con la nota ---------- #}
+    {{ modal_revision() }}
     {% endif %}
 
     {% if puede_recibir %}

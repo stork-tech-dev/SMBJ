@@ -51,6 +51,9 @@ class TipoNotificacion(str, enum.Enum):
     # El efectivo inicial de un turno no coincide con lo contado al cerrar el
     # anterior: faltante o sobrante entre un turno y otro.
     DIFERENCIA_APERTURA = "diferencia_apertura"
+    # Un remito se recibió con diferencia entre lo mandado y lo recibido:
+    # le avisa al stock central (Distribución) y a la Cuenta Maestra.
+    DIFERENCIA_REMITO = "diferencia_remito"
 
 
 class Turno(Base):
@@ -330,8 +333,9 @@ class GiftCardVirtualUso(Base):
 
 class Notificacion(Base):
     """
-    Notificaciones para usuarios Dueño.
-    Se genera una fila por cada Dueño cuando el arqueo tiene diferencia != 0.
+    La campanita del header: una fila por destinatario. Las diferencias de
+    caja le llegan al Dueño y a la Cuenta Maestra; los remitos recibidos con
+    diferencia, a Distribución y a la Cuenta Maestra (`ROLES_AVISO_*`).
     """
     __tablename__ = "notificaciones"
 

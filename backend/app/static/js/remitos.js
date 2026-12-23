@@ -19,6 +19,8 @@ const ESTADOS = [
     { id: 'en_camino', etiqueta: 'En camino' },
     { id: 'confirmado', etiqueta: 'Confirmado' },
     { id: 'con_diferencia', etiqueta: 'Con diferencia' },
+    // No es un estado guardado: con diferencia y todavía sin revisar.
+    { id: 'a_revisar', etiqueta: 'Con diferencia: a revisar' },
     { id: 'cancelado', etiqueta: 'Cancelado' },
     { id: 'rechazado', etiqueta: 'Rechazado' },
 ];
@@ -49,6 +51,8 @@ function abmRemitos({ puntoFijo = null } = {}) {
 
         // Cancelar o rechazar, con el motivo (obligatorio).
         cierre: { abierto: false, guardando: false, accion: 'cancelar', remito: null, motivo: '' },
+        // Marcar revisada una diferencia, con la nota de qué pasó.
+        revision: { abierto: false, guardando: false, remito: null, nota: '' },
 
         recepcion: {
             abierto: false, guardando: false, remito: null,
@@ -67,6 +71,22 @@ function abmRemitos({ puntoFijo = null } = {}) {
 
         etiquetaEstado(estado) {
             return ESTADOS.find((e) => e.id === estado)?.etiqueta || estado;
+        },
+
+        /* La etiqueta de un remito: uno con diferencia dice si todavía está
+           "a revisar" o si el stock central ya lo revisó. */
+        etiquetaDe(r) {
+            if (!r) return '';
+            if (r.a_revisar) return 'Con diferencia: a revisar';
+            if (r.estado === 'con_diferencia') return 'Con diferencia (revisado)';
+            return this.etiquetaEstado(r.estado);
+        },
+
+        colorDe(r) {
+            if (!r) return '';
+            // Revisado: ya no pide que nadie lo mire.
+            if (r.estado === 'con_diferencia' && !r.a_revisar) return 'text-texto-muted';
+            return this.colorEstado(r.estado);
         },
 
         /**
@@ -109,8 +129,11 @@ function abmRemitos({ puntoFijo = null } = {}) {
                 { clave: 'recibido', etiqueta: 'Recibido', hecho: recibido,
                   cuando: r.fecha_recepcion ? this.fecha(r.fecha_recepcion) : '' },
                 { clave: 'cierre',
-                  etiqueta: r.estado === 'con_diferencia' ? 'Con diferencia' : 'Conforme',
-                  hecho: recibido, cuando: '' },
+                  etiqueta: r.estado === 'con_diferencia'
+                      ? (r.a_revisar ? 'Con diferencia: a revisar' : 'Diferencia revisada')
+                      : 'Conforme',
+                  hecho: recibido,
+                  cuando: r.fecha_revision ? this.fecha(r.fecha_revision) : '' },
             ];
         },
 
@@ -358,6 +381,35 @@ function abmRemitos({ puntoFijo = null } = {}) {
                 window.toast(e.message, 'error');
             } finally {
                 c.guardando = false;
+            }
+        },
+
+        /* --- Revisar una diferencia (stock central) --- */
+
+        abrirRevision(remito) {
+            this.revision = { abierto: true, guardando: false, remito, nota: '' };
+        },
+
+        async guardarRevision() {
+            const rv = this.revision;
+            if (!rv.nota.trim()) {
+                window.toast('Escribí qué pasó con la diferencia', 'error');
+                return;
+            }
+            rv.guardando = true;
+            try {
+                const r = await window.pedir(`/api/v1/remitos/${rv.remito.id}/revisar`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ nota: rv.nota.trim() }),
+                });
+                window.toast(`${r.numero}: diferencia revisada`, 'exito');
+                rv.abierto = false;
+                if (this.detalle.remito?.id === r.id) this.detalle.remito = r;
+                this.cargar();
+            } catch (e) {
+                window.toast(e.message, 'error');
+            } finally {
+                rv.guardando = false;
             }
         },
 

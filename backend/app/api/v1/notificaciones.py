@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permisos import Modulo, requiere_permiso
+from app.core.permisos import requiere_campana
 from app.models.turno import Notificacion
 from app.schemas.notificaciones import ContadorNotificaciones, NotificacionResponse
 
@@ -30,7 +30,7 @@ def _respuesta(n: Notificacion) -> NotificacionResponse:
 @router.get("", response_model=list[NotificacionResponse])
 def listar_notificaciones(
     solo_no_leidas: bool = False,
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_campana),
     db: Session = Depends(get_db),
 ):
     """Lista las notificaciones del usuario autenticado."""
@@ -46,7 +46,7 @@ def listar_notificaciones(
 
 @router.get("/contador", response_model=ContadorNotificaciones)
 def contador(
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_campana),
     db: Session = Depends(get_db),
 ):
     """Cuántas notificaciones sin leer tiene el usuario: el número de la campanita."""
@@ -61,7 +61,7 @@ def contador(
 @router.patch("/{notificacion_id}/leer", response_model=NotificacionResponse)
 def marcar_leida(
     notificacion_id: int,
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_campana),
     db: Session = Depends(get_db),
 ):
     """Marca una notificación como leída. Solo el propietario puede hacerlo."""
@@ -81,7 +81,7 @@ def marcar_leida(
 
 @router.patch("/leer-todas", status_code=status.HTTP_204_NO_CONTENT)
 def marcar_todas_leidas(
-    usuario=Depends(requiere_permiso(Modulo.CAJA, "ver")),
+    usuario=Depends(requiere_campana),
     db: Session = Depends(get_db),
 ):
     """Marca todas las notificaciones no leídas del usuario como leídas."""

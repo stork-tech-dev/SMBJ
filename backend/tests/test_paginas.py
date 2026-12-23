@@ -2434,6 +2434,8 @@ def test_el_remito_muestra_cada_accion_en_su_estado(client, crear_usuario):
     assert "abrirCierre(r, 'cancelar')" in html
     assert "puedeRechazar(r)" in html                  # rechazar: el depósito, despachado
     assert "abrirCierre(r, 'rechazar')" in html
+    assert 'x-show="r.a_revisar"' in html              # revisar una diferencia
+    assert "Marcar revisado" in html
     assert 'x-show="r.pdf_url"' in html                # reimprimir
 
 

@@ -161,8 +161,8 @@
                        x-text="fecha(r.fecha_recepcion || r.fecha_cierre || r.fecha_envio)"></p>
                 </div>
                 <span class="shrink-0 text-xs font-semibold"
-                      :class="colorEstado(r.estado)"
-                      x-text="etiquetaEstado(r.estado)"></span>
+                      :class="colorDe(r)"
+                      x-text="etiquetaDe(r)"></span>
             </button>
         </template>
     </section>
@@ -203,8 +203,8 @@
                         <p class="text-lg font-semibold text-texto"
                            x-text="detalle.remito.numero"></p>
                         <span class="text-sm font-semibold"
-                              :class="colorEstado(detalle.remito.estado)"
-                              x-text="etiquetaEstado(detalle.remito.estado)"></span>
+                              :class="colorDe(detalle.remito)"
+                              x-text="etiquetaDe(detalle.remito)"></span>
                     </div>
 
                     <p class="text-sm text-texto-muted mb-1">
@@ -216,6 +216,14 @@
                         <span x-text="detalle.remito.destino?.nombre"></span>
                     </p>
 
+                    {# Recibido con diferencia: a revisar, o qué revisó el stock central. #}
+                    <p x-show="detalle.remito.estado === 'con_diferencia'" x-cloak
+                       class="mb-4 p-3 rounded-input text-sm"
+                       :class="detalle.remito.a_revisar ? 'bg-danger/10' : 'bg-surface-alt'"
+                       x-text="detalle.remito.a_revisar
+                               ? 'Con diferencia: a revisar por el stock central.'
+                               : 'Revisado por ' + (detalle.remito.usuario_revision_nombre || '—') + ': '
+                                 + (detalle.remito.nota_revision || '')"></p>
                     {# Cancelado o rechazado: quién y por qué. #}
                     <p x-show="detalle.remito.motivo_cierre" x-cloak
                        class="mb-4 p-3 rounded-input bg-danger/10 text-sm">
