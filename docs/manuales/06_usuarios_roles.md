@@ -205,6 +205,8 @@ El rol nuevo arranca **sin ningún permiso**. Hay que configurarlos antes de asi
 - **Las pantallas tampoco se abren sin permiso.** Quien escribe la dirección de una pantalla que no le corresponde vuelve al inicio con el aviso *"No tenés permiso para entrar a esta pantalla"*.
 - **El rol Vendedor solo usa la versión de celular**: inicio, venta, consulta de stock, anulaciones, caja, señas, remitos, cambios y cierre de turno. Aunque tenga permiso de ver ventas, productos o stock (lo necesita para que el celular funcione), no entra a las pantallas de escritorio como Reportes, el listado de Productos o los resúmenes de ventas: vuelve a su inicio con el aviso. Lo mismo vale si alguien pide los datos directo al sistema (por ejemplo, el listado completo de clientes): al perfil Vendedor solo le responde lo que usa el celular, como el buscador de clientes al cobrar.
 - **Cerrar una auditoría de inventario** pide **"Aprobación de auditoría de inventario"**, aparte de contar.
+- **Marcar revisado un remito recibido con diferencia** pide **"Revisión de diferencias de remitos"**. Lo tienen de entrada Dueño y Distribución.
+- **La campanita de notificaciones** la tienen el Dueño, Distribución y la Cuenta Maestra. Al Dueño y a la Cuenta Maestra les llegan las diferencias de caja; a Distribución y a la Cuenta Maestra, los remitos recibidos con diferencia. No se configura desde los permisos: va con el rol.
 - Los **reportes** se habilitan con **"Reportes: ver"**. Ya no hay casillas por reporte suelto: no las controlaba nadie.
 
 ### Desactivar un rol

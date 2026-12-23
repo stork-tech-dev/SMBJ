@@ -185,7 +185,17 @@ Un remito armado queda en estado **"Pendiente"** hasta que se despacha (la merca
 5. Agregá notas si hay observaciones.
 6. Hacé clic en **"Confirmar recepción"**.
 
-Si las cantidades recibidas difieren de las enviadas, el estado queda en **"Con diferencia"** y se notifica al responsable.
+Si las cantidades recibidas difieren de las enviadas, el remito queda **"Con diferencia: a revisar"** y les llega un aviso (la **campanita** de notificaciones) al stock central (usuarios con rol Distribución) y a la Cuenta Maestra. El aviso dice el número del remito, de qué local a cuál, quién lo recibió y, por cada producto con diferencia, cuánto se mandó y cuánto llegó.
+
+#### Revisar una diferencia (stock central)
+
+Un remito con diferencia sigue figurando **"a revisar"** hasta que alguien del stock central lo revisa. Para encontrarlos, filtrá el listado por **"Con diferencia: a revisar"**.
+
+1. Hacé clic en **"Revisar"** en ese remito (o abrí el detalle y tocá **"Marcar revisado"**).
+2. Escribí **qué pasó** con la diferencia (es obligatorio). Por ejemplo: *"faltaron 2, quedaron en el depósito y van en el próximo envío"*.
+3. Confirmá con **"Marcar revisado"**.
+
+El remito pasa a **"Con diferencia (revisado)"**, y el detalle muestra quién lo revisó y la nota. Revisar **no mueve stock**: la recepción ya dejó cada local con lo que realmente tiene. Hace falta el permiso **"Revisión de diferencias de remitos"** (lo tienen de entrada Dueño y Distribución).
 
 #### Cancelar un envío (origen)
 
@@ -240,4 +250,4 @@ Sí, los remitos funcionan entre cualquier par de locales, incluido el Centro de
 Sí, al cerrarla: el stock de cada código contado queda igual a lo contado. Por eso el cierre lo hace quien tiene el permiso de **Aprobación de auditoría de inventario**, y no quien contó.
 
 **¿Qué significa "Con diferencia" en un remito?**
-Que la cantidad recibida no coincide con la enviada. Queda registrado para revisión del dueño o supervisor.
+Que la cantidad recibida no coincide con la enviada. Le llega un aviso al stock central y a la Cuenta Maestra, y el remito queda **"a revisar"** hasta que alguien del stock central lo marca revisado con una nota de qué pasó (ver "Revisar una diferencia").
