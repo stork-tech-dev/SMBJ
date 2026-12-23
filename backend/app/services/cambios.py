@@ -392,6 +392,16 @@ def _valuar_promociones(
     una de promo hereda esa promoción (`_promo_de`) y se valúa igual; la
     nueva que la reemplaza la hereda a su vez (`_pasar_promo`). El tope por
     ticket es solo de las unidades de una venta.
+
+    LÍMITE CONOCIDO (decisión de Sergio, 2026-12-23: documentarlo por ahora):
+    una unidad que viene de un cambio anterior no apunta a la venta de su
+    promo ni guarda cuánto se pagó por ella, así que el tope no la cuenta.
+    En un 2x1 de $40.000 + $12.000 (pagó $40.000), devolver las dos y
+    llevarse una sola de $52.000 de la promo reconoce $40.000 (tope); pero
+    cambiar primero las dos por las mismas y después esas dos por la de
+    $52.000 reconoce $46.000 (100% + 50%). Cerrarlo: guardar en
+    `CambioItemNuevo` la venta de origen de la promo y lo pagado, y agrupar
+    el tope por esa venta contando también las unidades heredadas.
     """
     de_promo = [
         d for d in cambio.items_devueltos
