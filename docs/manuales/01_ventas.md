@@ -277,6 +277,7 @@ Reglas:
   - Si devuelve varios productos de la promoción, cada uno se empareja **uno a uno** con lo que se lleva: el devuelto más caro con el producto nuevo más caro que estaba en la promo, y así. Los que no tienen pareja valen el 50%, el 66% o lo que pagó.
   - Si devuelve **todos** los productos de la promoción y se lleva **menos** productos de los que devolvió, se le reconoce como máximo **lo que pagó**. *Ejemplo:* devuelve los dos del 2x1 de arriba y se lleva uno solo de $52.000: se le reconocen $40.000 y paga $12.000.
   - Lo que se lleva se cobra a **precio de lista**, sin las promociones que haya ese día.
+  - **La promoción pasa a lo que se lleva.** Si cambia un producto de la promoción por otro de la misma promo (o por el mismo producto), el nuevo queda con esa promoción. Si más adelante lo vuelve a cambiar, se valúa con las mismas reglas: por algo de la promo vale completo; por otra cosa, vale con el descuento de la promo. *Ejemplo:* la joya de $12.000 del 2x1 cambiada directo por una de $15.000 fuera de la promo paga $9.000. Si primero la cambia por una de $15.000 de la promo (paga $3.000) y después esa por la de afuera, paga $6.000 más: en total, los mismos $9.000.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
 #### Cambio por el mismo producto: no paga el aumento
