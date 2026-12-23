@@ -204,6 +204,8 @@ Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños 
 
 Permite que un cliente devuelva uno o varios productos y se lleve otros distintos, calculando automáticamente cuánto hay que cobrarle o reconocerle de diferencia. Se accede desde la tarjeta o el menú **"Cambios"**, tanto en el celular del local como en la computadora.
 
+El cliente puede hacer el cambio en **cualquier local**, aunque haya comprado en otro. El cambio queda en el local donde se hace: desde el celular de un local, la vendedora solo ve, confirma o cancela los cambios de ese local.
+
 ### Los tres tipos de cambio
 
 | Tipo | Cuándo se usa | Qué hace falta |

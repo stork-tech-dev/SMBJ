@@ -216,4 +216,4 @@ No. El arqueo solo registra las diferencias de caja. No modifica ningún otro da
 Porque no hay ningún usuario activo habilitado como autorizador, o porque tu usuario no tiene permiso de Ventas para crear. Pedile a la Cuenta Maestra que habilite al menos a una persona (manual de Usuarios y Roles) o que revise tus permisos.
 
 **¿Puedo ver el arqueo de otro local?**
-Solo si tenés permiso de supervisor o superior. Las vendedoras solo ven el turno de su propio local.
+Solo si tenés permiso de supervisor o superior. Las vendedoras solo ven y cierran el turno de su propio local: desde el celular de un local no se puede ver ni cerrar la caja de otro, aunque se cambie la dirección de la página.
