@@ -221,8 +221,10 @@ El cliente puede hacer el cambio en **cualquier local**, aunque haya comprado en
 1. Elegí el **tipo de cambio**.
 2. Si es común o gift card: ingresá el **código de cambio** del ticket.
    Si es por falla: elegí de la lista quién **autoriza** el cambio (ver más abajo quién puede aparecer ahí).
-3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre. En el celular también podés leer la etiqueta con el **ícono de la cámara**. Si un producto entró en una promoción de esa compra, aparece con una marca (**2x1**, **3x2** o **Promo %**): su valor final depende de lo que se lleve el cliente (ver más abajo).
-4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma.
+3. Indicá qué producto(s) devuelve el cliente, buscándolos por código o nombre, y tocá **"Agregar"** en el que corresponde. En el celular también podés leer la etiqueta con el **ícono de la cámara**.
+   - Cada resultado muestra el **nombre completo** con la variante (por ejemplo "Solitario — Talle 12"), la **foto**, el código, el precio y el **stock en el local**. Se ven de a 10: si hay más, tocá **"Ver más resultados"**.
+   - Si te equivocaste de producto, tocá el **tacho** al lado para quitarlo. Mientras el cambio no se confirmó, se puede quitar cualquier producto, en lo que devuelve y en lo que se lleva. Si un producto entró en una promoción de esa compra, aparece con una marca (**2x1**, **3x2** o **Promo %**): su valor final depende de lo que se lleve el cliente (ver más abajo).
+4. Indicá qué producto(s) nuevo(s) se lleva, de la misma forma: buscalo, tocá **"Agregar"**, y si te equivocaste, quitalo con el **tacho**. La diferencia se actualiza en el momento.
    - Si un producto no tiene stock en el local, el sistema pregunta **"¿Agregar sin stock?"** y te pide que controles que el código sea el del producto que tenés en la mano, igual que en una venta. Si es correcto, tocá **"Agregar igual"**: el cambio se puede confirmar y el stock de ese producto queda en negativo, para que se revise en una auditoría.
 5. El sistema muestra la **diferencia**:
    - Si el cliente se lleva algo más caro, paga la diferencia con el medio de pago que elijas. Esa plata **entra a la caja del turno** por ese medio: aparece en Movimientos de caja y la cuenta el arqueo del cierre. Por eso, para cobrar una diferencia **tiene que haber un turno abierto** en el local.
