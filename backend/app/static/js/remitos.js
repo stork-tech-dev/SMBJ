@@ -252,9 +252,13 @@ function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = f
             const texto = (this.alta.codigo || '').trim();
             if (!texto || !this.alta.punto_venta_origen_id) return;
 
-            const variante = await this.buscarVariante(texto);
+            const { variante, total } = await this.buscarVariante(texto);
             if (!variante) {
-                window.toast(`No hay un único artículo con "${texto}"`, 'error');
+                // Ninguno: "Este código es de Soleil" o "…no corresponde a
+                // ningún producto". Más de uno: hay que ser más preciso.
+                window.toast(total === 0
+                    ? await window.mensajeCodigoNoEncontrado(texto)
+                    : `No hay un único artículo con "${texto}"`, 'error');
                 return;
             }
 
@@ -288,9 +292,9 @@ function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = f
             const resp = await fetch('/api/v1/productos/variantes?' + params, {
                 credentials: 'same-origin',
             });
-            if (!resp.ok) return null;
+            if (!resp.ok) return { variante: null, total: null };
             const datos = await resp.json();
-            return datos.total === 1 ? datos.resultados[0] : null;
+            return { variante: datos.total === 1 ? datos.resultados[0] : null, total: datos.total };
         },
 
         /** Cuánto hay de esa variante en el origen elegido. */

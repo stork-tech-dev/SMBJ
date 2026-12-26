@@ -16,11 +16,12 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permisos import Modulo, requiere_permiso
+from app.core.permisos import Modulo, get_current_user, requiere_permiso
 from app.core.utils import ip_de_request
 from app.models.proveedor import Proveedor
 from app.schemas.comunes import RespuestaPaginada
 from app.schemas.productos import (
+    CodigoNoEncontradoResponse,
     FotoResponse,
     PrecioPreview,
     ProductoCrear,
@@ -154,6 +155,31 @@ def similares(
         categoria_id=categoria_id,
         proveedor_id=proveedor_id,
     )
+
+
+@router.get(
+    "/codigo-no-encontrado",
+    response_model=CodigoNoEncontradoResponse,
+    summary="De qué marca es un código que no se encontró",
+)
+def codigo_no_encontrado(
+    codigo: str = Query(min_length=1, max_length=50),
+    db: Session = Depends(get_db),
+    _=Depends(get_current_user),
+):
+    """
+    Para las pantallas que buscan por texto y no encuentran nada (el cambio,
+    la consulta de stock, el remito): si el formato es el de la otra marca,
+    "Este código es de Soleil" (o de Mallorca); si no, "Ese código no
+    corresponde a ningún producto".
+
+    Solo pide la sesión: no devuelve datos de la base, solo lo que se deduce
+    del texto recibido y la marca de este sistema, y lo usan pantallas con
+    permisos distintos (vender, cambiar, armar remitos).
+
+    Va declarado ANTES de `/{producto_id}`.
+    """
+    return servicio.codigo_no_encontrado(db, codigo)
 
 
 @router.post(

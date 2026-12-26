@@ -317,3 +317,12 @@ class VarianteListadoResponse(BaseModel):
     tiene_sku_proveedor_propio: bool
     foto_url: str | None = None
     producto: ProductoResumen
+
+
+class CodigoNoEncontradoResponse(BaseModel):
+    """De qué marca es, por su formato, un código que no se encontró."""
+
+    # 'S' (Soleil), 'M' (Mallorca) o None: un código viejo (solo números) o
+    # que no es de ninguna marca.
+    empresa: str | None
+    mensaje: str

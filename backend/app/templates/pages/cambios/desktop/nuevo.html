@@ -181,9 +181,8 @@
             </div>
 
             {{ resultados_busqueda('scan.resultados', 'agregarDevuelto(r)', 'scan.total', 'verMas()', 'enviando') }}
-            <p x-show="scan.sinResultados" class="text-sm text-danger">
-                No se encontró ninguna variante con ese código.
-            </p>
+            <p x-show="scan.sinResultados" class="text-sm text-danger"
+               x-text="scan.mensajeSinResultados"></p>
         </div>
 
         {# Panel derecho: lista de devueltos #}
@@ -255,9 +254,8 @@
             </div>
 
             {{ resultados_busqueda('scan.resultados', 'agregarNuevoConControl(r)', 'scan.total', 'verMas()', 'enviando') }}
-            <p x-show="scan.sinResultados" class="text-sm text-danger">
-                No se encontró ninguna variante con ese código.
-            </p>
+            <p x-show="scan.sinResultados" class="text-sm text-danger"
+               x-text="scan.mensajeSinResultados"></p>
         </div>
 
         {# Panel derecho: lista de nuevos #}

@@ -273,3 +273,53 @@ def armar_codigo_completo(letra_empresa: str, sku: str, sufijo: str | None) -> s
         )
 
     return f"{prefijo}{sufijo_limpio}"
+
+
+# ============================================================================
+# DE QUÉ MARCA ES UN CÓDIGO (por su formato)
+# ============================================================================
+
+NOMBRE_EMPRESA = {"S": "Soleil", "M": "Mallorca"}
+
+MENSAJE_CODIGO_GENERICO = "Ese código no corresponde a ningún producto"
+
+# Formato NUEVO de la etiqueta de cada marca: SKU + sufijo de variante
+# opcional + verificador. Los dos no se pisan: Soleil lleva letra en la
+# tercera posición y Mallorca, dígito. Los códigos viejos (migrados, solo
+# números) y los legados (`SAB123R`, más largos) no entran en ninguno: no se
+# distinguen por marca.
+_ETIQUETA_POR_EMPRESA = {
+    "S": re.compile(rf"[{_LETRAS_SKU}]{{3}}[0-9][{_SUFIJOS}]?[0-9X]"),
+    "M": re.compile(rf"[{_LETRAS_SKU}]{{2}}(?!00)[0-9]{{2}}[{_SUFIJOS}]?[0-9X]"),
+}
+
+
+def empresa_por_formato(codigo: str) -> str | None:
+    """
+    'S' o 'M' si el código tiene el formato nuevo de esa marca y su dígito
+    verificador valida; None si no (un número viejo, un error de tipeo, un
+    código de barras cualquiera).
+
+    Exigir el verificador evita decir "es de Soleil" por un tipeo que por
+    casualidad tiene tres letras y un número.
+    """
+    texto = (codigo or "").strip().upper()
+    if not codigo_es_valido(texto):
+        return None
+    for letra, patron in _ETIQUETA_POR_EMPRESA.items():
+        if patron.fullmatch(texto):
+            return letra
+    return None
+
+
+def mensaje_codigo_no_encontrado(codigo: str, letra_propia: str) -> str:
+    """
+    Qué decir cuando un código no se encuentra: si por el formato es de la
+    otra marca, "Este código es de Soleil" (o de Mallorca); si no, el
+    mensaje genérico. Un código con el formato propio que no existe también
+    recibe el genérico.
+    """
+    empresa = empresa_por_formato(codigo)
+    if empresa is not None and empresa != (letra_propia or "").strip().upper():
+        return f"Este código es de {NOMBRE_EMPRESA[empresa]}"
+    return MENSAJE_CODIGO_GENERICO

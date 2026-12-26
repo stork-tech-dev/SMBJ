@@ -2971,3 +2971,12 @@ def test_el_dolar_pide_confirmar_los_saltos_y_avisa_los_que_quedan_afuera(client
 
     js = client.get("/static/js/dolar_masivo.js").text
     assert "confirmar_salto" in js and "salto_dolar" in js
+
+
+def test_las_busquedas_del_celular_dicen_si_el_codigo_es_de_la_otra_marca(client, crear_usuario):
+    """El cambio y la consulta de stock muestran el mensaje del backend, no uno fijo."""
+    _sesion_maestra(client, crear_usuario)
+    app_js = client.get("/static/js/app.js").text
+    assert "/api/v1/productos/codigo-no-encontrado" in app_js
+    assert "mensajeSinResultados" in client.get("/static/js/ventas_mobile.js").text
+    assert "mensajeCodigoNoEncontrado" in client.get("/static/js/remitos.js").text

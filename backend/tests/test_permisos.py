@@ -199,6 +199,10 @@ _API_SIN_PERMISO = {
     "/api/v1/auth/cambiar-password",
     "/api/v1/auth/me",
     "/api/v1/dispositivos/me",
+    # De qué marca es un código no encontrado: se deduce del texto y de la
+    # marca del sistema, sin datos de la base. Lo usan pantallas con permisos
+    # distintos (venta, cambio, consulta de stock, remito).
+    "/api/v1/productos/codigo-no-encontrado",
 }
 
 # Pantallas sin permiso propio: el login, el cambio de contraseña, el inicio

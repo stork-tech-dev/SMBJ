@@ -227,9 +227,9 @@
     </template>
 
     <p x-show="!filas.length && !cargando" x-cloak
-       class="mt-16 text-center text-sm text-texto-disabled">
-        Buscá por código, SKU o descripción.
-    </p>
+       class="mt-16 text-center text-sm"
+       :class="mensajeSinResultados ? 'text-danger' : 'text-texto-disabled'"
+       x-text="mensajeSinResultados || 'Buscá por código, SKU o descripción.'"></p>
 
     <button type="button" @click="verMas()" x-show="filas.length < total" x-cloak
             class="mt-6 w-full h-boton rounded-input border border-borde text-sm

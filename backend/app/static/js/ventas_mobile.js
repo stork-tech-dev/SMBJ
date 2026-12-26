@@ -764,6 +764,9 @@ function consultaStockMobile(puntoDeVentaId, puedeVender = false) {
         cargando: false,
         todosLosLocales: false,
         filtros: { busqueda: '' },
+        // Se buscó un texto y no apareció nada: "Este código es de Soleil" o
+        // "Ese código no corresponde a ningún producto".
+        mensajeSinResultados: '',
 
         // Filtro por categoría, elegida nivel por nivel (Categoría →
         // Material → Subcategoría). Filtra por la rama del último nivel
@@ -925,6 +928,9 @@ function consultaStockMobile(puntoDeVentaId, puedeVender = false) {
                 // paginación con números.
                 this.filas = this.pagina === 1 ? datos.resultados : [...this.filas, ...datos.resultados];
                 this.total = datos.total;
+                const texto = (this.filtros.busqueda || '').trim();
+                this.mensajeSinResultados = texto && datos.total === 0
+                    ? await window.mensajeCodigoNoEncontrado(texto) : '';
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {

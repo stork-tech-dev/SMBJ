@@ -384,7 +384,11 @@ def buscar_variante(db: Session, codigo: str) -> Variante:
         .first()
     )
     if variante is None:
-        raise NoEncontrado(f"No hay ningún producto con el código {texto}")
+        # "Este código es de Soleil / Mallorca" si por el formato es de la
+        # otra marca; si no, "Ese código no corresponde a ningún producto".
+        from app.services.productos import codigo_no_encontrado
+
+        raise NoEncontrado(codigo_no_encontrado(db, texto)["mensaje"])
     return variante
 
 

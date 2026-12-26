@@ -106,12 +106,32 @@ window.planEnUnPago = function (medios, medioId) {
     return medio && medio.planes && medio.planes.length ? medio.planes[0].id : null;
 };
 
+/**
+ * Qué decir de un código que no se encontró: "Este código es de Soleil"
+ * (o de Mallorca) si por el formato es de la otra marca, o "Ese código no
+ * corresponde a ningún producto". La regla vive en el backend; si la
+ * consulta falla, el mensaje genérico.
+ */
+window.MENSAJE_CODIGO_GENERICO = 'Ese código no corresponde a ningún producto';
+window.mensajeCodigoNoEncontrado = async function (codigo) {
+    try {
+        const r = await window.pedir(
+            `/api/v1/productos/codigo-no-encontrado?codigo=${encodeURIComponent(codigo)}`
+        );
+        return r.mensaje;
+    } catch (e) {
+        return window.MENSAJE_CODIGO_GENERICO;
+    }
+};
+
 // Búsqueda de productos de la pantalla del cambio (celular y computadora):
 // se mezcla en el componente Alpine, que tiene que tener `cambioId`. Trae de
 // a 10 con el stock del local del cambio; `verMas()` suma la página
 // siguiente. Ver `pages/cambios/_productos.html`.
 window.busquedaProductosCambio = function () {
-    const VACIA = () => ({ codigo: '', resultados: [], sinResultados: false, total: 0, pagina: 1 });
+    const VACIA = () => ({
+        codigo: '', resultados: [], sinResultados: false, mensajeSinResultados: '', total: 0, pagina: 1,
+    });
     return {
         scan: VACIA(),
 
@@ -139,6 +159,10 @@ window.busquedaProductosCambio = function () {
                 this.scan.resultados = pagina === 1
                     ? datos.resultados : [...this.scan.resultados, ...datos.resultados];
                 this.scan.sinResultados = datos.total === 0;
+                // "Este código es de Soleil" o "…no corresponde a ningún producto".
+                if (this.scan.sinResultados) {
+                    this.scan.mensajeSinResultados = await window.mensajeCodigoNoEncontrado(this.scan.codigo);
+                }
             } catch (e) {
                 window.toast(e.message, 'error');
             }

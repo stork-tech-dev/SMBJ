@@ -28,6 +28,8 @@ from app.core.codigos import (
     digito_verificador,
     es_sku_migrado,
 )
+from app.core.codigos import mensaje_codigo_no_encontrado as _mensaje_codigo
+from app.core.codigos import empresa_por_formato
 from app.core.permisos import ROL_CUENTA_MAESTRA
 from app.core.utils import (
     ahora_db,
@@ -347,6 +349,19 @@ def _siguiente_sku(db: Session) -> str:
         return codificar_sku(int(correlativo), _letra_empresa(db))
     except CodigoInvalido as exc:
         raise ReglaDeNegocio(str(exc)) from exc
+
+
+def codigo_no_encontrado(db: Session, codigo: str) -> dict:
+    """
+    Qué decir de un código que no se encontró: de qué marca es por su
+    formato (`empresa`, 'S' / 'M' / None) y el mensaje para la pantalla.
+    Si es de la otra marca, "Este código es de Soleil" (o de Mallorca); si
+    no, el genérico. Ver `core/codigos.mensaje_codigo_no_encontrado`.
+    """
+    return {
+        "empresa": empresa_por_formato(codigo),
+        "mensaje": _mensaje_codigo(codigo, _letra_empresa(db)),
+    }
 
 
 def _letra_empresa(db: Session) -> str:

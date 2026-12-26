@@ -130,3 +130,54 @@ def test_cambiar_la_letra_cambia_la_marca(client, crear_usuario, configurar_letr
 
     configurar_letra("M")
     assert LOGO_MALLORCA in client.get("/").text
+
+
+# ============================================================================
+# Código de la otra marca: "Este código es de Soleil / Mallorca"
+# ============================================================================
+
+
+def _etiqueta(letra: str, n: int = 5) -> str:
+    from app.core.codigos import armar_codigo_completo, codificar_sku, digito_verificador
+
+    codigo = armar_codigo_completo(letra, codificar_sku(n, letra), None)
+    return codigo + digito_verificador(codigo)
+
+
+@pytest.fixture
+def sesion(client, db, crear_usuario):
+    crear_usuario("admin", ROL_CUENTA_MAESTRA)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    return client
+
+
+@pytest.mark.parametrize("propia, ajena, nombre", [("S", "M", "Mallorca"), ("M", "S", "Soleil")])
+def test_leer_un_codigo_de_la_otra_marca_lo_dice(db, sesion, configurar_letra, propia, ajena, nombre):
+    configurar_letra(propia)
+    db.commit()
+
+    resp = sesion.get("/api/v1/productos/codigo-no-encontrado", params={"codigo": _etiqueta(ajena)})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"empresa": ajena, "mensaje": f"Este código es de {nombre}"}
+
+    # El que no es de ninguna marca, o es de la propia y no existe: el genérico.
+    for codigo in ("7791234567890", _etiqueta(propia)):
+        datos = sesion.get("/api/v1/productos/codigo-no-encontrado", params={"codigo": codigo}).json()
+        assert datos["mensaje"] == "Ese código no corresponde a ningún producto"
+
+
+def test_la_busqueda_por_codigo_de_la_venta_avisa_la_otra_marca(db, configurar_letra):
+    from app.services import ventas as servicio_ventas
+    from app.services.roles import NoEncontrado
+
+    configurar_letra("S")
+    with pytest.raises(NoEncontrado, match="Este código es de Mallorca"):
+        servicio_ventas.buscar_variante(db, _etiqueta("M"))
+    with pytest.raises(NoEncontrado, match="Ese código no corresponde a ningún producto"):
+        servicio_ventas.buscar_variante(db, "123456789")
+
+
+def test_el_endpoint_pide_sesion(client):
+    resp = client.get("/api/v1/productos/codigo-no-encontrado", params={"codigo": "AA017"})
+    assert resp.status_code == 401

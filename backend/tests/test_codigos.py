@@ -275,3 +275,53 @@ def test_el_precio_redondea_siempre_hacia_arriba(valor, multiplo, esperado):
 def test_un_multiplo_de_cero_no_redondea():
     """Evita la división por cero si la configuración queda mal cargada."""
     assert redondear_hacia_arriba(Decimal("1401"), Decimal("0")) == Decimal("1401")
+
+
+# ============================================================================
+# DE QUÉ MARCA ES UN CÓDIGO (por su formato)
+# ============================================================================
+
+from app.core.codigos import (  # noqa: E402
+    MENSAJE_CODIGO_GENERICO,
+    empresa_por_formato,
+    mensaje_codigo_no_encontrado,
+)
+
+
+def _etiqueta(letra: str, n: int, sufijo: str | None = None) -> str:
+    """El código como lo lee el escáner: código completo + verificador."""
+    codigo = armar_codigo_completo(letra, codificar_sku(n, letra), sufijo)
+    return codigo + digito_verificador(codigo)
+
+
+@pytest.mark.parametrize("letra", ["S", "M"])
+@pytest.mark.parametrize("n", [1, 500, 12345])
+@pytest.mark.parametrize("sufijo", [None, "R", "5"])
+def test_el_formato_nuevo_dice_de_que_marca_es(letra, n, sufijo):
+    assert empresa_por_formato(_etiqueta(letra, n, sufijo)) == letra
+
+
+def test_sin_verificador_valido_no_es_de_ninguna_marca():
+    codigo = _etiqueta("M", 7)
+    roto = codigo[:-1] + ("0" if codigo[-1] != "0" else "1")
+    assert empresa_por_formato(roto) is None
+    assert empresa_por_formato(codigo[:-1]) is None  # sin verificador
+
+
+@pytest.mark.parametrize("codigo", [
+    "00031" + digito_verificador("00031"),     # migrado: un número viejo
+    "SAB123" + digito_verificador("SAB123"),   # legado
+    "7791234567890",                           # código de barras cualquiera
+    "HOLA", "", None,
+])
+def test_los_codigos_viejos_o_ajenos_no_son_de_ninguna_marca(codigo):
+    assert empresa_por_formato(codigo) is None
+
+
+def test_el_mensaje_avisa_la_otra_marca_en_los_dos_sentidos():
+    assert mensaje_codigo_no_encontrado(_etiqueta("M", 3), "S") == "Este código es de Mallorca"
+    assert mensaje_codigo_no_encontrado(_etiqueta("S", 3), "M") == "Este código es de Soleil"
+    # Con el formato propio, o sin marca: el genérico.
+    assert mensaje_codigo_no_encontrado(_etiqueta("S", 3), "S") == MENSAJE_CODIGO_GENERICO
+    assert mensaje_codigo_no_encontrado("123456789", "S") == MENSAJE_CODIGO_GENERICO
+    assert MENSAJE_CODIGO_GENERICO == "Ese código no corresponde a ningún producto"
