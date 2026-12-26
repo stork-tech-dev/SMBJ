@@ -34,7 +34,8 @@
         <th class="{{ c.th }} pl-8">Hora</th>
         <th class="{{ c.th }}">Detalle</th>
         <th class="{{ c.th }}">Medio de pago</th>
-        <th class="{{ c.th }}">Vendedora</th>
+        {# Quién hizo cada movimiento: nombre y apellido. #}
+        <th class="{{ c.th }}">Quién</th>
         <th class="{{ c.th_monto }}">Ingreso</th>
         <th class="{{ c.th_monto }} pr-8">Egreso</th>
     </tr>
@@ -53,6 +54,7 @@
                     <span x-text="rangoTurno(t)"></span>
                     <span class="font-normal text-texto-muted"
                           x-text="'· ' + t.movimientos.length + (t.movimientos.length === 1 ? ' movimiento' : ' movimientos')"></span>
+                    <span class="font-normal text-texto-muted" x-text="'· ' + quienTurno(t)"></span>
                 </button>
             </td>
         </tr>

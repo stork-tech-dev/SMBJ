@@ -26,6 +26,9 @@ class _Turno(BaseModel):
     punto_de_venta_nombre: str
     fecha_apertura: datetime
     fecha_cierre: datetime | None
+    # Nombre y apellido de quien abrió y de quien cerró la caja.
+    usuario_apertura_nombre: str | None = None
+    usuario_cierre_nombre: str | None = None
 
 
 # --- Novedades de caja ---
@@ -104,8 +107,12 @@ class MovimientoCaja(BaseModel):
     # Pago de una venta anulada: se muestra (en rojo) con el importe en
     # `informativo`, porque no suma a la caja.
     anulada: bool = False
-    # Solo en las ventas: el usuario de quien la registró.
+    # Nombre y apellido de quien hizo el movimiento: vendió, cobró la
+    # diferencia del cambio, registró la novedad, el cobro o la seña, o
+    # retiró el efectivo. En la apertura, quien abrió la caja.
     vendedor: str | None = None
+    # Venta anulada: nombre y apellido de quien la anuló.
+    anulada_por: str | None = None
 
 
 class IngresoPorMedio(BaseModel):

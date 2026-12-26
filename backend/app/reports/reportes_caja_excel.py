@@ -13,9 +13,19 @@ def _hora(dt) -> str:
 
 
 def _turno(t: dict) -> str:
-    """"Local HH:MM – HH:MM" (o "en curso") para rotular un turno."""
+    """
+    "Local HH:MM – HH:MM (abrió X, cerró Y)" para rotular un turno, con el
+    nombre y apellido de quien abrió y cerró la caja.
+    """
     hasta = _hora(t["fecha_cierre"]) if t["fecha_cierre"] else "en curso"
-    return f"{t['punto_de_venta_nombre']} {_hora(t['fecha_apertura'])} – {hasta}"
+    quien = ", ".join(filter(None, [
+        f"abrió {t['usuario_apertura_nombre']}" if t.get("usuario_apertura_nombre") else "",
+        f"cerró {t['usuario_cierre_nombre']}" if t.get("usuario_cierre_nombre") else "",
+    ]))
+    return (
+        f"{t['punto_de_venta_nombre']} {_hora(t['fecha_apertura'])} – {hasta}"
+        + (f" ({quien})" if quien else "")
+    )
 
 
 class _Tabla:
@@ -110,7 +120,7 @@ def xls_movimientos(datos: dict) -> bytes:
         t.fila([_turno(turno), "", "Efectivo esperado en caja", "", "",
                 turno["efectivo_esperado"], ""], negrita=True)
     return t.xls("Movimientos de caja",
-                 ["Turno", "Hora", "Detalle", "Medio de pago", "Vendedora", "Ingreso", "Egreso"],
+                 ["Turno", "Hora", "Detalle", "Medio de pago", "Quién", "Ingreso", "Egreso"],
                  montos=[5, 6], anchos=[34, 8, 40, 20, 16, 14, 14])
 
 

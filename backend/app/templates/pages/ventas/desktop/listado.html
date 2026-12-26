@@ -226,6 +226,12 @@
                     <p class="text-sm text-texto-muted"
                        x-text="fecha(detalle.venta?.created_at) + ' · '
                                + (detalle.venta?.cliente?.nombre_completo || 'Sin cliente')"></p>
+                    {# Quién vendió y, si se anuló, quién la anuló: nombre y apellido. #}
+                    <p class="text-sm text-texto-muted" x-show="detalle.venta?.usuario"
+                       x-text="'Vendió ' + (detalle.venta?.usuario?.nombre || '')"></p>
+                    <p class="text-sm font-semibold text-danger" x-show="detalle.venta?.usuario_anulacion" x-cloak
+                       x-text="'Anulada por ' + (detalle.venta?.usuario_anulacion?.nombre || '')
+                               + (detalle.venta?.fecha_anulacion ? ' el ' + fecha(detalle.venta.fecha_anulacion) : '')"></p>
                 </div>
                 <button type="button" @click="detalle.abierto = false" aria-label="Cerrar"
                         class="text-texto-muted hover:text-texto -mt-1">

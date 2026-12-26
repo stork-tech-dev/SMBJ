@@ -18,7 +18,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import and_, case, func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.core.utils import ahora_db
 from app.models.cambio import Cambio, EstadoCambio
@@ -63,7 +63,11 @@ def turnos_del_rango(
     consulta = (
         select(Turno)
         .join(PuntoDeVenta, PuntoDeVenta.id == Turno.punto_de_venta_id)
-        .options(joinedload(Turno.punto_de_venta))
+        .options(
+            joinedload(Turno.punto_de_venta),
+            joinedload(Turno.usuario_apertura),
+            joinedload(Turno.usuario_cierre),
+        )
         .where(func.date(Turno.fecha_apertura).between(desde, hasta))
         .order_by(func.lower(PuntoDeVenta.nombre), Turno.fecha_apertura, Turno.id)
     )
@@ -80,6 +84,10 @@ def _datos_turno(turno: Turno) -> dict:
         "punto_de_venta_nombre": turno.punto_de_venta.nombre,
         "fecha_apertura": turno.fecha_apertura,
         "fecha_cierre": turno.fecha_cierre,
+        # Nombre y apellido (`Usuario.nombre`), no el usuario de login: es lo
+        # que se lee en la caja.
+        "usuario_apertura_nombre": turno.usuario_apertura.nombre,
+        "usuario_cierre_nombre": turno.usuario_cierre.nombre if turno.usuario_cierre else None,
     }
 
 
@@ -264,7 +272,8 @@ def arqueos(db: Session, fecha: date, punto_de_venta_id: int | None = None) -> d
 def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
                 ingreso: Decimal = CERO, egreso: Decimal = CERO,
                 informativo: Decimal = CERO, venta_id: int | None = None,
-                anulada: bool = False, vendedor: str | None = None) -> dict:
+                anulada: bool = False, vendedor: str | None = None,
+                anulada_por: str | None = None) -> dict:
     """
     `informativo` es un importe que se muestra pero no suma a la caja: el
     pago con seña de una venta, cuya plata entró cuando se dejó la seña, o
@@ -272,7 +281,9 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
     `venta_id` va en los pagos de venta, para poder abrir su detalle.
     `anulada` marca los pagos de una venta anulada, que la pantalla pinta
     en rojo.
-    `vendedor` es el usuario de quien registró la venta, para identificarla.
+    `vendedor` es el nombre y apellido de quien hizo el movimiento: vendió,
+    cobró la diferencia del cambio, registró la novedad, el cobro o la seña,
+    o retiró el efectivo. `anulada_por`, de quien anuló la venta.
     """
     return {
         "timestamp": timestamp,
@@ -285,6 +296,7 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
         "venta_id": venta_id,
         "anulada": anulada,
         "vendedor": vendedor,
+        "anulada_por": anulada_por,
     }
 
 
@@ -304,11 +316,14 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
         Venta.turno_id == turno.id,
         Venta.estado.in_([EstadoVenta.CONFIRMADA, EstadoVenta.ANULADA]),
     )
+    anulador = aliased(Usuario)
     filas = db.execute(
         select(Venta.id, Venta.created_at, Venta.numero, Venta.estado, MedioDePago.nombre,
-               VentaPago.monto_total, VentaPago.sena_id, Cliente, Usuario.username)
+               VentaPago.monto_total, VentaPago.sena_id, Cliente, Usuario.nombre,
+               anulador.nombre)
         .join(VentaPago, VentaPago.venta_id == Venta.id)
         .join(Usuario, Usuario.id == Venta.usuario_id)
+        .outerjoin(anulador, anulador.id == Venta.usuario_anulacion_id)
         .join(MedioDePago, MedioDePago.id == VentaPago.medio_de_pago_id)
         .outerjoin(Sena, Sena.id == VentaPago.sena_id)
         .outerjoin(Cliente, Cliente.id == Sena.cliente_id)
@@ -317,14 +332,17 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     ).all()
 
     movimientos = []
-    for venta_id, creada, numero, estado, medio, monto, sena_id, cliente, vendedor in filas:
+    for (venta_id, creada, numero, estado, medio, monto, sena_id, cliente, vendedor,
+         anulo) in filas:
         if estado == EstadoVenta.ANULADA:
             detalle = f"Venta {numero}" + (
                 f" (seña de {cliente.nombre_completo})" if sena_id is not None else ""
             )
-            movimientos.append(_movimiento(creada, "venta", f"{detalle} — anulada", medio,
+            anulada = f"{detalle} — anulada" + (f" por {anulo}" if anulo else "")
+            movimientos.append(_movimiento(creada, "venta", anulada, medio,
                                            informativo=monto, venta_id=venta_id,
-                                           anulada=True, vendedor=vendedor))
+                                           anulada=True, vendedor=vendedor,
+                                           anulada_por=anulo))
         elif sena_id is None:
             movimientos.append(_movimiento(creada, "venta", f"Venta {numero}", medio,
                                            ingreso=monto, venta_id=venta_id,
@@ -412,30 +430,41 @@ def movimientos(
             _movimiento(
                 turno.fecha_apertura, "apertura", "Apertura de caja",
                 nombre_efectivo, ingreso=Decimal(turno.efectivo_apertura),
+                vendedor=turno.usuario_apertura.nombre,
             )
         ]
         lista += _ventas_del_turno(db, turno)
 
         for c in db.execute(
-            select(CobroJoyero).options(joinedload(CobroJoyero.medio_de_pago))
+            select(CobroJoyero).options(
+                joinedload(CobroJoyero.medio_de_pago), joinedload(CobroJoyero.registrado_por)
+            )
             .where(CobroJoyero.turno_id == turno.id)
         ).unique().scalars():
             detalle = "Cobro de joyero" + (f" — reclamo {c.numero_reclamo}" if c.numero_reclamo else "")
             lista.append(_movimiento(c.timestamp, "cobro_joyero", detalle,
-                                     c.medio_de_pago.nombre, ingreso=c.monto_cobrado))
+                                     c.medio_de_pago.nombre, ingreso=c.monto_cobrado,
+                                     vendedor=c.registrado_por.nombre))
 
         for sena in db.execute(
-            select(Sena).options(joinedload(Sena.medio_de_pago), joinedload(Sena.cliente))
+            select(Sena).options(
+                joinedload(Sena.medio_de_pago), joinedload(Sena.cliente), joinedload(Sena.usuario)
+            )
             .where(Sena.turno_id == turno.id, Sena.medio_de_pago_id.is_not(None))
         ).unique().scalars():
             lista.append(_movimiento(sena.created_at, "sena", f"Seña — {sena.cliente.nombre_completo}",
-                                     sena.medio_de_pago.nombre, ingreso=sena.monto))
+                                     sena.medio_de_pago.nombre, ingreso=sena.monto,
+                                     vendedor=sena.usuario.nombre))
 
         # Diferencias cobradas en cambios: mismo criterio que el arqueo
         # (`arqueo._diferencias_cambio_del_turno`). Un cambio confirmado no
         # se vuelve a tocar, así que `updated_at` es la hora en que se cobró.
         for cambio in db.execute(
-            select(Cambio).options(joinedload(Cambio.medio_pago_diferencia))
+            select(Cambio).options(
+                joinedload(Cambio.medio_pago_diferencia),
+                joinedload(Cambio.usuario),
+                joinedload(Cambio.usuario_confirmacion),
+            )
             .where(
                 Cambio.turno_id == turno.id,
                 Cambio.estado == EstadoCambio.CONFIRMADO,
@@ -444,12 +473,17 @@ def movimientos(
             )
         ).unique().scalars():
             detalle = f"Cambio #{cambio.id} — diferencia"
+            # Quien la cobró: el que confirmó el cambio (los de antes de la
+            # 0064 sin auditoría, el que lo empezó).
+            cobro = cambio.usuario_confirmacion or cambio.usuario
             lista.append(_movimiento(cambio.updated_at, "cambio", detalle,
                                      cambio.medio_pago_diferencia.nombre,
-                                     ingreso=cambio.diferencia))
+                                     ingreso=cambio.diferencia, vendedor=cobro.nombre))
 
         for n in db.execute(
-            select(NovedadCaja).options(joinedload(NovedadCaja.concepto))
+            select(NovedadCaja).options(
+                joinedload(NovedadCaja.concepto), joinedload(NovedadCaja.registrado_por)
+            )
             .where(NovedadCaja.turno_id == turno.id)
         ).unique().scalars():
             es_entrada = n.tipo == TipoNovedad.ENTRADA
@@ -457,15 +491,15 @@ def movimientos(
                 n.timestamp, "novedad", f"Novedad: {n.concepto.nombre}", nombre_efectivo,
                 ingreso=n.monto if es_entrada else CERO,
                 egreso=CERO if es_entrada else n.monto,
+                vendedor=n.registrado_por.nombre,
             ))
 
         for r in db.execute(
             select(RetiroEfectivo).options(joinedload(RetiroEfectivo.usuario))
             .where(RetiroEfectivo.turno_id == turno.id)
         ).unique().scalars():
-            lista.append(_movimiento(r.timestamp, "retiro_efectivo",
-                                     f"Retiro de efectivo — {r.usuario.nombre}",
-                                     nombre_efectivo, egreso=r.monto))
+            lista.append(_movimiento(r.timestamp, "retiro_efectivo", "Retiro de efectivo",
+                                     nombre_efectivo, egreso=r.monto, vendedor=r.usuario.nombre))
 
         # Orden estable: a igual hora, la apertura primero.
         orden = {"apertura": 0}

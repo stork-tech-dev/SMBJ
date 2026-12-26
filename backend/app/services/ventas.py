@@ -1561,6 +1561,9 @@ def anular_venta(
 
     venta.estado = EstadoVenta.ANULADA
     venta.codigo_cambio_activo = False  # ya no se puede cambiar una venta anulada
+    venta.usuario_anulacion_id = autor.id
+    venta.usuario_anulacion = autor
+    venta.fecha_anulacion = ahora_db()
     venta.updated_at = ahora_db()
     db.flush()
 

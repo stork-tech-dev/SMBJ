@@ -105,6 +105,12 @@ class Cambio(Base):
         server_default="pendiente",
     )
 
+    # Quién lo confirmó (y cobró la diferencia, si la hubo). Puede no ser
+    # quien lo empezó (`usuario_id`): la caja muestra a quien cobró.
+    usuario_confirmacion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=True
+    )
+
     # positivo: el cliente paga; negativo: a favor del cliente (se pierde)
     diferencia: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), nullable=False, server_default="0"
@@ -157,6 +163,9 @@ class Cambio(Base):
     )
     punto_de_venta: Mapped["PuntoDeVenta"] = relationship()
     usuario: Mapped["Usuario"] = relationship(foreign_keys=[usuario_id])
+    usuario_confirmacion: Mapped["Usuario | None"] = relationship(
+        foreign_keys=[usuario_confirmacion_id]
+    )
     autorizador: Mapped["Usuario | None"] = relationship(foreign_keys=[autorizador_id])
     medio_pago_diferencia: Mapped["MedioDePago | None"] = relationship(
         foreign_keys=[medio_pago_diferencia_id]

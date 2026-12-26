@@ -1815,3 +1815,24 @@ def test_la_consulta_de_recuperacion_trae_el_cambio_confirmado(
 
     datos = client.get(f"/api/v1/cambios/{cambio.id}").json()
     assert datos["estado"] == "confirmado"
+
+
+def test_la_diferencia_cobrada_en_un_cambio_dice_quien_la_cobro(
+    db, autor, local, cambio_que_paga, crear_usuario
+):
+    """En los movimientos de caja, el nombre y apellido de quien confirmó el cambio."""
+    from datetime import date
+
+    from app.core.permisos import ROL_SUPERVISOR
+    from app.services import reportes_caja
+
+    cobra = crear_usuario("cobra", ROL_SUPERVISOR, nombre="Marta Ruiz")
+    servicio_cambios.confirmar_cambio(
+        db, cobra, cambio_que_paga, medio_pago_diferencia_id=_efectivo(db).id
+    )
+    db.flush()
+    assert cambio_que_paga.usuario_confirmacion_id == cobra.id
+
+    grupo = reportes_caja.movimientos(db, date.today(), local.id)["turnos"][0]
+    m = next(m for m in grupo["movimientos"] if m["tipo"] == "cambio")
+    assert m["vendedor"] == "Marta Ruiz"

@@ -211,6 +211,12 @@ class Venta(Base):
     usuario_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    # Quién la anuló y cuándo: la caja y los reportes muestran el nombre de
+    # quien anuló, no solo de quien vendió. NULL mientras no se anule.
+    usuario_anulacion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=True
+    )
+    fecha_anulacion: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
     dispositivo_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("dispositivos.id", ondelete="RESTRICT"), nullable=False, index=True
     )
@@ -290,7 +296,10 @@ class Venta(Base):
 
     cliente: Mapped["Cliente"] = relationship()  # noqa: F821
     punto_de_venta: Mapped["PuntoDeVenta"] = relationship()  # noqa: F821
-    usuario: Mapped["Usuario"] = relationship()  # noqa: F821
+    usuario: Mapped["Usuario"] = relationship(foreign_keys=[usuario_id])  # noqa: F821
+    usuario_anulacion: Mapped["Usuario | None"] = relationship(  # noqa: F821
+        foreign_keys=[usuario_anulacion_id]
+    )
     promocion: Mapped["Promocion"] = relationship()  # noqa: F821
     promocion_aplicada: Mapped["PromocionAplicada | None"] = relationship()  # noqa: F821
 

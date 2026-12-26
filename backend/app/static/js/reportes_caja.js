@@ -114,6 +114,15 @@ function reporteCaja(slug, {
             return `${dia}${t.punto_de_venta_nombre} · ${this.hora(t.fecha_apertura)} – ${hasta}`;
         },
 
+        /* "Abrió Laura Gómez · Cerró Ana Pérez": nombre y apellido, no el
+           usuario de login. */
+        quienTurno(t) {
+            const abrio = t.usuario_apertura_nombre ? `Abrió ${t.usuario_apertura_nombre}` : '';
+            const cerro = t.usuario_cierre_nombre ? `Cerró ${t.usuario_cierre_nombre}`
+                : (t.fecha_cierre ? '' : 'Sin cerrar');
+            return [abrio, cerro].filter(Boolean).join(' · ');
+        },
+
         esCero(valor) {
             return Number(valor) === 0;
         },

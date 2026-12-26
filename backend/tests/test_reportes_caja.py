@@ -622,7 +622,9 @@ def test_la_venta_anulada_aparece_en_movimientos_pero_no_suma(db, autor, local, 
 
     m = por_venta[anulada.id]
     assert m["anulada"] is True
-    assert m["detalle"] == f"Venta {anulada.numero} — anulada"
+    # Con quién la anuló (nombre y apellido).
+    assert m["detalle"] == f"Venta {anulada.numero} — anulada por {autor.nombre}"
+    assert m["anulada_por"] == autor.nombre
     assert (m["ingreso"], m["informativo"]) == (Decimal("0"), monto_anulada)
     assert por_venta[vigente.id]["anulada"] is False
 
@@ -639,12 +641,14 @@ def test_cada_venta_de_movimientos_trae_su_vendedor(db, autor, local, turno, var
 
     grupo = servicio.movimientos(db, _hoy(), local.id)["turnos"][0]
     m = next(m for m in grupo["movimientos"] if m["venta_id"] == venta.id)
-    assert m["vendedor"] == autor.username
-    # El resto de los movimientos no son de una vendedora.
-    assert all(m["vendedor"] is None for m in grupo["movimientos"] if m["tipo"] != "venta")
+    # El nombre y apellido, no el usuario de login.
+    assert m["vendedor"] == autor.nombre
+    # La apertura dice quién abrió la caja.
+    apertura = next(m for m in grupo["movimientos"] if m["tipo"] == "apertura")
+    assert apertura["vendedor"] == grupo["usuario_apertura_nombre"]
 
 
-def test_el_excel_de_movimientos_trae_la_vendedora(db, autor, local, turno, variante):
+def test_el_excel_de_movimientos_dice_quien_hizo_cada_uno(db, autor, local, turno, variante):
     from io import BytesIO
 
     from openpyxl import load_workbook
@@ -654,6 +658,51 @@ def test_el_excel_de_movimientos_trae_la_vendedora(db, autor, local, turno, vari
     _venta_en_efectivo(db, autor, local, variante)
     hoja = load_workbook(BytesIO(xls_movimientos(servicio.movimientos(db, _hoy(), local.id)))).active
     filas = [[c.value for c in fila] for fila in hoja.iter_rows()]
-    encabezado = next(f for f in filas if "Vendedora" in f)
-    col = encabezado.index("Vendedora")
-    assert autor.username in [f[col] for f in filas]
+    # La columna dice quién hizo cada movimiento (antes, "Vendedora").
+    encabezado = next(f for f in filas if "Quién" in f)
+    col = encabezado.index("Quién")
+    assert autor.nombre in [f[col] for f in filas]
+
+
+def test_la_caja_muestra_nombre_y_apellido_en_cada_movimiento(
+    db, autor, local, turno, variante, autorizador, dueno
+):
+    """
+    Turno, ventas, anulaciones, novedades, cobros y retiros: el nombre y
+    apellido de quien lo hizo, no el usuario de login.
+    """
+    from app.services import ventas as servicio_ventas
+
+    autor.nombre = "Laura Gómez"
+    db.flush()
+    _venta_en_efectivo(db, autor, local, variante)
+    anulada, _ = _venta_en_efectivo(db, autor, local, variante)
+    servicio_ventas.anular_venta(db, autor, anulada, motivo="Error de carga")
+    concepto = servicio_novedades.crear_concepto(db, autor, "Gasto", "salida")
+    _novedad(db, autor, local, concepto, "100", autorizador)
+    servicio_joyero.registrar_cobro(
+        db, autor, punto_de_venta_id=local.id, medio_de_pago_id=_medio(db, "Efectivo").id,
+        monto_efectivo=Decimal("500"), monto_otros=Decimal("0"),
+    )
+    servicio_retiros.registrar_retiro(
+        db, autor, punto_de_venta_id=local.id, monto=Decimal("50"), codigo="1234"
+    )
+    db.flush()
+
+    grupo = servicio.movimientos(db, _hoy(), local.id)["turnos"][0]
+    assert grupo["usuario_apertura_nombre"] == turno.usuario_apertura.nombre
+    por_tipo = {}
+    for m in grupo["movimientos"]:
+        por_tipo.setdefault(m["tipo"], []).append(m)
+
+    assert all(m["vendedor"] == "Laura Gómez" for m in por_tipo["venta"])
+    assert any(m["anulada_por"] == "Laura Gómez" for m in por_tipo["venta"])
+    for tipo in ("novedad", "cobro_joyero"):
+        assert por_tipo[tipo][0]["vendedor"] == "Laura Gómez", tipo
+    # El retiro es de quien se lleva el efectivo (el del código).
+    assert por_tipo["retiro_efectivo"][0]["vendedor"] == dueno.nombre
+    assert all(autor.username not in (m["vendedor"] or "") for m in grupo["movimientos"])
+
+    # La anulación queda registrada en la venta.
+    db.refresh(anulada)
+    assert anulada.usuario_anulacion_id == autor.id and anulada.fecha_anulacion is not None

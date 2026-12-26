@@ -30,7 +30,7 @@
         <tr class="{{ c.fila }}">
             <td class="{{ c.td }} pl-8">
                 <span class="font-medium whitespace-nowrap" x-text="rangoTurno(f)"></span>
-                <span class="block text-xs text-texto-muted" x-text="'Cerró ' + f.usuario_nombre"></span>
+                <span class="block text-xs text-texto-muted" x-text="quienTurno(f)"></span>
             </td>
             <template x-for="col in datos.columnas" :key="col">
                 <td colspan="3" class="p-0 border-l border-borde">

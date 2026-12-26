@@ -16,7 +16,7 @@
 <template x-for="t in datos.turnos" :key="t.turno_id">
     <tbody>
         <tr class="border-t border-borde">
-            <td colspan="6" class="px-8 pt-5 pb-2 text-sm font-semibold text-welcome" x-text="rangoTurno(t)"></td>
+            <td colspan="6" class="px-8 pt-5 pb-2 text-sm font-semibold text-welcome" x-text="rangoTurno(t) + ' · ' + quienTurno(t)"></td>
         </tr>
         <template x-for="n in t.novedades" :key="n.id">
             <tr class="{{ c.fila }}">

@@ -1629,6 +1629,8 @@ def confirmar_cambio(
     cambio.codigo_cambio_nuevo = codigo_nuevo
     cambio.notas = notas
     cambio.estado = EstadoCambio.CONFIRMADO
+    cambio.usuario_confirmacion_id = autor.id
+    cambio.usuario_confirmacion = autor
     cambio.updated_at = ahora_db()
     db.flush()
 

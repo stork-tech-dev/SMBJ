@@ -50,7 +50,10 @@
                 <section x-data="{ abierto: !t.fecha_cierre }"
                          class="rounded-input border-2 border-borde overflow-hidden">
                     <div class="flex items-center justify-between gap-2 pl-4 pr-1">
-                        <h2 class="py-3 text-sm font-semibold text-welcome" x-text="rangoTurno(t)"></h2>
+                        <div class="py-3 min-w-0">
+                            <h2 class="text-sm font-semibold text-welcome" x-text="rangoTurno(t)"></h2>
+                            <p class="text-xs text-texto-muted" x-text="quienTurno(t)"></p>
+                        </div>
                         <button type="button" x-show="t.fecha_cierre" @click="abierto = !abierto"
                                 :aria-expanded="abierto ? 'true' : 'false'"
                                 :aria-label="abierto ? 'Ocultar el turno' : 'Ver el turno'"
