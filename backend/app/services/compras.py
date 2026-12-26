@@ -22,12 +22,41 @@ from app.core.utils import ahora_db
 from app.models.compra import Compra, CompraItem, EstadoCompra
 from app.models.producto import Variante
 from app.models.proveedor import EstadoProveedor, Proveedor
-from app.models.punto_de_venta import PuntoDeVenta
+from app.models.punto_de_venta import PuntoDeVenta, TipoPuntoVenta
 from app.models.stock import TipoMovimiento
 from app.models.usuario import Usuario
 from app.services.productos import calcular_precio_venta, exigir_activo
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 from app.services.stock import aplicar_movimiento
+
+# Más de esta cantidad de unidades de un producto en una compra pide
+# confirmación: casi siempre es un cero de más.
+CANTIDAD_A_CONFIRMAR = 1000
+
+
+class DatoAConfirmar(ReglaDeNegocio):
+    """
+    Un dato raro que se puede usar, pero hay que confirmarlo: el destino no
+    es el depósito (`destino_no_deposito`) o la cantidad es muy grande
+    (`cantidad_grande`). El mensaje es la pregunta para la pantalla; no se
+    guardó nada. Se repite con el flag de confirmación.
+    """
+
+    def __init__(self, codigo: str, mensaje: str, **datos):
+        super().__init__(mensaje)
+        self.codigo = codigo
+        self.datos = datos
+
+
+def _exigir_confirmacion_cantidad(variante: Variante, cantidad: int, confirmar: bool) -> None:
+    if cantidad > CANTIDAD_A_CONFIRMAR and not confirmar:
+        unidades = f"{cantidad:,}".replace(",", ".")
+        raise DatoAConfirmar(
+            "cantidad_grande",
+            f"¿Seguro que son {unidades} unidades de {variante.producto.descripcion}?",
+            variante_id=variante.id,
+            cantidad=cantidad,
+        )
 
 # Umbral para el aviso de cambio de precio significativo.
 _UMBRAL_PRECIO = Decimal("0.30")
@@ -157,6 +186,7 @@ def iniciar_compra(
     fecha_compra: date | None = None,
     notas: str | None = None,
     ip_origen: str | None = None,
+    confirmar_destino: bool = False,
 ) -> Compra:
     """
     Crea una compra en borrador, nueva siempre.
@@ -175,6 +205,18 @@ def iniciar_compra(
     punto = db.get(PuntoDeVenta, punto_de_venta_id)
     if punto is None:
         raise NoEncontrado("Punto de venta inexistente")
+
+    # Datos raros, antes de crear nada: una fecha futura no se guarda; un
+    # destino que no es el depósito se pregunta.
+    if fecha_compra is not None and fecha_compra > ahora_db().date():
+        raise ReglaDeNegocio("La fecha de compra no puede ser futura")
+    if punto.tipo != TipoPuntoVenta.CD and not confirmar_destino:
+        raise DatoAConfirmar(
+            "destino_no_deposito",
+            f"La mercadería va a entrar directo en {punto.nombre}, ¿está bien?",
+            punto_de_venta_id=punto.id,
+            nombre=punto.nombre,
+        )
 
     compra = Compra(
         proveedor_id=proveedor_id,
@@ -213,6 +255,7 @@ def agregar_item(
     precio_usd: Decimal,
     es_producto_nuevo: bool = False,
     ip_origen: str | None = None,
+    confirmar_cantidad: bool = False,
 ) -> tuple[CompraItem, bool]:
     """
     Agrega un ítem a la compra. Una variante va una sola vez: si ya está
@@ -229,6 +272,7 @@ def agregar_item(
     if variante is None:
         raise NoEncontrado("Variante inexistente")
     exigir_activo(variante, "comprar")
+    _exigir_confirmacion_cantidad(variante, cantidad, confirmar_cantidad)
 
     # La compra es a UN proveedor: la búsqueda de la pantalla ya filtra por
     # él, pero la regla tiene que valer para cualquiera que llame a la API.
@@ -322,6 +366,7 @@ def modificar_item(
     cantidad: int | None = None,
     precio_usd: Decimal | None = None,
     ip_origen: str | None = None,
+    confirmar_cantidad: bool = False,
 ) -> tuple[CompraItem, bool]:
     """Modifica cantidad y/o precio de un ítem existente."""
     compra = _obtener_compra(db, compra_id)
@@ -330,6 +375,10 @@ def modificar_item(
     item = db.get(CompraItem, item_id)
     if item is None or item.compra_id != compra_id:
         raise NoEncontrado("Ítem de compra inexistente")
+
+    # Antes de tocar el ítem: sin confirmar, no queda nada a medias.
+    if cantidad is not None:
+        _exigir_confirmacion_cantidad(item.variante, cantidad, confirmar_cantidad)
 
     confirmacion = False
 

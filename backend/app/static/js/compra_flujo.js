@@ -17,6 +17,12 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
         punto_de_venta_id: '',
         fecha_compra: '',
         notas: '',
+        // Hoy, en la fecha local: tope del calendario (la compra no puede
+        // tener fecha futura; lo frena la API).
+        hoy: (() => {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        })(),
         /* Nombres resueltos del API (para compras cerradas / solo lectura) */
         _nombreProveedor: '',
         _nombrePunto: '',
@@ -53,6 +59,17 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
             abierta: false, titulo: '', mensaje: '',
             _cb: null,
             accion() { if (this._cb) this._cb(); this.abierta = false; },
+        },
+
+        /* --- Dato raro a confirmar: destino que no es el depósito o una
+               cantidad muy grande (409 `destino_no_deposito` / `cantidad_grande`) --- */
+        confirmacionDato: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
+
+        _confirmarDato(titulo, mensaje, reintentar) {
+            this.confirmacionDato = {
+                abierta: true, titulo, mensaje,
+                accion: () => { this.confirmacionDato.abierta = false; reintentar(); },
+            };
         },
 
         /* --- Aviso "Este producto ya está cargado" (`_avisarYaCargado`) --- */
@@ -160,30 +177,30 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
            Iniciar compra
            ================================================================ */
 
-        async iniciarCompra() {
+        async iniciarCompra(confirmarDestino = false) {
             if (!this.proveedor_id || !this.punto_de_venta_id) return;
             this.iniciando = true;
             try {
-                const resp = await fetch('/api/v1/compras', {
+                const data = await window.pedir('/api/v1/compras', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
                     body: JSON.stringify({
                         proveedor_id: Number(this.proveedor_id),
                         punto_de_venta_id: Number(this.punto_de_venta_id),
                         fecha_compra: this.fecha_compra || null,
                         notas: this.notas || null,
+                        confirmar_destino: confirmarDestino,
                     }),
                 });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo iniciar la compra');
-                }
-                const data = await resp.json();
                 // Redirigir a la URL con id para que se pueda retomar.
                 window.location = `/compras/${data.id}`;
             } catch (e) {
-                window.toast(e.message, 'error');
+                if (e.detalle?.codigo === 'destino_no_deposito') {
+                    // "La mercadería va a entrar directo en [local], ¿está bien?"
+                    this._confirmarDato('El destino no es el depósito', e.message,
+                        () => this.iniciarCompra(true));
+                } else {
+                    window.toast(e.message, 'error');
+                }
             } finally {
                 this.iniciando = false;
             }
@@ -263,25 +280,19 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
             }
         },
 
-        async actualizarItem(item) {
+        async actualizarItem(item, confirmarCantidad = false) {
+            const cantidad = Number(item.cantidad) || 1;
+            const precio = Number(item.precio_usd_nuevo) || null;
             try {
-                const resp = await fetch(
+                const actualizado = await window.pedir(
                     `/api/v1/compras/${this.compraId}/items/${item.id}`,
                     {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        credentials: 'same-origin',
                         body: JSON.stringify({
-                            cantidad: Number(item.cantidad) || 1,
-                            precio_usd: Number(item.precio_usd_nuevo) || null,
+                            cantidad, precio_usd: precio, confirmar_cantidad: confirmarCantidad,
                         }),
                     }
                 );
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo actualizar');
-                }
-                const actualizado = await resp.json();
                 this._actualizarOAgregarItem(actualizado);
                 this._marcarGuardado();
 
@@ -289,7 +300,18 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                     this._abrirConfirmacionPrecio(actualizado);
                 }
             } catch (e) {
-                window.toast(e.message, 'error');
+                if (e.detalle?.codigo === 'cantidad_grande') {
+                    // La línea vuelve a lo guardado; si confirma, se manda lo tipeado.
+                    await this.cargarCompra();
+                    this._confirmarDato('Cantidad muy grande', e.message, () => {
+                        const linea = this.items.find((i) => i.id === item.id) || item;
+                        linea.cantidad = cantidad;
+                        if (precio) linea.precio_usd_nuevo = precio;
+                        this.actualizarItem(linea, true);
+                    });
+                } else {
+                    window.toast(e.message || 'No se pudo actualizar', 'error');
+                }
             }
         },
 

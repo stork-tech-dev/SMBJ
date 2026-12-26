@@ -470,3 +470,104 @@ def test_un_producto_dado_de_baja_no_se_compra(client, db, autor, proveedor, cd,
     # La búsqueda de la compra (solo activos) no lo ofrece.
     filas, _ = servicio_productos.listar_variantes(db, busqueda="Anillo", activo=True)
     assert variante.id not in {v.id for v in filas}
+
+
+# ---------------------------------------------------------------------------
+# Datos raros: fecha futura, destino que no es el depósito, cantidad grande
+# ---------------------------------------------------------------------------
+
+from datetime import timedelta  # noqa: E402
+
+from sqlalchemy import func as _func, select as _select  # noqa: E402
+
+from app.core.utils import ahora_db  # noqa: E402
+from app.models.compra import Compra  # noqa: E402
+
+
+@pytest.fixture
+def local(crear_punto_de_venta):
+    return crear_punto_de_venta("MPO", "Patio Olmos", TipoPuntoVenta.LOCAL)
+
+
+def _compras(db):
+    return db.execute(_select(_func.count(Compra.id))).scalar_one()
+
+
+def test_la_fecha_de_compra_no_puede_ser_futura(db, autor, proveedor, cd, config):
+    hoy = ahora_db().date()
+    with pytest.raises(ReglaDeNegocio, match="no puede ser futura"):
+        servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id,
+                                fecha_compra=hoy + timedelta(days=1))
+    assert _compras(db) == 0
+    for fecha in (hoy, hoy - timedelta(days=1)):
+        servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id,
+                                fecha_compra=fecha)
+
+
+def test_un_destino_que_no_es_el_deposito_pide_confirmacion(db, autor, proveedor, cd, local, config):
+    with pytest.raises(servicio.DatoAConfirmar) as exc:
+        servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=local.id)
+    assert exc.value.codigo == "destino_no_deposito"
+    assert str(exc.value) == "La mercadería va a entrar directo en Patio Olmos, ¿está bien?"
+    assert _compras(db) == 0
+
+    compra = servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id,
+                                     punto_de_venta_id=local.id, confirmar_destino=True)
+    assert compra.punto_de_venta_id == local.id
+
+
+def test_mas_de_1000_unidades_pide_confirmacion(db, autor, proveedor, cd, variante, config):
+    compra = servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    with pytest.raises(servicio.DatoAConfirmar) as exc:
+        servicio.agregar_item(db, autor, compra_id=compra.id, variante_id=variante.id,
+                              cantidad=1001, precio_usd=Decimal("10"))
+    assert exc.value.codigo == "cantidad_grande"
+    assert "1.001 unidades de Anillo plata" in str(exc.value)
+
+    item, _ = servicio.agregar_item(db, autor, compra_id=compra.id, variante_id=variante.id,
+                                    cantidad=1000, precio_usd=Decimal("10"))  # 1.000 justas: no pregunta
+    with pytest.raises(servicio.DatoAConfirmar, match="100.000 unidades"):
+        servicio.modificar_item(db, autor, compra_id=compra.id, item_id=item.id, cantidad=100000)
+    assert item.cantidad == 1000
+
+    servicio.modificar_item(db, autor, compra_id=compra.id, item_id=item.id, cantidad=100000,
+                            confirmar_cantidad=True)
+    assert item.cantidad == 100000
+
+
+def test_api_datos_raros_de_la_compra(client, db, autor, proveedor, cd, local, variante, config):
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    cuerpo = {"proveedor_id": proveedor.id, "punto_de_venta_id": local.id}
+
+    resp = client.post("/api/v1/compras", json=cuerpo)
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["codigo"] == "destino_no_deposito"
+    assert resp.json()["detail"]["nombre"] == "Patio Olmos"
+
+    futura = (ahora_db().date() + timedelta(days=400)).isoformat()
+    resp = client.post("/api/v1/compras", json={**cuerpo, "confirmar_destino": True, "fecha_compra": futura})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "La fecha de compra no puede ser futura"
+
+    resp = client.post("/api/v1/compras", json={**cuerpo, "confirmar_destino": True})
+    assert resp.status_code == 201, resp.text
+    compra_id = resp.json()["id"]
+
+    item = client.post(f"/api/v1/compras/{compra_id}/items",
+                       json={"variante_id": variante.id, "cantidad": 1, "precio_usd": "10"}).json()
+    url = f"/api/v1/compras/{compra_id}/items/{item['id']}"
+    resp = client.put(url, json={"cantidad": 100000})
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["codigo"] == "cantidad_grande"
+    resp = client.put(url, json={"cantidad": 100000, "confirmar_cantidad": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["cantidad"] == 100000
+
+
+def test_la_pantalla_de_la_compra_confirma_los_datos_raros(client, db, autor, config):
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    html = client.get("/compras/nueva").text
+    assert ':max="hoy"' in html
+    assert "confirmacionDato" in html

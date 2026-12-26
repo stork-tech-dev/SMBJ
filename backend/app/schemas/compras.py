@@ -18,6 +18,8 @@ class CompraIniciar(BaseModel):
     punto_de_venta_id: int
     fecha_compra: date | None = None
     notas: str | None = None
+    # El destino no es el depósito: 409 `destino_no_deposito` hasta confirmarlo.
+    confirmar_destino: bool = False
 
 
 class CompraItemAgregar(BaseModel):
@@ -25,11 +27,14 @@ class CompraItemAgregar(BaseModel):
     cantidad: int = Field(gt=0)
     precio_usd: Decimal = Field(gt=0)
     es_producto_nuevo: bool = False
+    # Más de 1.000 unidades: 409 `cantidad_grande` hasta confirmarlo.
+    confirmar_cantidad: bool = False
 
 
 class CompraItemModificar(BaseModel):
     cantidad: int | None = Field(default=None, gt=0)
     precio_usd: Decimal | None = Field(default=None, gt=0)
+    confirmar_cantidad: bool = False
 
 
 class ConfirmacionPrecio(BaseModel):

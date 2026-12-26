@@ -37,6 +37,14 @@ def _409(exc):
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
+def _409_confirmar(exc: servicio.DatoAConfirmar):
+    """Dato raro sin confirmar: `detail` con el código, la pregunta y sus datos."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"codigo": exc.codigo, "mensaje": str(exc), **exc.datos},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Listado y consultas
 # ---------------------------------------------------------------------------
@@ -131,9 +139,12 @@ def iniciar(
             fecha_compra=datos.fecha_compra,
             notas=datos.notas,
             ip_origen=ip_de_request(request),
+            confirmar_destino=datos.confirmar_destino,
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.DatoAConfirmar as exc:
+        raise _409_confirmar(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
@@ -163,9 +174,12 @@ def agregar_item(
             precio_usd=datos.precio_usd,
             es_producto_nuevo=datos.es_producto_nuevo,
             ip_origen=ip_de_request(request),
+            confirmar_cantidad=datos.confirmar_cantidad,
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.DatoAConfirmar as exc:
+        raise _409_confirmar(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
@@ -197,9 +211,12 @@ def modificar_item(
             cantidad=datos.cantidad,
             precio_usd=datos.precio_usd,
             ip_origen=ip_de_request(request),
+            confirmar_cantidad=datos.confirmar_cantidad,
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.DatoAConfirmar as exc:
+        raise _409_confirmar(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 

@@ -58,7 +58,8 @@
             <label for="c-fecha" class="text-sm font-semibold text-texto-header">
                 Fecha de compra
             </label>
-            <input id="c-fecha" type="date" x-model="fecha_compra"
+            {# Sin fechas futuras: el calendario corta en hoy y la API lo frena. #}
+            <input id="c-fecha" type="date" x-model="fecha_compra" :max="hoy"
                    class="campo-linea">
         </div>
         <div class="flex flex-col gap-1">
@@ -489,6 +490,10 @@
 
     {# ---------- Modal: confirmación genérica (quitar item, eliminar borrador) ---------- #}
     {{ modal_confirmacion() }}
+
+    {# ---------- Dato raro: destino que no es el depósito o cantidad muy grande ---------- #}
+    {{ modal_confirmacion(estado='confirmacionDato', tono='primario',
+                          etiqueta_confirmar="'Sí, está bien'") }}
 
     {# ---------- Aviso: el producto ya está en la compra ----------
        Centrado y con un solo botón, para que no pase desapercibido. Al
