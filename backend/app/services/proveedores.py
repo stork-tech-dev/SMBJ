@@ -169,6 +169,29 @@ def _validar_dolar(valor: Decimal) -> Decimal:
     return redondear(valor)
 
 
+def _validar_nombre_unico(db: Session, nombre: str, excluir_id: int | None = None) -> None:
+    """
+    Dos proveedores no se llaman igual, sin importar mayúsculas, espacios ni
+    tildes ("ABRIDORES LILI" y "abridores  lili" son el mismo). Cuentan
+    también los desactivados e inhabilitados: al reactivarlos quedarían dos.
+    La importación de productos busca el proveedor por su nombre, así que
+    un repetido la volvería ambigua.
+    """
+    clave = sin_tildes(nombre).lower()
+    consulta = select(Proveedor).where(
+        func.lower(sin_tildes_sql(func.regexp_replace(func.trim(Proveedor.nombre), r"\s+", " ", "g")))
+        == clave
+    )
+    if excluir_id is not None:
+        consulta = consulta.where(Proveedor.id != excluir_id)
+    existente = db.execute(consulta.limit(1)).scalar_one_or_none()
+    if existente is not None:
+        estado = "" if existente.estado == EstadoProveedor.ACTIVO else f", {existente.estado.value}"
+        raise ReglaDeNegocio(
+            f"Ya existe un proveedor con ese nombre: {existente.nombre}{estado}"
+        )
+
+
 def crear_proveedor(
     db: Session,
     autor: Usuario,
@@ -185,6 +208,7 @@ def crear_proveedor(
     nombre_limpio = normalizar_texto(nombre)
     if not nombre_limpio:
         raise ReglaDeNegocio("El nombre es obligatorio")
+    _validar_nombre_unico(db, nombre_limpio)
 
     dolar = _validar_dolar(dolar_actual)
 
@@ -251,6 +275,7 @@ def editar_proveedor(
         nombre_limpio = normalizar_texto(nombre)
         if not nombre_limpio:
             raise ReglaDeNegocio("El nombre es obligatorio")
+        _validar_nombre_unico(db, nombre_limpio, excluir_id=proveedor.id)
         proveedor.nombre = nombre_limpio
     if pais is not None:
         proveedor.pais = normalizar_texto(pais)

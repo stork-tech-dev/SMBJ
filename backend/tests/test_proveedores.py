@@ -852,3 +852,43 @@ def test_el_excel_con_un_salto_pide_confirmacion(client, db, autor, proveedor):
 def test_el_excel_rechaza_cero_con_el_mismo_mensaje(db, autor, proveedor):
     resultado = servicio.importar_dolar(db, autor, _excel([(proveedor.id, 0)]))
     assert resultado["errores"][0]["error"] == "El dólar tiene que ser mayor a 0"
+
+
+# ============================================================================
+# NOMBRE REPETIDO
+# ============================================================================
+
+
+def test_no_se_crean_dos_proveedores_con_el_mismo_nombre(db, autor):
+    servicio.crear_proveedor(db, autor, nombre="ABRIDORES LILI", dolar_actual=Decimal("1000"))
+    for nombre in ("abridores lili", "  Abridores   Lili ", "ABRIDÓRES LILI"):
+        with pytest.raises(ReglaDeNegocio, match="Ya existe un proveedor con ese nombre: ABRIDORES LILI"):
+            servicio.crear_proveedor(db, autor, nombre=nombre, dolar_actual=Decimal("1000"))
+    # Otro nombre, sí.
+    servicio.crear_proveedor(db, autor, nombre="ABRIDORES LULU", dolar_actual=Decimal("1000"))
+
+
+def test_cuenta_tambien_un_proveedor_desactivado(db, autor):
+    viejo = servicio.crear_proveedor(db, autor, nombre="Joyas del Sur", dolar_actual=Decimal("1000"))
+    servicio.cambiar_estado(db, autor, viejo.id, EstadoProveedor.DESACTIVADO)
+    with pytest.raises(ReglaDeNegocio, match="Joyas del Sur, desactivado"):
+        servicio.crear_proveedor(db, autor, nombre="JOYAS DEL SUR", dolar_actual=Decimal("1000"))
+
+
+def test_editar_no_puede_repetir_el_nombre_de_otro(db, autor):
+    servicio.crear_proveedor(db, autor, nombre="ABRIDORES LILI", dolar_actual=Decimal("1000"))
+    otro = servicio.crear_proveedor(db, autor, nombre="Otro", dolar_actual=Decimal("1000"))
+    with pytest.raises(ReglaDeNegocio, match="Ya existe un proveedor con ese nombre"):
+        servicio.editar_proveedor(db, autor, otro.id, nombre="abridores lili")
+    # Su propio nombre, con otras mayúsculas, sí.
+    servicio.editar_proveedor(db, autor, otro.id, nombre="OTRO")
+    assert otro.nombre == "OTRO"
+
+
+def test_api_proveedor_repetido_da_409(client, db, autor):
+    servicio.crear_proveedor(db, autor, nombre="ABRIDORES LILI", dolar_actual=Decimal("1000"))
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    resp = client.post("/api/v1/proveedores", json={"nombre": "abridores lili", "dolar_actual": "1000"})
+    assert resp.status_code == 409
+    assert resp.json()["detail"].startswith("Ya existe un proveedor con ese nombre")
