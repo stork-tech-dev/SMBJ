@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.permisos import Modulo, requiere_permiso
 from app.core.utils import ip_de_request
 from app.schemas.categorias import (
+    CategoriaCreada,
     CategoriaCrear,
     CategoriaEditar,
     CategoriaMover,
@@ -71,7 +72,7 @@ def detalle(
 
 
 @router.post(
-    "", response_model=CategoriaResponse, status_code=status.HTTP_201_CREATED, summary="Alta"
+    "", response_model=CategoriaCreada, status_code=status.HTTP_201_CREATED, summary="Alta"
 )
 def crear(
     datos: CategoriaCrear,
@@ -87,14 +88,31 @@ def crear(
             parent_id=datos.parent_id,
             orden=datos.orden,
             ip_origen=ip_de_request(request),
+            mover_productos_a=datos.mover_productos_a,
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.CategoriaConProductos as exc:
+        # El padre tiene productos: la pantalla pregunta a dónde pasan y
+        # repite con `mover_productos_a`. No se creó nada.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "codigo": "categoria_con_productos",
+                "mensaje": str(exc),
+                "categoria_id": exc.categoria_id,
+                "nombre": exc.nombre,
+                "cantidad": exc.cantidad,
+            },
+        ) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
+    respuesta = CategoriaCreada.model_validate(categoria)
+    respuesta.productos_movidos = categoria.productos_movidos
+    respuesta.productos_a = categoria.productos_a
     db.commit()
-    return categoria
+    return respuesta
 
 
 @router.put("/{categoria_id}", response_model=CategoriaResponse, summary="Editar")

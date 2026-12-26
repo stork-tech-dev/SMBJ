@@ -210,9 +210,17 @@ def recalcular_precios_de_proveedor(db: Session, proveedor_id: int) -> int:
 
 
 def _validar_categoria(db: Session, categoria_id: int) -> Categoria:
+    """
+    Que exista y que sea la última de su rama: las promociones, los reportes
+    y la reposición se arman por categoría. Vale para el alta, la edición y
+    la importación por Excel, que pasan por acá.
+    """
+    from app.services.categorias import exigir_hoja
+
     categoria = db.get(Categoria, categoria_id)
     if categoria is None:
         raise ReglaDeNegocio("La categoría no existe")
+    exigir_hoja(db, categoria)
     return categoria
 
 
@@ -1011,7 +1019,9 @@ def editar_producto(
     # se rechaza y no queda a medias.
     _validar_stock_infinito(autor, stock_infinito, actual=producto.stock_infinito)
 
-    if categoria_id is not None:
+    # Solo si cambia: un producto que ya estaba en una categoría que después
+    # recibió subcategorías se sigue pudiendo editar (precio, descripción…).
+    if categoria_id is not None and categoria_id != producto.categoria_id:
         _validar_categoria(db, categoria_id)
 
     # La unicidad se controla sobre cómo va a quedar el producto, no sobre

@@ -9,11 +9,15 @@ Las que se aplican acá:
 - No se puede pasar del nivel 5, ni al crear ni al mover una rama.
 - No se borra una categoría con hijos ni con productos colgando.
 - Mover una rama arrastra el nivel de toda su descendencia.
+- Un producto va siempre en una HOJA (la última categoría de su rama): las
+  promociones, los reportes y la reposición se arman por categoría. Por eso
+  no se le crea una subcategoría a una categoría con productos sin decir a
+  dónde pasan, ni se cuelga una rama debajo de ella.
 
 Todas valen para cualquier consumidor de la API, no solo para la pantalla.
 """
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.auditoria import registrar_auditoria, snapshot
@@ -202,6 +206,39 @@ def _profundidad_de_rama(db: Session, categoria: Categoria) -> int:
 # ============================================================================
 
 
+class CategoriaConProductos(ReglaDeNegocio):
+    """
+    Se quiso crear una subcategoría debajo de una categoría con productos:
+    dejaría de ser la última y los productos quedarían colgando de una
+    categoría intermedia. No se creó nada; hay que decir a dónde pasan
+    (`mover_productos_a`).
+    """
+
+    def __init__(self, categoria: Categoria, cantidad: int):
+        super().__init__(
+            f"'{categoria.nombre}' tiene {cantidad} producto{'s' if cantidad != 1 else ''}: "
+            "al crearle una subcategoría tienen que pasar a otra categoría"
+        )
+        self.categoria_id = categoria.id
+        self.nombre = categoria.nombre
+        self.cantidad = cantidad
+
+
+def es_hoja(db: Session, categoria_id: int) -> bool:
+    """Si es la última categoría de su rama (no tiene subcategorías)."""
+    return not db.execute(
+        select(func.count(Categoria.id)).where(Categoria.parent_id == categoria_id)
+    ).scalar_one()
+
+
+def exigir_hoja(db: Session, categoria: Categoria) -> None:
+    """Un producto solo va en la última categoría de su rama."""
+    if not es_hoja(db, categoria.id):
+        raise ReglaDeNegocio(
+            f"'{categoria.nombre}' no es la última categoría: elegí una de sus subcategorías"
+        )
+
+
 def crear_categoria(
     db: Session,
     autor: Usuario,
@@ -209,14 +246,38 @@ def crear_categoria(
     parent_id: int | None = None,
     orden: int = 0,
     ip_origen: str | None = None,
+    mover_productos_a: str | int | None = None,
 ) -> Categoria:
-    """Alta de categoría. El nivel se deriva del padre, no se recibe."""
+    """
+    Alta de categoría. El nivel se deriva del padre, no se recibe.
+
+    Si el padre tiene productos, al crearle la subcategoría dejaría de ser
+    la última: sin `mover_productos_a` no se crea nada
+    (`CategoriaConProductos`); con `"nueva"` los productos pasan a la
+    subcategoría que se crea, y con el id de otra categoría que sea la
+    última, pasan ahí. Queda en `categoria.productos_movidos` cuántos.
+    """
     nombre_limpio = normalizar_texto(nombre)
     if not nombre_limpio:
         raise ReglaDeNegocio("El nombre es obligatorio")
 
     nivel = _nivel_para(db, parent_id)
     _validar_nombre_unico_entre_hermanos(db, nombre_limpio, parent_id)
+
+    # El padre con productos: antes de crear nada, a dónde pasan.
+    padre = obtener_categoria(db, parent_id) if parent_id is not None else None
+    cantidad = contar_productos(db, parent_id) if padre is not None else 0
+    destino: Categoria | None = None
+    if cantidad:
+        if mover_productos_a is None:
+            raise CategoriaConProductos(padre, cantidad)
+        if mover_productos_a != "nueva":
+            destino = obtener_categoria(db, int(mover_productos_a))
+            if destino.id == padre.id:
+                raise ReglaDeNegocio(
+                    f"Los productos tienen que salir de '{padre.nombre}': elegí otra categoría"
+                )
+            exigir_hoja(db, destino)
 
     categoria = Categoria(
         nombre=nombre_limpio,
@@ -238,7 +299,49 @@ def crear_categoria(
         estado_nuevo=categoria,
         ip_origen=ip_origen,
     )
+
+    categoria.productos_movidos = 0
+    categoria.productos_a = None
+    if cantidad:
+        destino = destino or categoria
+        _pasar_productos(db, autor, padre, destino, ip_origen)
+        categoria.productos_movidos = cantidad
+        categoria.productos_a = destino.nombre
     return categoria
+
+
+def _pasar_productos(
+    db: Session, autor: Usuario, desde: Categoria, hacia: Categoria, ip_origen: str | None
+) -> None:
+    """
+    Pasa todos los productos de una categoría a otra, en la misma
+    transacción, y deja UNA entrada de auditoría con cuáles (como el cambio
+    masivo del dólar).
+    """
+    from app.models.producto import Producto
+
+    ids = list(db.execute(
+        select(Producto.id).where(Producto.categoria_id == desde.id).order_by(Producto.id)
+    ).scalars())
+    # `synchronize_session="fetch"`: los productos ya cargados en la sesión
+    # ven la categoría nueva sin releerlos.
+    db.execute(
+        update(Producto)
+        .where(Producto.categoria_id == desde.id)
+        .values(categoria_id=hacia.id, updated_at=ahora_db())
+        .execution_options(synchronize_session="fetch")
+    )
+    db.flush()
+    registrar_auditoria(
+        db,
+        usuario_id=autor.id,
+        accion="categoria.mover_productos",
+        entidad="categorias",
+        entidad_id=hacia.id,
+        estado_anterior={"categoria_id": desde.id, "categoria": desde.nombre},
+        estado_nuevo={"categoria_id": hacia.id, "categoria": hacia.nombre, "productos": ids},
+        ip_origen=ip_origen,
+    )
 
 
 def editar_categoria(
@@ -312,6 +415,17 @@ def mover_categoria(
 
     nivel_nuevo = _nivel_para(db, nuevo_parent_id)
 
+    # Colgar una rama debajo de una categoría con productos la dejaría de
+    # ser la última: primero se pasan sus productos a otra.
+    if nuevo_parent_id is not None:
+        cantidad = contar_productos(db, nuevo_parent_id)
+        if cantidad:
+            padre = obtener_categoria(db, nuevo_parent_id)
+            raise ReglaDeNegocio(
+                f"'{padre.nombre}' tiene {cantidad} producto{'s' if cantidad != 1 else ''}: "
+                "pasalos a otra categoría antes de colgarle una subcategoría"
+            )
+
     # La rama entera tiene que entrar bajo el nivel máximo, no solo su raíz.
     profundidad = _profundidad_de_rama(db, categoria)
     if nivel_nuevo + profundidad - 1 > NIVEL_MAXIMO:
@@ -369,7 +483,7 @@ def eliminar_categoria(
             "eliminarlas primero"
         )
 
-    if _tiene_productos(db, categoria.id):
+    if contar_productos(db, categoria.id):
         raise ReglaDeNegocio("La categoría tiene productos asociados")
 
     antes = snapshot(categoria)
@@ -387,22 +501,10 @@ def eliminar_categoria(
     )
 
 
-def _tiene_productos(db: Session, categoria_id: int) -> bool:
-    """
-    Si hay productos colgando de la categoría.
+def contar_productos(db: Session, categoria_id: int) -> int:
+    """Cuántos productos (activos o no) cuelgan directamente de la categoría."""
+    from app.models.producto import Producto
 
-    La tabla `productos` llega en la fase 2 de este módulo. Hasta entonces
-    la consulta no se puede hacer y la respuesta es "no hay". Se pregunta
-    por la tabla en vez de importar el modelo para que esto siga
-    funcionando igual antes y después de que exista.
-    """
-    from sqlalchemy import inspect, text
-
-    if not inspect(db.get_bind()).has_table("productos"):
-        return False
-
-    total = db.execute(
-        text("SELECT count(*) FROM productos WHERE categoria_id = :id"),
-        {"id": categoria_id},
+    return db.execute(
+        select(func.count(Producto.id)).where(Producto.categoria_id == categoria_id)
     ).scalar_one()
-    return bool(total)

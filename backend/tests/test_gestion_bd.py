@@ -404,6 +404,8 @@ def base_productos(db, con_permiso, crear_punto_de_venta):
     proveedor = crear_proveedor(db, con_permiso, nombre="ATLAS", dolar_actual=Decimal("1000"))
     aros = crear_categoria(db, con_permiso, "Aros", orden=1)
     plata = crear_categoria(db, con_permiso, "Plata 925", parent_id=aros.id, orden=1)
+    # Otra hoja de la misma rama: un producto va siempre en la última categoría.
+    crear_categoria(db, con_permiso, "Oro 18k", parent_id=aros.id, orden=2)
     cd = crear_punto_de_venta("CD", "CD Central", tipo=TipoPuntoVenta.CD)
     crear_punto_de_venta("LOC", "Local")
     db.commit()
@@ -473,7 +475,7 @@ def test_el_alta_manual_posterior_sigue_con_la_secuencia(client, db, base_produc
 
 def test_las_descripciones_repetidas_llevan_el_codigo(client, db, base_productos):
     r = _subir(client, "productos", _productos_xlsx(
-        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros",)),
+        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros", "Oro 18k")),
     ))
     assert r.json()["creados"] == 3, r.text
     assert _producto(db, "00031").descripcion == "Aro perla"
@@ -482,7 +484,7 @@ def test_las_descripciones_repetidas_llevan_el_codigo(client, db, base_productos
     assert _producto(db, "00050").descripcion == "Aro perla"
 
     r = _subir(client, "productos", _productos_xlsx(
-        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros",)),
+        _prod(31, "Aro perla"), _prod(48, "ARO PERLA"), _prod(50, "Aro perla", rama=("Aros", "Oro 18k")),
     ))
     assert r.json()["sin_cambios"] == 3 and r.json()["actualizados"] == 0
 
@@ -493,7 +495,7 @@ def test_resubir_actualiza_sin_sumar_stock(client, db, base_productos):
     _subir(client, "productos", _productos_xlsx(_prod(31, stock=4), _prod(32, "Aro oro", stock=2)))
 
     r = _subir(client, "productos", _productos_xlsx(
-        _prod(31, "Aro plata lisa", precio=12.5, rama=("Aros",), sku_prov=None, stock=99),
+        _prod(31, "Aro plata lisa", precio=12.5, rama=("Aros", "Oro 18k"), sku_prov=None, stock=99),
         _prod(32, "Aro oro", stock=2),
     ))
     assert r.json() | {"errores": []} == {
@@ -503,7 +505,7 @@ def test_resubir_actualiza_sin_sumar_stock(client, db, base_productos):
     assert p.descripcion == "Aro plata lisa"
     assert p.precio_usd == Decimal("12.50")
     assert p.sku_proveedor is None
-    assert p.categoria.nombre == "Aros"
+    assert p.categoria.nombre == "Oro 18k"
     assert _stock(db, p, base_productos["cd"].id) == 4
 
 
@@ -813,3 +815,31 @@ def test_stock_codigo_repetido_es_error(client, db, con_stock):
 def test_stock_exige_el_permiso(client, maestra, clave_configurada):
     _login(client, "admin")
     assert _subir(client, "stock", _stock_xlsx(_fila_stock(31, 1, 1))).status_code == 403
+
+
+# ── La última categoría, también en el Excel ────────────────────────────────
+
+
+def test_un_producto_del_excel_no_va_en_una_categoria_intermedia(client, db, base_productos):
+    r = _subir(client, "productos", _productos_xlsx(_prod(31), _prod(32, "Aro oro", rama=("Aros",))))
+    datos = r.json()
+    assert datos["creados"] == 0
+    assert datos["errores"] == [
+        {"fila": 3, "error": "La categoría 'Aros' no es la última: elegí una subcategoría"}
+    ]
+    assert _producto(db, "00031") is None
+
+
+def test_el_excel_no_crea_subcategorias_debajo_de_una_categoria_con_productos(
+    client, db, base_productos
+):
+    _subir(client, "productos", _productos_xlsx(_prod(31)))
+    r = _subir(client, "categorias", _categorias_xlsx(
+        _rama("Aros", codigo="01"),
+        _rama("Aros", "Plata 925", codigo="01.01"),
+        _rama("Aros", "Plata 925", "Circón", codigo="01.01.01"),
+    ))
+    errores = r.json()["errores"]
+    assert any(
+        "'Aros › Plata 925' tiene 1 producto: pasalos a otra categoría" in e["error"] for e in errores
+    ), errores

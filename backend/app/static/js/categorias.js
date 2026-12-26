@@ -29,6 +29,11 @@ function arbolCategorias() {
         // el mismo de todas las bajas y el texto lo pone quien lo abre.
         confirmacion: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
 
+        // El padre tiene productos (409 `categoria_con_productos`): a dónde
+        // pasan al crearle la subcategoría. `destino` es 'nueva' o el id de
+        // otra categoría que sea la última de su rama (`hojas`).
+        pasarProductos: { abierto: false, mensaje: '', padreId: null, destino: 'nueva', hojas: [] },
+
         /**
          * Nodos que se dibujan: cada raíz y, de forma recursiva, los hijos
          * de las ramas abiertas.
@@ -118,28 +123,19 @@ function arbolCategorias() {
             };
         },
 
-        async guardar() {
+        async guardar(moverProductosA = null) {
             this.form.guardando = true;
             try {
                 const alta = !this.form.id;
                 const cuerpo = { nombre: this.form.nombre, orden: Number(this.form.orden) || 0 };
                 // El nivel no viaja: lo deriva el backend del padre.
                 if (alta) cuerpo.parent_id = this.form.parent_id;
+                if (alta && moverProductosA !== null) cuerpo.mover_productos_a = moverProductosA;
 
-                const resp = await fetch(
+                const creada = await window.pedir(
                     alta ? '/api/v1/categorias' : '/api/v1/categorias/' + this.form.id,
-                    {
-                        method: alta ? 'POST' : 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        credentials: 'same-origin',
-                        body: JSON.stringify(cuerpo),
-                    }
+                    { method: alta ? 'POST' : 'PUT', body: JSON.stringify(cuerpo) }
                 );
-
-                if (!resp.ok) {
-                    const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo guardar la categoría');
-                }
 
                 // Al crear un hijo se abre la rama del padre, para que el
                 // nodo nuevo quede a la vista y no parezca que no pasó nada.
@@ -148,13 +144,51 @@ function arbolCategorias() {
                 }
 
                 this.form.abierto = false;
-                window.toast(alta ? 'Categoría creada' : 'Categoría actualizada', 'exito');
+                this.pasarProductos.abierto = false;
+                let aviso = alta ? 'Categoría creada' : 'Categoría actualizada';
+                if (alta && creada.productos_movidos) {
+                    const n = creada.productos_movidos;
+                    aviso += ` · ${n} producto${n === 1 ? '' : 's'} pasaron a «${creada.productos_a}»`;
+                }
+                window.toast(aviso, 'exito');
                 this.cargar();
             } catch (e) {
-                window.toast(e.message, 'error');
+                if (e.detalle?.codigo === 'categoria_con_productos') {
+                    await this._preguntarADondePasan(e.message, e.detalle.categoria_id);
+                } else {
+                    window.toast(e.message || 'No se pudo guardar la categoría', 'error');
+                }
             } finally {
                 this.form.guardando = false;
             }
+        },
+
+        /**
+         * Las opciones: la subcategoría nueva (por defecto) o cualquier otra
+         * categoría que sea la última de su rama, salvo el padre. Se pide el
+         * árbol entero: el de la pantalla puede venir filtrado.
+         */
+        async _preguntarADondePasan(mensaje, padreId) {
+            let hojas = [];
+            try {
+                const arbol = await window.pedir('/api/v1/categorias/arbol');
+                const recorrer = (nodos, ruta) => {
+                    for (const n of nodos) {
+                        const nombre = ruta ? `${ruta} › ${n.nombre}` : n.nombre;
+                        if (n.hijos.length) recorrer(n.hijos, nombre);
+                        else if (n.id !== padreId) hojas.push({ id: n.id, nombre });
+                    }
+                };
+                recorrer(arbol, '');
+            } catch (e) {
+                hojas = [];
+            }
+            this.pasarProductos = { abierto: true, mensaje, padreId, destino: 'nueva', hojas };
+        },
+
+        confirmarPasarProductos() {
+            const d = this.pasarProductos.destino;
+            this.guardar(d === 'nueva' ? 'nueva' : Number(d));
         },
 
         /* --- Baja --- */

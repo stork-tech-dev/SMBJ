@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -17,6 +19,10 @@ class CategoriaCrear(BaseModel):
     nombre: str = Field(min_length=1, max_length=150)
     parent_id: int | None = None
     orden: int = Field(default=0, ge=0)
+    # Si el padre tiene productos (409 `categoria_con_productos`): a dónde
+    # pasan. "nueva" = a la subcategoría que se crea; un id = a esa otra
+    # categoría, que tiene que ser la última de su rama.
+    mover_productos_a: Literal["nueva"] | int | None = None
 
 
 class CategoriaEditar(BaseModel):
@@ -42,6 +48,13 @@ class CategoriaResponse(BaseModel):
     orden: int
     created_at: datetime
     updated_at: datetime
+
+
+class CategoriaCreada(CategoriaResponse):
+    """El alta, con los productos que pasaron del padre (si tenía)."""
+
+    productos_movidos: int = 0
+    productos_a: str | None = None
 
 
 class CategoriaNodo(BaseModel):

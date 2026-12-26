@@ -37,7 +37,7 @@ from app.models.punto_de_venta import PuntoDeVenta
 from app.models.usuario import Usuario
 from app.services import stock as servicio_stock
 from app.services.auth import TokenInvalido, _crear_token, verificar_token
-from app.services.categorias import crear_categoria, editar_categoria
+from app.services.categorias import contar_productos, crear_categoria, editar_categoria
 from app.services.productos import _validar_descripcion, crear_producto, editar_producto
 from app.services.proveedores import _aplicar_cambio_dolar, crear_proveedor
 from app.services.roles import ReglaDeNegocio
@@ -417,6 +417,11 @@ def importar_categorias(
 
     errores: list[dict] = []
     ramas: list[tuple[list[str], list[int]]] = []
+    # Una categoría que ya existe y tiene productos no puede recibir una
+    # subcategoría nueva: dejaría de ser la última y sus productos quedarían
+    # colgando de una categoría intermedia. Se pasan antes, desde Categorías.
+    en_base = _rutas_existentes(db)
+    productos_de: dict[int, int] = {}
     # Consistencia entre filas: una ruta tiene un solo código y un código
     # una sola ruta. Se guarda en qué fila apareció primero, para el mensaje.
     codigo_de_ruta: dict[tuple, tuple[str, int]] = {}
@@ -450,6 +455,21 @@ def importar_categorias(
             if otra[0] != ruta:
                 error_fila = f"El código de '{texto}' ya lo usa otra categoría en la fila {otra[1]}"
                 break
+        if error_fila is None:
+            for nivel in range(1, len(nombres)):
+                padre = en_base.get(claves[:nivel])
+                if padre is None or claves[:nivel + 1] in en_base:
+                    continue
+                if padre.id not in productos_de:
+                    productos_de[padre.id] = contar_productos(db, padre.id)
+                cantidad = productos_de[padre.id]
+                if cantidad:
+                    error_fila = (
+                        f"'{' › '.join(nombres[:nivel])}' tiene {cantidad} "
+                        f"producto{'s' if cantidad != 1 else ''}: pasalos a otra "
+                        "categoría antes de crearle subcategorías"
+                    )
+                    break
         if error_fila:
             errores.append({"fila": fila, "error": error_fila})
             continue
@@ -539,7 +559,8 @@ def _entero(valor) -> int | None:
 
 
 def _validar_fila_producto(
-    reg: dict, proveedores: dict[str, Proveedor], rutas: dict[tuple, Categoria]
+    reg: dict, proveedores: dict[str, Proveedor], rutas: dict[tuple, Categoria],
+    con_hijos: set[int] | None = None,
 ) -> dict | str:
     """Los datos listos para el alta, o el mensaje de error de la fila."""
     codigo = _entero(reg["codigo"])
@@ -574,6 +595,9 @@ def _validar_fila_producto(
     categoria = rutas.get(tuple(_clave_nombre(n) for n in niveles))
     if categoria is None:
         return f"No existe la categoría '{' › '.join(niveles)}'"
+    # Un producto va siempre en la última categoría de su rama.
+    if con_hijos is not None and categoria.id in con_hijos:
+        return f"La categoría '{' › '.join(niveles)}' no es la última: elegí una subcategoría"
 
     if not _es_numero(reg["precio"]):
         return "El precio USD tiene que ser un número"
@@ -625,6 +649,10 @@ def importar_productos(
 
     proveedores = {_clave_nombre(p.nombre): p for p in db.execute(select(Proveedor)).scalars()}
     rutas = _rutas_existentes(db)
+    # Las categorías que tienen subcategorías: ahí no va un producto.
+    con_hijos = {
+        c.parent_id for c in rutas.values() if c.parent_id is not None
+    }
     existentes = {
         p.sku: p
         for p in db.execute(select(Producto)).unique().scalars()
@@ -636,7 +664,7 @@ def importar_productos(
 
     for reg in registros:
         fila = reg["fila"]
-        datos = _validar_fila_producto(reg, proveedores, rutas)
+        datos = _validar_fila_producto(reg, proveedores, rutas, con_hijos)
         if isinstance(datos, str):
             errores.append({"fila": fila, "error": datos})
             continue

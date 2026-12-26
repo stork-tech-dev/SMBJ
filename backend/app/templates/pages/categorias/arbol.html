@@ -173,6 +173,47 @@
         </div>
     </div>
 
+    {# ---------- A dónde pasan los productos del padre ----------
+       Al crear una subcategoría debajo de una categoría con productos: esa
+       categoría deja de ser la última, así que sus productos pasan a la
+       nueva o a otra que sea la última. Cancelar no crea nada. #}
+    <div x-show="pasarProductos.abierto" x-cloak
+         class="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 overflow-y-auto"
+         @keydown.escape.window="pasarProductos.abierto = false"
+         role="dialog" aria-modal="true" aria-labelledby="titulo-pasar-productos">
+        <div class="w-full max-w-[35rem] my-8 bg-surface rounded-[10px]
+                    shadow-[0_0_15px_0_rgba(0,0,0,0.25)] px-6 sm:px-10 py-8">
+            <h2 id="titulo-pasar-productos" class="text-lg font-black text-welcome">
+                ¿A dónde pasan los productos?
+            </h2>
+            <p class="mt-3 text-base" x-text="pasarProductos.mensaje"></p>
+            <p class="mt-2 text-sm text-texto-muted">
+                Un producto va siempre en la última categoría: las promociones, los
+                reportes y la reposición se arman por categoría.
+            </p>
+
+            <div class="mt-5 flex flex-col gap-1">
+                <label for="pasar-destino" class="text-sm font-semibold text-texto-header">Pasan a</label>
+                <select id="pasar-destino" x-model="pasarProductos.destino" class="campo-linea min-h-toque">
+                    <option value="nueva" x-text="'A la subcategoría nueva «' + form.nombre + '»'"></option>
+                    <template x-for="h in pasarProductos.hojas" :key="h.id">
+                        <option :value="h.id" x-text="h.nombre"></option>
+                    </template>
+                </select>
+            </div>
+
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 mt-8">
+                <button type="button" @click="pasarProductos.abierto = false"
+                        class="h-boton min-h-toque px-5 rounded-input border border-borde text-base
+                               hover:border-primary hover:text-primary">Cancelar</button>
+                <button type="button" @click="confirmarPasarProductos()" :disabled="form.guardando"
+                        class="h-boton min-h-toque px-6 rounded-input bg-primary text-white text-base
+                               font-medium hover:bg-primary-hover disabled:opacity-60"
+                        x-text="form.guardando ? 'Guardando…' : 'Crear y pasar los productos'"></button>
+            </div>
+        </div>
+    </div>
+
     {# ---------- Confirmación de baja ---------- #}
     {# Era una copia a mano del mismo diálogo, con su propio `rounded-[20px]`
        y sin Escape. Ahora sale del macro, como el resto de las bajas: el

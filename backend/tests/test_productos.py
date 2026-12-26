@@ -1127,18 +1127,47 @@ def test_la_categoria_del_choque_es_exacta_y_no_la_rama(
     db, autor, config, proveedor, arbol
 ):
     """
-    A diferencia del FILTRO del listado, que sí incluye la descendencia: dos
-    productos iguales en categorías padre e hija son un problema de
-    clasificación, no una fila duplicada. El índice único de la base compara
-    `categoria_id` a secas, así que el service tiene que hacer lo mismo o
-    rechazaría cosas que la base acepta.
+    A diferencia del FILTRO del listado, que sí incluye la descendencia: el
+    índice único de la base compara `categoria_id` a secas, así que dos
+    productos iguales en categorías hermanas (de la misma rama) no chocan.
     """
-    _, zapatillas, deportivas, _, _ = arbol
+    _, _, deportivas, urbanas, _ = arbol
 
-    _crear(db, autor, zapatillas, proveedor, "Modelo clásico")
-    otro = _crear(db, autor, deportivas, proveedor, "Modelo clásico")
+    _crear(db, autor, deportivas, proveedor, "Modelo clásico")
+    otro = _crear(db, autor, urbanas, proveedor, "Modelo clásico")
 
     assert otro.id
+
+
+# ── Un producto va siempre en la última categoría ───────────────────────────
+
+
+def test_un_producto_no_va_en_una_categoria_que_no_es_la_ultima(
+    db, autor, config, proveedor, arbol
+):
+    _, zapatillas, deportivas, urbanas, _ = arbol
+    with pytest.raises(ReglaDeNegocio, match="'Zapatillas' no es la última categoría"):
+        _crear(db, autor, zapatillas, proveedor, "Modelo intermedio")
+
+    producto = _crear(db, autor, deportivas, proveedor, "Modelo hoja")
+    with pytest.raises(ReglaDeNegocio, match="no es la última categoría"):
+        servicio.editar_producto(db, autor, producto.id, categoria_id=zapatillas.id)
+    servicio.editar_producto(db, autor, producto.id, categoria_id=urbanas.id)
+    assert producto.categoria_id == urbanas.id
+
+
+def test_api_rechaza_un_producto_en_una_categoria_intermedia(
+    client, db, autor, config, proveedor, arbol
+):
+    _, zapatillas, _, _, _ = arbol
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": autor.username, "password": "Test1234!"})
+    resp = client.post("/api/v1/productos", json={
+        "categoria_id": zapatillas.id, "proveedor_id": proveedor.id,
+        "precio_usd": "10", "descripcion": "Modelo por la API",
+    })
+    assert resp.status_code == 409, resp.text
+    assert "no es la última categoría" in resp.json()["detail"]
 
 
 def test_un_producto_inactivo_sigue_ocupando_su_descripcion(
@@ -2246,3 +2275,17 @@ def test_api_stock_antes_de_desactivar(
     assert resp.status_code == 200, resp.text
     assert resp.json()[0]["unidades"] == 4
     assert resp.json()[0]["variantes"][0]["descripcion_sufijo"] == "Talle 2"
+
+
+def test_un_producto_viejo_en_una_categoria_intermedia_se_sigue_editando(
+    db, autor, config, proveedor, arbol
+):
+    """Antes del control pudo quedar uno así: se edita sin mover de categoría."""
+    _, zapatillas, deportivas, _, _ = arbol
+    producto = _crear(db, autor, deportivas, proveedor, "Modelo viejo")
+    producto.categoria_id = zapatillas.id  # como quedó antes del control
+    db.flush()
+
+    servicio.editar_producto(db, autor, producto.id, categoria_id=zapatillas.id,
+                             descripcion="Modelo viejo editado")
+    assert producto.descripcion == "Modelo viejo editado"
