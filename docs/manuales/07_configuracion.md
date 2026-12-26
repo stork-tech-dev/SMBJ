@@ -133,6 +133,10 @@ Las promociones no se borran: las ventas ya confirmadas guardan la referencia a 
 
 El precio de venta de cada producto sale de su precio en dólares por el **dólar de su proveedor**. Cuando cambia el dólar de un proveedor, el sistema recalcula solo los precios de todos sus productos.
 
+### Nombre del proveedor
+
+No puede haber dos proveedores con el mismo nombre. Al dar de alta uno, o al cambiarle el nombre, si ya existe otro igual aparece *"Ya existe un proveedor con ese nombre: ABRIDORES LILI"* y no se guarda. No importan las mayúsculas, los espacios de más ni las tildes: "ABRIDORES LILI" y "abridores  lili" son el mismo. También cuentan los proveedores desactivados o inhabilitados (el aviso lo aclara): en ese caso, reactivá el que ya existe en vez de crear otro.
+
 ### Controles al cambiar el dólar
 
 Valen igual al cambiar el dólar de un proveedor, en el cambio masivo y al importar el Excel:
