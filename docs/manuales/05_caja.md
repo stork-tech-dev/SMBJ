@@ -92,7 +92,7 @@ Los usuarios **activos** que la Cuenta Maestra habilitó como **"Autorizador de 
 
 ### Reporte de novedades
 
-En **Reportes → Reportes de Caja → Novedades de caja** se ven todas las novedades agrupadas por turno, con el subtotal de entradas, salidas y neto de cada turno y del período.
+En **Reportes → Reportes de Caja → Novedades de caja** se ven todas las novedades agrupadas por turno, con el subtotal de entradas, salidas y neto de cada turno y del período. Cada turno dice quién lo abrió y quién lo cerró, con nombre y apellido.
 
 Se filtra por **Desde** y **Hasta** (las dos fechas incluidas) y por local. Al entrar, el rango va del **1° del mes en curso a hoy**; "Limpiar filtros" vuelve a ese rango. Cada turno muestra su fecha y su horario. **"Exportar a Excel"** baja lo mismo que se ve, con una columna de fecha.
 
@@ -109,10 +109,10 @@ Los turnos se muestran del más reciente al más antiguo: el **turno en curso ap
 
 El **turno en curso** se ve siempre completo. Los **turnos cerrados** aparecen **colapsados**: solo se ve su horario. Para ver el detalle, tocá la **flecha** de la derecha; tocala de nuevo para ocultarlo.
 
-Cada turno aparece como una tarjeta con su horario y tres secciones bien separadas:
+Cada turno aparece como una tarjeta con su horario, **quién lo abrió y quién lo cerró** (con nombre y apellido; si sigue abierto dice *"Sin cerrar"*) y tres secciones bien separadas:
 
 - **Saldo inicial**: el efectivo con el que se abrió la caja, con la hora de apertura. Va aparte y en negro (no en verde) porque no es una venta ni plata que entró durante el turno: es con lo que se arrancó.
-- **Ventas y movimientos**: cada venta, seña, cobro de joyero, diferencia cobrada en un cambio (*"Cambio #N — diferencia"*), novedad y retiro de efectivo, en orden de hora, con su medio de pago. En las ventas, al lado del medio de pago aparece el **usuario de la vendedora** que la registró, para identificarla. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña. Las **ventas anuladas** siguen apareciendo, en **rojo** y con el importe tachado y la leyenda *"anulada · no suma"*: así se ve que la venta existió y se anuló, pero esa plata no cuenta en la caja.
+- **Ventas y movimientos**: cada venta, seña, cobro de joyero, diferencia cobrada en un cambio (*"Cambio #N — diferencia"*), novedad y retiro de efectivo, en orden de hora, con su medio de pago. Al lado del medio de pago aparece el **nombre y apellido** de quien hizo cada movimiento: la vendedora en las ventas, quien cobró la diferencia en los cambios, quien registró la seña, el cobro de joyero o la novedad, y quien hizo el retiro de efectivo. Los ingresos se ven en verde con "+", los egresos en rojo con "−". La parte de una venta pagada con seña aparece en gris con la leyenda *"no suma"*, porque esa plata ya entró cuando se dejó la seña. Las **ventas anuladas** siguen apareciendo, en **rojo** y con el importe tachado y la leyenda *"anulada · no suma"*: así se ve que la venta existió y se anuló, pero esa plata no cuenta en la caja. Dicen además **quién la anuló**.
 - **Totales**: lo que entró y salió durante el turno, **sin el saldo inicial**:
   - Una **barra de colores** que muestra qué parte de los ingresos entró por cada medio de pago.
   - Debajo, la lista de **ingresos por medio de pago** (efectivo, tarjetas, transferencias, etc.), de mayor a menor, cada uno con su color. Cada medio tiene siempre el mismo color, en cualquier turno o día.
@@ -142,10 +142,10 @@ En **Reportes → Reportes de Caja → Movimientos de caja por turno** se ve lo 
 
 - **Arriba, el total del día por medio de pago**: lo que entró por cada medio (efectivo, tarjetas, transferencias, etc.) sumando **todos los turnos** del día, con la misma barra de colores del celular y, al pie, los **ingresos del día**. No incluye los saldos iniciales de los turnos.
 - **Debajo, cada turno colapsado**: se ve el turno (local y horario), cuántos movimientos tiene y sus totales —ingresos, egresos y efectivo esperado en caja—. Para ver los movimientos uno por uno, hacé clic en la **flecha** al lado del turno; otro clic los oculta.
-- **Ventas anuladas**: se listan en rojo, con el importe tachado, y no suman en los totales (igual que en el celular).
-- **Vendedora**: en cada venta, una columna al lado del medio de pago muestra el usuario de la vendedora que la registró. En los demás movimientos queda en "—".
+- **Ventas anuladas**: se listan en rojo, con el importe tachado, y no suman en los totales (igual que en el celular). El detalle dice quién la anuló.
+- **Quién**: cada turno dice quién lo abrió y quién lo cerró, y cada movimiento tiene una columna con el nombre y apellido de quien lo hizo (la vendedora, quien cobró la diferencia del cambio, quien registró la seña, el cobro de joyero o la novedad, o quien hizo el retiro).
 
-**"Exportar a Excel"** baja el reporte completo, con el total del día por medio de pago en las primeras filas y la columna **Vendedora** en cada venta.
+**"Exportar a Excel"** baja el reporte completo, con el total del día por medio de pago en las primeras filas quién abrió y cerró cada turno y la columna **Quién** en cada movimiento.
 
 ---
 

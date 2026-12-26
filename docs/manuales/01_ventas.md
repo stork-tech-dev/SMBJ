@@ -183,6 +183,7 @@ Hacé clic en el ícono de ojo (👁) en la fila. Se abre un panel lateral con:
 - Ítems vendidos: descripción, variante, cantidad, precio unitario, descuento, total.
 - Medios de pago usados.
 - Historial de cambios (si fue anulada).
+- **Quién la hizo**: *"Vendió …"* con el nombre y apellido de la vendedora y, si se anuló, *"Anulada por … el …"* con quién la anuló y cuándo.
 
 #### Anular una venta
 
