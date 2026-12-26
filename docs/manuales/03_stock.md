@@ -197,7 +197,7 @@ Un remito con diferencia sigue figurando **"a revisar"** hasta que alguien del s
 
 El remito pasa a **"Con diferencia (revisado)"**, y el detalle muestra quién lo revisó y la nota. Revisar **no mueve stock**: la recepción ya dejó cada local con lo que realmente tiene. Hace falta el permiso **"Revisión de diferencias de remitos"** (lo tienen de entrada Dueño y Distribución).
 
-> Quien recibió el remito **no puede revisar su propia diferencia**: la tiene que revisar otra persona del stock central. Si lo intenta, aparece el mensaje *"Vos recibiste el remito …: la diferencia la tiene que revisar otra persona del stock central"*. La Cuenta Maestra sí puede revisar lo que recibió ella.
+> Quien recibió el remito **no puede revisar su propia diferencia**: la tiene que revisar otra persona del stock central. Por eso, a quien lo recibió no le aparece el botón **"Revisar"** en ese remito. La **Cuenta Maestra** y los **dueños** sí pueden revisar lo que recibieron ellos.
 
 #### Cancelar un envío (origen)
 
