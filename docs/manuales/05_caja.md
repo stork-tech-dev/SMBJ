@@ -98,6 +98,26 @@ Se filtra por **Desde** y **Hasta** (las dos fechas incluidas) y por local. Al e
 
 ---
 
+## Retiro de mercadería de empleadas
+
+Una empleada se lleva un producto que se le descuenta del sueldo, con el descuento de empleada. No es una venta: **no toca la caja** ni el arqueo, pero sí descuenta el stock del local y genera un **código de cambio** (por si el producto es para regalo).
+
+### Registrar un retiro
+
+Desde el celular, en **Operaciones de caja → Retiro de mercadería**:
+
+1. **Empleada:**
+   - **De esta empresa:** elegila de la lista desplegable. Solo aparecen los usuarios **activos** del sistema: si no está en la lista o está dada de baja, no se puede guardar el retiro.
+   - **De la otra empresa:** tocá **"Es de la otra empresa"** y cargá su **nombre y apellido** y su **DNI**, los dos obligatorios. El DNI tiene que ser un número de **7 u 8 dígitos** (podés escribirlo con puntos: *30.111.222*). Si no, aparece *"El DNI tiene que ser un número de 7 u 8 dígitos"*.
+2. **Producto:** escaneá o tipeá el código. Se ve la foto y el stock del local.
+3. **Confirmar:** revisá el precio de lista, el descuento y lo que se descuenta del sueldo, y tocá **"Confirmar retiro"**.
+
+> Si la empleada es **de la otra empresa**, antes de guardar aparece el cartel: *"Esta empleada es de la otra empresa y el sistema no puede verificarla. Si no la conocés, consultá con la supervisora antes de entregar la mercadería"*. Tocá **"La conozco, registrar"** para seguir, o **Cancelar** para no registrar nada.
+
+Al terminar se muestra el **código de cambio**: anotalo si el producto es para regalo.
+
+---
+
 ## Movimientos de caja (celular)
 
 Muestra todo lo que entró y salió de la caja en cada turno del día, para controlar el recorrido antes de cerrar. Requiere permiso de caja.
