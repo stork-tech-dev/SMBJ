@@ -28,6 +28,8 @@ from app.schemas.productos import (
     ProductoEstado,
     ProductoResponse,
     ProductoSimilar,
+    StockAntesDeDesactivar,
+    StockDeProductoResponse,
     VarianteCrear,
     VarianteEditar,
     VarianteListadoResponse,
@@ -152,6 +154,27 @@ def similares(
         categoria_id=categoria_id,
         proveedor_id=proveedor_id,
     )
+
+
+@router.post(
+    "/stock-antes-de-desactivar",
+    response_model=list[StockDeProductoResponse],
+    summary="De los productos a desactivar, cuáles tienen stock y cuánto",
+)
+def stock_antes_de_desactivar(
+    datos: StockAntesDeDesactivar,
+    db: Session = Depends(get_db),
+    _=Depends(requiere_permiso(Modulo.PRODUCTOS, "editar")),
+):
+    """
+    Desactivar un producto apaga TODAS sus variantes. Antes de hacerlo, la
+    pantalla pregunta cuáles de los elegidos tienen stock vendible en alguna
+    variante, cuántas unidades y en cuáles, para avisarlo y dejar sacarlos
+    de la selección. No modifica nada: es POST solo por el largo de la lista.
+
+    Va declarado ANTES de `/{producto_id}`, como `/variantes`.
+    """
+    return servicio.stock_de_productos(db, datos.producto_ids)
 
 
 @router.get(

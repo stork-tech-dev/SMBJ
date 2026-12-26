@@ -7,6 +7,7 @@
 {% from "components/botones.html" import accion, acciones %}
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/modal_confirmacion.html" import modal_confirmacion %}
+{% from "pages/productos/_stock_al_desactivar.html" import modal_stock_al_desactivar %}
 {% from "components/switch_estado.html" import switch_estado %}
 {% from "components/paginacion.html" import paginacion %}
 {% from "components/miniatura.html" import miniatura %}
@@ -758,6 +759,8 @@
     </div>
 
     {{ modal_confirmacion() }}
+    {# Antes de "Desactivar seleccionados": los que tienen stock en otra variante. #}
+    {{ modal_stock_al_desactivar() }}
 </div>
 {% endblock %}
 

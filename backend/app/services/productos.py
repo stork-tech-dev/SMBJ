@@ -1045,6 +1045,48 @@ def editar_producto(
     return producto
 
 
+def stock_de_productos(db: Session, producto_ids: list[int]) -> list[dict]:
+    """
+    Lo que se pierde para vender si se desactivan esos productos: de los que
+    tienen stock VENDIBLE en alguna variante, cuántas unidades y en cuáles.
+
+    Desactivar un producto apaga todas sus variantes, y el filtro "Stock 0"
+    del listado muestra solo las variantes vacías: sin esto, una variante
+    con unidades se apagaba sin que nadie lo viera. `Variante.stock_total`
+    ya deja afuera las Ubicaciones Especiales (no es stock vendible). Los de
+    stock infinito no van: su stock no se controla.
+    """
+    if not producto_ids:
+        return []
+    variantes = db.execute(
+        select(Variante)
+        .join(Producto, Producto.id == Variante.producto_id)
+        .where(
+            Variante.producto_id.in_(producto_ids),
+            Producto.stock_infinito.is_(False),
+            Variante.stock_total > 0,
+        )
+        .order_by(Producto.descripcion, Variante.id)
+    ).scalars().all()
+
+    por_producto: dict[int, dict] = {}
+    for v in variantes:
+        fila = por_producto.setdefault(v.producto_id, {
+            "producto_id": v.producto_id,
+            "descripcion": v.producto.descripcion,
+            "unidades": 0,
+            "variantes": [],
+        })
+        fila["unidades"] += v.stock_total
+        fila["variantes"].append({
+            "variante_id": v.id,
+            "codigo": v.codigo_con_verificador,
+            "descripcion_sufijo": v.descripcion_sufijo,
+            "unidades": v.stock_total,
+        })
+    return list(por_producto.values())
+
+
 def cambiar_estado_producto(
     db: Session, autor: Usuario, producto_id: int, activo: bool, ip_origen: str | None = None
 ) -> Producto:

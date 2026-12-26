@@ -2152,3 +2152,93 @@ def test_la_auditoria_de_variantes_usa_el_nombre_nuevo(db, autor, producto):
     ).scalars().all()
 
     assert entidades and set(entidades) == {"producto_variantes"}
+
+
+# ============================================================================
+# ANTES DE DESACTIVAR: STOCK EN OTRAS VARIANTES
+# ============================================================================
+
+
+@pytest.fixture
+def ingresar(db, autor):
+    from app.models.stock import TipoMovimiento
+    from app.services import stock as servicio_stock
+
+    def _ingresar(variante, cantidad, punto):
+        servicio_stock.aplicar_movimiento(
+            db, autor, tipo=TipoMovimiento.INGRESO_PROVEEDOR,
+            variante_id=variante.id, cantidad=cantidad, punto_venta_destino_id=punto.id,
+        )
+        db.flush()
+
+    return _ingresar
+
+
+@pytest.fixture
+def con_talles(db, autor, producto):
+    """El producto con dos talles: el 1 sin stock, el 2 para cargarle."""
+    uno = servicio.agregar_variante(db, autor, producto.id, sufijo="1", descripcion_sufijo="Talle 1")
+    dos = servicio.agregar_variante(db, autor, producto.id, sufijo="2", descripcion_sufijo="Talle 2")
+    db.flush()
+    return uno, dos
+
+
+def test_avisa_el_stock_de_otra_variante(db, producto, con_talles, ingresar, crear_punto_de_venta):
+    _, dos = con_talles
+    ingresar(dos, 5, crear_punto_de_venta("LC1"))
+
+    filas = servicio.stock_de_productos(db, [producto.id])
+    assert len(filas) == 1
+    assert filas[0]["unidades"] == 5
+    assert [(v["descripcion_sufijo"], v["unidades"]) for v in filas[0]["variantes"]] == [("Talle 2", 5)]
+    assert filas[0]["variantes"][0]["codigo"] == dos.codigo_con_verificador
+
+
+def test_sin_stock_en_ninguna_variante_no_avisa(db, producto, con_talles):
+    assert servicio.stock_de_productos(db, [producto.id]) == []
+
+
+def test_el_stock_de_una_ubicacion_especial_no_cuenta(
+    db, producto, con_talles, ingresar, crear_punto_de_venta
+):
+    from app.models.punto_de_venta import TipoPuntoVenta
+
+    _, dos = con_talles
+    ingresar(dos, 3, crear_punto_de_venta("ROT", "Rotos", TipoPuntoVenta.ESPECIAL))
+    assert servicio.stock_de_productos(db, [producto.id]) == []
+
+
+def test_un_producto_de_stock_infinito_no_avisa(
+    db, autor, producto, con_talles, ingresar, crear_punto_de_venta
+):
+    _, dos = con_talles
+    ingresar(dos, 5, crear_punto_de_venta("LC2"))
+    producto.stock_infinito = True
+    db.flush()
+    assert servicio.stock_de_productos(db, [producto.id]) == []
+
+
+def test_api_stock_antes_de_desactivar(
+    client, db, producto, con_talles, ingresar, crear_punto_de_venta, crear_usuario, roles, dar_permiso
+):
+    _, dos = con_talles
+    ingresar(dos, 4, crear_punto_de_venta("LC3"))
+    crear_usuario("super", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.PRODUCTOS, ver=True)
+    db.commit()
+
+    client.post("/api/v1/auth/login", json={"username": "super", "password": "Test1234!"})
+    url = "/api/v1/productos/stock-antes-de-desactivar"
+    assert client.post(url, json={"producto_ids": [producto.id]}).status_code == 403
+
+    from app.models.permiso import RolPermiso
+
+    fila = db.query(RolPermiso).filter_by(
+        rol_id=roles[ROL_SUPERVISOR].id, modulo="productos", recurso=None
+    ).one()
+    fila.puede_editar = True
+    db.commit()
+    resp = client.post(url, json={"producto_ids": [producto.id]})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()[0]["unidades"] == 4
+    assert resp.json()[0]["variantes"][0]["descripcion_sufijo"] == "Talle 2"

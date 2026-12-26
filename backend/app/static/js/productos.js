@@ -44,6 +44,9 @@ function abmProductos() {
         // checkboxes para selección y desactivación masiva.
         stockCero: false,
         seleccion: [],
+        // Aviso antes de desactivar: los elegidos con stock en otra variante
+        // (POST /productos/stock-antes-de-desactivar).
+        avisoStock: { abierto: false, filas: [] },
 
         // `varianteId` acota el panel al código desde el que se abrió; en
         // null muestra todas las variantes del producto.
@@ -527,18 +530,47 @@ function abmProductos() {
          * tabla donde cada fila es una variante, y el producto entero quedaba
          * desactivado con todas sus variantes. Un error ahí no avisa nada.
          */
-        confirmarEstado(producto) {
+        async confirmarEstado(producto) {
             const desactivando = producto.activo;
+            // Si alguna variante tiene stock, el cartel lo dice: desactivar
+            // apaga todas, y esas unidades dejan de poder venderse.
+            let conStock = '';
+            if (desactivando) {
+                try {
+                    const [fila] = await this._stockAntesDeDesactivar([producto.id]);
+                    if (fila) conStock = ` Tiene ${this._textoStock(fila)}: esas unidades ya no `
+                        + 'se van a poder vender.';
+                } catch (e) {
+                    window.toast(e.message, 'error');
+                    return;
+                }
+            }
             this.confirmacion = {
                 abierta: true,
                 titulo: desactivando ? 'Desactivar producto' : 'Activar producto',
                 mensaje: desactivando
                     ? `¿Desactivar ${producto.descripcion}? Deja de aparecer para vender, `
                       + 'con todas sus variantes. No se borra: el stock y el historial '
-                      + 'se conservan y se puede volver a activar.'
+                      + 'se conservan y se puede volver a activar.' + conStock
                     : `¿Activar ${producto.descripcion}? Vuelve a estar disponible para vender.`,
                 accion: () => this.cambiarEstado(producto, !producto.activo),
             };
+        },
+
+        /* De esos productos, los que tienen stock vendible en alguna variante. */
+        _stockAntesDeDesactivar(ids) {
+            return window.pedir('/api/v1/productos/stock-antes-de-desactivar', {
+                method: 'POST',
+                body: JSON.stringify({ producto_ids: ids }),
+            });
+        },
+
+        /* "5 unidades en stock (Talle 2 · 3, Talle 4 · 2)". */
+        _textoStock(fila) {
+            const detalle = fila.variantes
+                .map((v) => `${v.descripcion_sufijo || v.codigo} · ${v.unidades}`)
+                .join(', ');
+            return `${fila.unidades} ${fila.unidades === 1 ? 'unidad' : 'unidades'} en stock (${detalle})`;
         },
 
         async cambiarEstado(p, activo) {
@@ -595,9 +627,27 @@ function abmProductos() {
             return todos.length > 0 && this.seleccion.length === todos.length;
         },
 
-        desactivarMasivo() {
+        async desactivarMasivo() {
             const n = this.seleccion.length;
             if (!n) return;
+            // Antes de apagar productos enteros: ¿alguno tiene stock en otra
+            // variante? El filtro "Stock 0" muestra solo las vacías.
+            let conStock;
+            try {
+                conStock = await this._stockAntesDeDesactivar([...this.seleccion]);
+            } catch (e) {
+                window.toast(e.message, 'error');
+                return;
+            }
+            if (conStock.length) {
+                this.avisoStock = { abierto: true, filas: conStock };
+                return;
+            }
+            this._confirmarDesactivacionMasiva();
+        },
+
+        _confirmarDesactivacionMasiva() {
+            const n = this.seleccion.length;
             this.confirmacion = {
                 abierta: true,
                 titulo: 'Desactivar productos',
@@ -606,6 +656,28 @@ function abmProductos() {
                        + 'se conservan y se pueden volver a activar.',
                 accion: () => this._ejecutarDesactivacionMasiva(),
             };
+        },
+
+        /* --- Aviso de stock en otra variante --- */
+
+        conStockSeleccionados() {
+            return this.avisoStock.filas.filter((f) => this.seleccion.includes(f.producto_id));
+        },
+
+        sacarDeSeleccion(productoId) {
+            this.seleccion = this.seleccion.filter((id) => id !== productoId);
+        },
+
+        sacarTodosConStock() {
+            const conStock = new Set(this.avisoStock.filas.map((f) => f.producto_id));
+            this.seleccion = this.seleccion.filter((id) => !conStock.has(id));
+        },
+
+        /* Lo que quedó seleccionado, con stock o sin: ya lo vio en el aviso. */
+        desactivarIgual() {
+            if (!this.seleccion.length) return;
+            this.avisoStock.abierto = false;
+            this._ejecutarDesactivacionMasiva();
         },
 
         async _ejecutarDesactivacionMasiva() {

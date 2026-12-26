@@ -2943,3 +2943,13 @@ def test_el_envio_agrega_con_enter_o_el_boton_y_no_al_tipear():
         assert '@keydown.enter.prevent="agregarItem()"' in plantilla
         assert '@click="agregarItem()"' in plantilla
     assert "boton_escanear('alta.codigo', '$refs.codigoEnvio.focus()'" in movil
+
+
+def test_desactivar_seleccionados_avisa_el_stock_de_otras_variantes(client, crear_usuario):
+    """Antes de apagar productos enteros, el aviso de lo que tiene stock y cómo sacarlo."""
+    _sesion_maestra(client, crear_usuario)
+    html = client.get("/productos").text
+
+    assert "Hay productos con stock en otra variante" in html
+    assert "Sacar de la selección" in html
+    assert "Sacar todos los que tienen stock" in html

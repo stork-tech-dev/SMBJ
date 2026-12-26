@@ -1,0 +1,93 @@
+{# ===========================================================================
+   Aviso antes de "Desactivar seleccionados": qué productos elegidos tienen
+   stock vendible en otra variante, y cuántas unidades.
+
+   Desactivar un producto apaga TODAS sus variantes, y el filtro "Stock 0"
+   muestra solo las variantes vacías: sin este aviso, una variante con
+   unidades se apagaba sin que nadie lo viera. Deja sacar esos productos de
+   la selección antes de seguir.
+
+   Estado en `productos.js`: `avisoStock = { abierto, filas }`, las filas de
+   POST /productos/stock-antes-de-desactivar. Métodos: `sacarDeSeleccion(id)`,
+   `sacarTodosConStock()`, `conStockSeleccionados()`, `desactivarIgual()`.
+   =========================================================================== #}
+
+{% from "components/icons.html" import icono %}
+
+{% macro modal_stock_al_desactivar() %}
+<div x-show="avisoStock.abierto" x-cloak
+     class="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 overflow-y-auto"
+     @keydown.escape.window="avisoStock.abierto = false"
+     role="dialog" aria-modal="true" aria-labelledby="titulo-aviso-stock">
+    <div class="w-full max-w-[36rem] my-8 bg-surface rounded-[10px]
+                shadow-[0_0_15px_0_rgba(0,0,0,0.25)]">
+        <div class="flex items-start justify-between gap-3 px-6 sm:px-10 pt-8 pb-2">
+            <h2 id="titulo-aviso-stock" class="text-lg font-black text-welcome">
+                Hay productos con stock en otra variante
+            </h2>
+            <button type="button" @click="avisoStock.abierto = false" aria-label="Cerrar"
+                    class="grid place-items-center min-h-toque min-w-toque -mt-2 text-texto-muted
+                           hover:text-texto">
+                {{ icono('cerrar', clases='w-6 h-6') }}
+            </button>
+        </div>
+
+        <div class="px-6 sm:px-10 pb-8 pt-2">
+            <p class="text-sm">
+                Desactivar un producto apaga <span class="font-semibold">todas</span> sus
+                variantes: las unidades de estas ya no se van a poder vender.
+            </p>
+
+            <div class="mt-4 flex justify-end" x-show="conStockSeleccionados().length > 1" x-cloak>
+                <button type="button" @click="sacarTodosConStock()"
+                        class="min-h-toque px-3 text-sm font-semibold text-primary hover:underline">
+                    Sacar todos los que tienen stock
+                </button>
+            </div>
+
+            <ul class="mt-2 divide-y divide-borde">
+                <template x-for="f in conStockSeleccionados()" :key="f.producto_id">
+                    <li class="py-3 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-base font-medium break-words" x-text="f.descripcion"></p>
+                            <p class="text-sm font-semibold text-danger"
+                               x-text="f.unidades + (f.unidades === 1 ? ' unidad en stock' : ' unidades en stock')"></p>
+                            <ul class="mt-1 text-xs text-texto-muted">
+                                <template x-for="v in f.variantes" :key="v.variante_id">
+                                    <li>
+                                        <span x-text="v.descripcion_sufijo || 'Sin variante'"></span>
+                                        <span class="font-mono" x-text="' (' + v.codigo + ')'"></span>
+                                        <span class="tabular-nums" x-text="' · ' + v.unidades"></span>
+                                    </li>
+                                </template>
+                            </ul>
+                        </div>
+                        <button type="button" @click="sacarDeSeleccion(f.producto_id)"
+                                class="shrink-0 min-h-toque px-4 rounded-input border border-borde text-sm
+                                       hover:border-primary hover:text-primary">
+                            Sacar de la selección
+                        </button>
+                    </li>
+                </template>
+            </ul>
+
+            <p x-show="!conStockSeleccionados().length" x-cloak
+               class="mt-2 p-3 rounded-input bg-surface-alt text-sm text-texto-muted">
+                Ya no queda ninguno con stock en la selección.
+            </p>
+
+            <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 mt-8">
+                <button type="button" @click="avisoStock.abierto = false"
+                        class="h-boton px-5 rounded-input border border-borde text-base
+                               hover:border-primary hover:text-primary">Volver</button>
+                <button type="button" @click="desactivarIgual()" :disabled="!seleccion.length"
+                        class="h-boton px-5 rounded-input bg-danger text-white text-base font-medium
+                               hover:opacity-90 disabled:opacity-60"
+                        x-text="seleccion.length
+                                ? 'Desactivar ' + seleccion.length
+                                : 'No queda nada para desactivar'"></button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endmacro %}

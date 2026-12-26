@@ -67,6 +67,28 @@ class ProductoEstado(BaseModel):
     activo: bool
 
 
+class StockAntesDeDesactivar(BaseModel):
+    """Los productos que se van a desactivar (en "Desactivar seleccionados")."""
+
+    producto_ids: list[int] = Field(..., min_length=1, max_length=500)
+
+
+class VarianteConStock(BaseModel):
+    variante_id: int
+    codigo: str
+    descripcion_sufijo: str | None
+    unidades: int
+
+
+class StockDeProductoResponse(BaseModel):
+    """Un producto con stock vendible en alguna variante: lo que se pierde al desactivarlo."""
+
+    producto_id: int
+    descripcion: str
+    unidades: int
+    variantes: list[VarianteConStock]
+
+
 class VarianteCrear(BaseModel):
     sufijo: str = Field(min_length=1, max_length=1, description="Un carácter alfanumérico")
     # Cómo se nombra la variante en pantalla ("Rojo", "Talle 42"). Obligatoria:
