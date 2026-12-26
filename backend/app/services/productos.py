@@ -351,6 +351,21 @@ def _siguiente_sku(db: Session) -> str:
         raise ReglaDeNegocio(str(exc)) from exc
 
 
+def exigir_activo(variante: Variante, para: str) -> None:
+    """
+    Un producto dado de baja (o su variante) no se vende, no se lleva en un
+    cambio, no se retira y no se compra: "'X' está dado de baja: no se puede
+    {para}". Es la misma regla para todos los caminos (Principio 2).
+
+    Lo que el cliente DEVUELVE en un cambio no pasa por acá: es mercadería
+    que vuelve, aunque el producto ya no se venda.
+    """
+    if not variante.producto.activo or not variante.activo:
+        raise ReglaDeNegocio(
+            f"'{variante.producto.descripcion}' está dado de baja: no se puede {para}"
+        )
+
+
 def codigo_no_encontrado(db: Session, codigo: str) -> dict:
     """
     Qué decir de un código que no se encontró: de qué marca es por su
@@ -830,7 +845,10 @@ def listar_variantes(
     if temporada:
         consulta = consulta.where(Producto.temporada == temporada)
     if activo is not None:
-        consulta = consulta.where(Producto.activo.is_(activo))
+        # Activo es el producto Y la variante: lo que se puede vender,
+        # cambiar o comprar (`exigir_activo`).
+        vigente = and_(Producto.activo.is_(True), Variante.activo.is_(True))
+        consulta = consulta.where(vigente if activo else ~vigente)
     if stock_cero:
         # Variantes con stock total = 0, excluyendo productos con stock
         # infinito (esos nunca están "sin stock"). `Variante.stock_total`

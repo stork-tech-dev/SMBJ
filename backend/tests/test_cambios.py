@@ -1836,3 +1836,32 @@ def test_la_diferencia_cobrada_en_un_cambio_dice_quien_la_cobro(
     grupo = reportes_caja.movimientos(db, date.today(), local.id)["turnos"][0]
     m = next(m for m in grupo["movimientos"] if m["tipo"] == "cambio")
     assert m["vendedor"] == "Marta Ruiz"
+
+
+# ── Producto dado de baja ───────────────────────────────────────────────────
+
+
+def test_un_producto_dado_de_baja_no_se_lleva_en_un_cambio_pero_se_devuelve(
+    db, autor, local, venta
+):
+    from app.models.producto import Variante
+    from app.services import productos as servicio_productos
+    from app.services.roles import ReglaDeNegocio
+
+    anillo = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"][0]
+    cambio, _ = servicio_cambios.iniciar_cambio(
+        db, autor, tipo=TipoCambio.COMUN, punto_de_venta_id=local.id,
+        codigos_cambio=[venta.codigo_cambio],
+    )
+    variante = db.get(Variante, anillo["variante_id"])
+    servicio_productos.cambiar_estado_producto(db, autor, variante.producto_id, activo=False)
+
+    # Lo que devuelve, sí: vuelve aunque ya no se venda.
+    servicio_cambios.agregar_item_devuelto(db, cambio, anillo["variante_id"], anillo["venta_item_id"])
+    # Lo que se lleva, no.
+    with pytest.raises(ReglaDeNegocio, match="está dado de baja: no se puede cambiar"):
+        servicio_cambios.agregar_item_nuevo(db, cambio, anillo["variante_id"])
+
+    # Y la búsqueda del cambio no lo ofrece.
+    filas, _total = servicio_cambios.buscar_productos(db, cambio, variante.producto.descripcion)
+    assert anillo["variante_id"] not in {f["variante_id"] for f in filas}

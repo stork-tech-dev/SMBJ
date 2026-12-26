@@ -173,10 +173,9 @@ def registrar_retiro(
         es_propia, dni = False, normalizar_dni(empleada_dni)
 
     variante = servicio_stock.obtener_variante(db, variante_id)
-    if not variante.activo or not variante.producto.activo:
-        raise ReglaDeNegocio(
-            f"'{variante.producto.descripcion}' está dado de baja: no se puede retirar"
-        )
+    from app.services.productos import exigir_activo
+
+    exigir_activo(variante, "retirar")
 
     cotizacion = cotizar(db, variante)
 

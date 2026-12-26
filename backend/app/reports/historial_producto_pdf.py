@@ -28,6 +28,13 @@ TIPOS_MOVIMIENTO = {
     "ajuste_auditoria": "Ajuste de auditoría",
     "retiro_mercaderia": "Retiro de empleada",
 }
+# Qué fue cada fila de la parte "Carga".
+TIPOS_CARGA = {
+    "alta": "Alta",
+    "ingreso": "Ingreso",
+    "baja": "Dado de baja",
+    "reactivacion": "Reactivado",
+}
 CAMPOS_PRECIO = {
     "precio_usd": "Precio USD",
     "precio_venta": "Precio de venta",
@@ -42,6 +49,7 @@ ORIGENES_DOLAR = {
 }
 NOMBRES = {
     "tipos_movimiento": TIPOS_MOVIMIENTO,
+    "tipos_carga": TIPOS_CARGA,
     "campos_precio": CAMPOS_PRECIO,
     "origenes_dolar": ORIGENES_DOLAR,
 }

@@ -450,3 +450,23 @@ def test_quitar_item(db, autor, proveedor, cd, variante, config):
     db.flush()
     compra = servicio.obtener_compra_completa(db, compra.id)
     assert len(compra.items) == 0
+
+
+# ---------------------------------------------------------------------------
+# Producto dado de baja
+# ---------------------------------------------------------------------------
+
+def test_un_producto_dado_de_baja_no_se_compra(client, db, autor, proveedor, cd, variante, config):
+    from app.services.roles import ReglaDeNegocio
+
+    compra = servicio.iniciar_compra(db, autor, proveedor_id=proveedor.id, punto_de_venta_id=cd.id)
+    servicio_productos.cambiar_estado_producto(db, autor, variante.producto_id, activo=False)
+    with pytest.raises(ReglaDeNegocio, match="está dado de baja: no se puede comprar"):
+        servicio.agregar_item(
+            db, autor, compra_id=compra.id, variante_id=variante.id,
+            cantidad=1, precio_usd=Decimal("10"),
+        )
+
+    # La búsqueda de la compra (solo activos) no lo ofrece.
+    filas, _ = servicio_productos.listar_variantes(db, busqueda="Anillo", activo=True)
+    assert variante.id not in {v.id for v in filas}

@@ -83,6 +83,11 @@ function historialProducto(productoInicial, nombres) {
             return nombres.tipos_movimiento[tipo] || tipo;
         },
 
+        // Alta, Ingreso, Dado de baja, Reactivado (los textos del PDF).
+        tipoCarga(tipo) {
+            return nombres.tipos_carga[tipo] || tipo;
+        },
+
         campoPrecio(fila) {
             const campo = nombres.campos_precio[fila.campo] || fila.campo;
             const origen = fila.origen ? nombres.origenes_dolar[fila.origen] : '';

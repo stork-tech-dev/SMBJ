@@ -98,6 +98,32 @@ def buscar_productos(db: Session, texto: str, limite: int = 10) -> list[Producto
 # ---------------------------------------------------------------------------
 
 
+def _cambios_de_estado(db: Session, producto: Producto):
+    """Las bajas y reactivaciones del producto, la más vieja primero."""
+    return db.execute(
+        select(Auditoria, Usuario.nombre)
+        .outerjoin(Usuario, Usuario.id == Auditoria.usuario_id)
+        .where(
+            Auditoria.entidad == "productos",
+            Auditoria.entidad_id == producto.id,
+            Auditoria.accion.in_(("producto.desactivar", "producto.activar")),
+        )
+        .order_by(Auditoria.timestamp, Auditoria.id)
+    ).all()
+
+
+def _baja(db: Session, producto: Producto) -> dict | None:
+    """Si está dado de baja: cuándo y quién (la última baja)."""
+    if producto.activo:
+        return None
+    bajas = [
+        {"fecha": a.timestamp, "usuario": usuario}
+        for a, usuario in _cambios_de_estado(db, producto)
+        if a.accion == "producto.desactivar"
+    ]
+    return bajas[-1] if bajas else None
+
+
 def _carga(db: Session, producto: Producto, ids: list[int], variantes: dict) -> list[dict]:
     altas = db.execute(
         select(Auditoria, Usuario.nombre)
@@ -118,6 +144,20 @@ def _carga(db: Session, producto: Producto, ids: list[int], variantes: dict) -> 
             "usuario": usuario,
         }
         for a, usuario in altas
+    ]
+    # Cada baja y reactivación del producto, con quién y cuándo (de la
+    # auditoría): así queda la historia completa aunque se haya dado de baja
+    # y reactivado más de una vez.
+    filas += [
+        {
+            "fecha": a.timestamp,
+            "tipo": "baja" if a.accion == "producto.desactivar" else "reactivacion",
+            "variante": None,
+            "cantidad": None,
+            "punto_de_venta": None,
+            "usuario": usuario,
+        }
+        for a, usuario in _cambios_de_estado(db, producto)
     ]
     ingresos = db.execute(
         select(MovimientoStock)
@@ -334,6 +374,8 @@ def historial_producto(db: Session, producto_id: int) -> dict:
             "precio_venta": producto.precio_venta,
             "stock_total": int(stock_total),
             "activo": producto.activo,
+            # Dado de baja: cuándo y quién. None si está activo.
+            "baja": _baja(db, producto),
             "created_at": producto.created_at,
             "variantes": [_etiqueta_variante(v) for v in lista],
         },

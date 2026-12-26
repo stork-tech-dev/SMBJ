@@ -25,7 +25,7 @@ from app.models.proveedor import EstadoProveedor, Proveedor
 from app.models.punto_de_venta import PuntoDeVenta
 from app.models.stock import TipoMovimiento
 from app.models.usuario import Usuario
-from app.services.productos import calcular_precio_venta
+from app.services.productos import calcular_precio_venta, exigir_activo
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 from app.services.stock import aplicar_movimiento
 
@@ -228,6 +228,7 @@ def agregar_item(
     variante = db.get(Variante, variante_id)
     if variante is None:
         raise NoEncontrado("Variante inexistente")
+    exigir_activo(variante, "comprar")
 
     # La compra es a UN proveedor: la búsqueda de la pantalla ya filtra por
     # él, pero la regla tiene que valer para cualquiera que llame a la API.

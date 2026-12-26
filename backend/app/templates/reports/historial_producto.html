@@ -60,6 +60,12 @@
             <div>Alta: {{ h.ficha.created_at | fecha }}</div>
         </div>
     </div>
+    {% if h.ficha.baja %}
+    {# Dado de baja: quién y cuándo (la última baja). #}
+    <div class="notas" style="color: var(--color-danger); font-weight: bold;">
+        Dado de baja el {{ h.ficha.baja.fecha | fecha(con_hora=True) }} por {{ h.ficha.baja.usuario or '—' }}
+    </div>
+    {% endif %}
 
     <h2>Carga</h2>
     <table>
@@ -68,7 +74,7 @@
         {% for f in h.carga %}
             <tr>
                 <td>{{ f.fecha | fecha(con_hora=True) }}</td>
-                <td>{{ 'Alta' if f.tipo == 'alta' else 'Ingreso' }}</td>
+                <td>{{ tipos_carga.get(f.tipo, f.tipo) }}</td>
                 <td class="codigo">{{ f.variante or '—' }}</td>
                 <td class="num">{{ f.cantidad if f.cantidad is not none else '—' }}</td>
                 <td>{{ f.punto_de_venta or '—' }}</td>

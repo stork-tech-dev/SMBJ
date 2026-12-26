@@ -27,6 +27,13 @@ class ProductoEncontrado(BaseModel):
     foto_url: str | None = Field(default=None, validation_alias="foto_principal_url")
 
 
+class BajaProducto(BaseModel):
+    """Cuándo y quién dio de baja el producto (la última baja)."""
+
+    fecha: datetime
+    usuario: str | None
+
+
 class Ficha(BaseModel):
     producto_id: int
     sku: str
@@ -39,13 +46,15 @@ class Ficha(BaseModel):
     precio_venta: Decimal
     stock_total: int
     activo: bool
+    # Solo si está dado de baja.
+    baja: BajaProducto | None = None
     created_at: datetime
     variantes: list[str]
 
 
 class FilaCarga(BaseModel):
     fecha: datetime
-    tipo: str  # "alta" | "ingreso"
+    tipo: str  # "alta" | "ingreso" | "baja" | "reactivacion" (ver TIPOS_CARGA)
     variante: str | None
     cantidad: int | None
     punto_de_venta: str | None

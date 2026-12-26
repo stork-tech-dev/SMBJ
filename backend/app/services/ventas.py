@@ -463,11 +463,9 @@ def _variante_vendible(db: Session, codigo: str | None, variante_id: int | None)
         assert codigo is not None, "Se requiere variante_id o codigo"
         variante = buscar_variante(db, codigo)
 
-    producto = variante.producto
-    if not producto.activo or not variante.activo:
-        raise ReglaDeNegocio(
-            f"'{producto.descripcion}' está dado de baja: no se puede vender"
-        )
+    from app.services.productos import exigir_activo
+
+    exigir_activo(variante, "vender")
     return variante
 
 

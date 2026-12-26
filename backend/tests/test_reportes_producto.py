@@ -270,3 +270,35 @@ def test_los_remitos_se_nombran_solo_envio_o_devolucion():
 
     assert TIPOS_MOVIMIENTO["envio_cd_local"] == "Envío"
     assert TIPOS_MOVIMIENTO["devolucion_local_cd"] == "Devolución"
+
+
+# ── Baja del producto: quién y cuándo ───────────────────────────────────────
+
+
+def test_el_historial_dice_quien_dio_de_baja_y_cuando(db, autor, historia, crear_usuario):
+    from app.core.permisos import ROL_CUENTA_MAESTRA
+
+    producto = historia["producto"]
+    assert servicio.historial_producto(db, producto.id)["ficha"]["baja"] is None
+
+    otra = crear_usuario("supervisora", ROL_CUENTA_MAESTRA, nombre="Sofía Supervisora")
+    servicio_productos.cambiar_estado_producto(db, autor, producto.id, activo=False)
+    servicio_productos.cambiar_estado_producto(db, autor, producto.id, activo=True)
+    servicio_productos.cambiar_estado_producto(db, otra, producto.id, activo=False)
+    db.flush()
+
+    datos = servicio.historial_producto(db, producto.id)
+    estados = [(c["tipo"], c["usuario"]) for c in datos["carga"] if c["tipo"] in ("baja", "reactivacion")]
+    # El más nuevo primero, como el resto de la carga.
+    assert estados == [("baja", "Sofía Supervisora"), ("reactivacion", autor.nombre), ("baja", autor.nombre)]
+    assert datos["ficha"]["baja"]["usuario"] == "Sofía Supervisora"
+    assert datos["ficha"]["baja"]["fecha"] is not None
+    # La respuesta de la API la acepta tal cual.
+    assert esquemas.HistorialProducto.model_validate(datos).ficha.baja.usuario == "Sofía Supervisora"
+
+
+def test_la_pantalla_y_el_pdf_nombran_la_baja():
+    from app.reports.historial_producto_pdf import NOMBRES
+
+    assert NOMBRES["tipos_carga"]["baja"] == "Dado de baja"
+    assert NOMBRES["tipos_carga"]["reactivacion"] == "Reactivado"

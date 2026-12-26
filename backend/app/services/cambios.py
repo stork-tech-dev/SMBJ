@@ -1288,6 +1288,11 @@ def agregar_item_nuevo(
         raise ReglaDeNegocio("Solo se pueden agregar ítems a un cambio pendiente")
 
     variante = _variante(db, variante_id)
+    # Lo que se lleva tiene que estar a la venta, como en una venta. Lo que
+    # devuelve no: vuelve aunque el producto se haya dado de baja.
+    from app.services.productos import exigir_activo
+
+    exigir_activo(variante, "cambiar")
     material = _material_de_variante(db, variante)
     # Se calcula antes de sumar el ítem: las unidades que ya están en el
     # cambio cuentan, la que se está agregando todavía no. Se cuentan con

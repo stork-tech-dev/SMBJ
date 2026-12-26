@@ -105,6 +105,11 @@
                     <p class="text-sm text-texto-muted"
                        x-text="datos.ficha.variantes.length + (datos.ficha.variantes.length === 1 ? ' variante' : ' variantes')"></p>
                 </div>
+                {# Dado de baja: quién y cuándo (la última baja). #}
+                <p x-show="datos.ficha.baja" x-cloak class="col-span-2 sm:col-span-4 text-base font-semibold text-danger"
+                   x-text="datos.ficha.baja
+                           ? 'Dado de baja el ' + fechaHora(datos.ficha.baja.fecha) + ' por ' + (datos.ficha.baja.usuario || '—')
+                           : ''"></p>
             </div>
 
             {# ---------- 1. Carga ---------- #}
@@ -119,7 +124,8 @@
                     <template x-for="(f, i) in datos.carga" :key="i">
                         <tr class="{{ c.fila }}">
                             <td class="{{ c.td }} pl-8 whitespace-nowrap" x-text="fechaHora(f.fecha)"></td>
-                            <td class="{{ c.td }}" x-text="f.tipo === 'alta' ? 'Alta' : 'Ingreso'"></td>
+                            <td class="{{ c.td }}" :class="f.tipo === 'baja' && 'text-danger font-semibold'"
+                                x-text="tipoCarga(f.tipo)"></td>
                             <td class="{{ c.td }} font-mono text-sm" x-text="f.variante || '—'"></td>
                             <td class="{{ c.td_monto }}" x-text="f.cantidad ?? '—'"></td>
                             <td class="{{ c.td }}" x-text="f.punto_de_venta || '—'"></td>

@@ -203,6 +203,8 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                 const params = new URLSearchParams({
                     busqueda: texto,
                     proveedor_id: this.proveedor_id,
+                    // Un producto dado de baja no se compra (lo frena la API).
+                    activo: 'true',
                     tamano: '10',
                 });
                 const resp = await fetch(`/api/v1/productos/variantes?${params}`, {
