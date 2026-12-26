@@ -61,7 +61,8 @@ class Recurso(str, Enum):
     # que habilitaría también a aprobar auditorías.
     STOCK_REMITO_RECEPCION = "stock.remito_recepcion"
     # Marcar como revisado un remito recibido con diferencia, con la nota de
-    # qué pasó. Es del stock central: el que recibió no se revisa a sí mismo.
+    # qué pasó. Es del stock central: el que recibió no se revisa a sí mismo
+    # (lo controla services/remitos.revisar_diferencia; la Cuenta Maestra, sí).
     STOCK_REMITO_REVISAR = "stock.remito_revisar"
     STOCK_MOTIVOS_BAJA = "stock.motivos_baja"
     # Las promociones las administra el Supervisor además de la Cuenta

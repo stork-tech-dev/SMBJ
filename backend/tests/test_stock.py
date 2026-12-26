@@ -2425,6 +2425,29 @@ def test_con_diferencia_queda_a_revisar_hasta_que_lo_revisan(db, autor, con_stoc
         servicio_remitos.revisar_diferencia(db, autor, remito.id, nota="Otra vez")
 
 
+def test_quien_recibio_no_revisa_su_propia_diferencia(db, autor, con_stock, cd, local, crear_usuario):
+    from app.core.permisos import ROL_DISTRIBUCION
+
+    receptor = crear_usuario("deposito1", ROL_DISTRIBUCION)
+    otro = crear_usuario("deposito2", ROL_DISTRIBUCION)
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local, receptor=receptor)
+
+    with pytest.raises(ReglaDeNegocio, match="Vos recibiste"):
+        servicio_remitos.revisar_diferencia(db, receptor, remito.id, nota="Faltaron 2")
+    assert remito.fecha_revision is None
+
+    servicio_remitos.revisar_diferencia(db, otro, remito.id, nota="Faltaron 2")
+    assert remito.usuario_revision_id == otro.id
+
+
+def test_la_cuenta_maestra_puede_revisar_lo_que_recibio(db, autor, con_stock, cd, local):
+    # El autor de los tests es la Cuenta Maestra y recibe el remito él mismo.
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local)
+    assert remito.usuario_recepcion_id == autor.id
+    servicio_remitos.revisar_diferencia(db, autor, remito.id, nota="Faltaron 2")
+    assert remito.usuario_revision_id == autor.id
+
+
 def test_solo_se_revisa_un_remito_con_diferencia(db, autor, con_stock, cd, local):
     remito = _envio(db, autor, con_stock, cd, local)
     with pytest.raises(ReglaDeNegocio, match="no tiene diferencia"):

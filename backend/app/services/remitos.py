@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
 from app.core.device_scope import DeviceScope
+from app.core.permisos import ROL_CUENTA_MAESTRA
 from app.core.utils import ahora_db, normalizar_texto
 from app.models.producto import Variante
 from app.models.punto_de_venta import TipoPuntoVenta
@@ -618,6 +619,14 @@ def revisar_diferencia(
         )
     if remito.fecha_revision is not None:
         raise ReglaDeNegocio(f"El remito {remito.numero} ya está revisado")
+    # Quien recibió no revisa su propia diferencia: la revisión es el control
+    # del stock central sobre esa recepción. La Cuenta Maestra queda exenta.
+    es_maestra = autor.rol is not None and autor.rol.nombre == ROL_CUENTA_MAESTRA
+    if remito.usuario_recepcion_id == autor.id and not es_maestra:
+        raise ReglaDeNegocio(
+            f"Vos recibiste el remito {remito.numero}: la diferencia la tiene "
+            "que revisar otra persona del stock central"
+        )
     nota = normalizar_texto(nota)
     if not nota:
         raise ReglaDeNegocio("Escribí qué pasó con la diferencia")
