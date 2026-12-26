@@ -167,9 +167,22 @@ Un producto inactivo no aparece en la búsqueda para vender.
 - **Individual**: en el listado, usá el switch de Estado de la fila.
 - **Masivo**: marcá varios productos con el checkbox y usá **"Desactivar seleccionados"**.
 
+Desactivar un producto apaga **todas** sus variantes. Por eso, antes de desactivar, el sistema se fija si alguna variante todavía tiene stock para vender:
+
+- **Uno solo**: el cartel de confirmación suma cuántas unidades tiene y en qué variantes (por ejemplo, "Talle 12 · 3").
+- **Varios**: aparece el aviso **"Hay productos con stock en otra variante"**, con cada producto, el total de unidades y las variantes que las tienen.
+  - **"Sacar de la selección"** saca ese producto y no lo desactiva.
+  - **"Sacar todos los que tienen stock"** los saca a todos de una vez.
+  - **"Desactivar N"** desactiva lo que quedó seleccionado, incluidos los que tienen stock si los dejaste a propósito.
+  - **"Volver"** no desactiva nada.
+
+No cuenta el stock de las Ubicaciones Especiales ni el de los productos con stock infinito.
+
 ### Filtro de stock 0
 
 Usá el filtro **"Stock 0"** para ver rápidamente todos los artículos sin stock y desactivarlos masivamente si ya no se venden.
+
+> El filtro muestra las **variantes** sin stock. Otra variante del mismo producto puede tener unidades: si es así, el aviso de arriba te lo muestra antes de desactivar.
 
 ---
 
