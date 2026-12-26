@@ -69,6 +69,17 @@ Si en el inicio aparece **"Tenés una venta sin concluir"**, tocalo: te lleva a 
 
 > Al confirmar la venta, el stock de ese producto en el local queda **en negativo**: es la señal para que se revise ese artículo en la próxima auditoría.
 
+#### Si el código no aparece
+
+Cuando el sistema no encuentra el código, te dice por qué:
+
+- **"Este código es de Mallorca"** (en Soleil) o **"Este código es de Soleil"** (en Mallorca): la etiqueta es de la otra marca. El sistema lo reconoce por la forma del código: Soleil usa **3 letras y 1 número** (por ejemplo, *AAB0*) y Mallorca **2 letras y 2 números** (*AB12*), seguidos de la variante y el dígito verificador.
+- **"Ese código no corresponde a ningún producto"**: no es de ninguna de las dos marcas, o se tipeó mal. Revisá el código o volvé a escanearlo.
+
+> Los **códigos viejos**, que son solo números, se usan igual en las dos marcas y no se pueden distinguir: si no aparecen, el mensaje es siempre el genérico.
+
+El mismo aviso aparece al buscar un producto en la **consulta de stock**, en el **cambio**, en el **retiro de mercadería** y al **armar un envío** a otro local.
+
 #### Quitar productos
 
 - Cada unidad es un renglón propio: dos productos iguales son dos renglones.
