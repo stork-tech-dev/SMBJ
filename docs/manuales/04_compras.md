@@ -52,6 +52,8 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 
 > Si el código no existe, podés dar de alta el producto directamente desde esta pantalla con el botón **"Nuevo producto"**.
 
+> Un producto **dado de baja** no aparece en la búsqueda y no se puede agregar a la compra: aparece el aviso *"'Anillo X' está dado de baja: no se puede comprar"*. Si hay que volver a comprarlo, primero reactivalo desde Productos.
+
 ### Compras sin cerrar (borradores)
 
 Los productos que cargás se guardan solos. Si salís sin cerrar la compra, queda como **compra sin cerrar** y aparece arriba del listado de **Carga de Compras**, con su proveedor, cuándo se inició y cuántos productos tiene. Puede haber **varias** a la vez.

@@ -160,7 +160,9 @@ Cada vez que se guarda queda una **versión** nueva, con quién y cuándo; con *
 
 ## Activar / Desactivar productos
 
-Un producto inactivo no aparece en la búsqueda para vender.
+Un producto inactivo (dado de baja) no aparece en la búsqueda para vender, ni en la del cambio, ni en la de una compra. Si igual se busca por código, el sistema lo frena con el aviso *"'Anillo X' está dado de baja: no se puede vender"* (o *cambiar*, *comprar*, *retirar*, según dónde estés).
+
+> En un **cambio**, lo que el cliente **devuelve** se acepta aunque el producto esté dado de baja: es mercadería que vuelve. Lo que no se puede es **llevárselo**.
 
 ### Desactivar un producto
 
@@ -198,9 +200,9 @@ El producto elegido queda en la dirección de la página: podés guardar el link
 
 ### Qué muestra
 
-Arriba, una ficha con el precio de venta, el stock actual y la cantidad de variantes. Debajo, cinco partes, cada una ordenada de lo más reciente a lo más viejo:
+Arriba, una ficha con el precio de venta, el stock actual y la cantidad de variantes. Si el producto está dado de baja, la ficha lo dice en rojo, con **quién lo dio de baja y cuándo** (*"Dado de baja el 12/10/2026 18:40 por Ana Pérez"*). Debajo, cinco partes, cada una ordenada de lo más reciente a lo más viejo:
 
-- **Carga**: cuándo se dio de alta el producto y cada variante, y cada ingreso de mercadería (cantidad, dónde y quién).
+- **Carga**: cuándo se dio de alta el producto y cada variante, cada ingreso de mercadería (cantidad, dónde y quién) y cada vez que se **dio de baja** o se **reactivó**, con quién y cuándo.
 - **Movimientos de stock**: todos los movimientos, con tipo, variante, cantidad, origen → destino, quién lo hizo y su referencia (remito, venta o compra).
 - **Ventas**: un resumen por local (unidades e importe) y el detalle de cada venta. Solo cuentan las ventas confirmadas.
 - **Fallas**: los cambios por falla (con quién los autorizó) y las bajas de stock (con su motivo: rotura, robo, merma…).

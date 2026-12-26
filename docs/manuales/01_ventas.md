@@ -295,6 +295,10 @@ Reglas:
   - **La promoción pasa a lo que se lleva.** Si cambia un producto de la promoción por otro de la misma promo (o por el mismo producto), el nuevo queda con esa promoción. Si más adelante lo vuelve a cambiar, se valúa con las mismas reglas: por algo de la promo vale completo; por otra cosa, vale con el descuento de la promo. *Ejemplo:* la joya de $12.000 del 2x1 cambiada directo por una de $15.000 fuera de la promo paga $9.000. Si primero la cambia por una de $15.000 de la promo (paga $3.000) y después esa por la de afuera, paga $6.000 más: en total, los mismos $9.000.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
+#### Productos dados de baja en un cambio
+
+El cliente **puede devolver** un producto que ya se dio de baja: es mercadería que vuelve. Lo que **no puede es llevarse** uno dado de baja: no aparece en la búsqueda y, si se escanea, el sistema avisa *"'Anillo X' está dado de baja: no se puede cambiar"*.
+
 #### Cambio por el mismo producto: no paga el aumento
 
 Si el cliente se lleva **el mismo producto** que devuelve (el mismo código, u otra variante: otro talle u otro color), **no paga diferencia aunque el precio haya subido**. Vale para todos los tipos de cambio.
