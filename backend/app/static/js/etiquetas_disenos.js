@@ -162,7 +162,7 @@ function disenosEtiqueta() {
             try {
                 const resp = await fetch(API_DISENOS + '/importar', { method: 'POST', body: cuerpo, credentials: 'same-origin' });
                 const datos = await resp.json().catch(() => ({}));
-                if (!resp.ok) throw new Error(datos.detail || 'No se pudo subir el archivo');
+                if (!resp.ok) throw new Error(window.mensajeDeError(datos, 'No se pudo subir el archivo'));
                 this.archivados = false;
                 await this.tomar(datos);
                 window.toast('Se subió "' + datos.nombre + '".', 'exito');

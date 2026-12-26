@@ -250,7 +250,7 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo subir la foto');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo subir la foto'));
                 }
                 return true;
             } catch (e) {
@@ -346,16 +346,18 @@ function productoForm({ proveedorFijo = null, alGuardar = null } = {}) {
 
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    if (resp.status === 422 && Array.isArray(error.detail)) {
+                    // El servidor manda, campo por campo, qué está mal
+                    // (en castellano): se marca cada uno en rojo.
+                    if (resp.status === 422 && Array.isArray(error.errores) && error.errores.length) {
                         this.errores = Object.fromEntries(
-                            error.detail
-                                .filter((e) => e.loc?.[1])
-                                .map((e) => [e.loc[1], 'Completá este campo'])
+                            error.errores
+                                .filter((e) => e.clave)
+                                .map((e) => [e.clave, e.mensaje.charAt(0).toUpperCase() + e.mensaje.slice(1)])
                         );
                         window.toast('Revisá los campos marcados en rojo', 'error');
                         return;
                     }
-                    throw new Error(error.detail || 'No se pudo guardar el producto');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo guardar el producto'));
                 }
 
                 this.errores = {};

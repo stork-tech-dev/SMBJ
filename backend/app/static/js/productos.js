@@ -350,7 +350,7 @@ function abmProductos() {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo guardar la variante');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo guardar la variante'));
                 }
                 window.toast('Variante actualizada', 'exito');
                 e.abierto = false;
@@ -392,7 +392,7 @@ function abmProductos() {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo agregar la variante');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo agregar la variante'));
                 }
                 window.toast('Variante agregada', 'exito');
                 // Se cierra SOLO el formulario: la ficha queda abierta con la
@@ -452,7 +452,7 @@ function abmProductos() {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo subir la foto');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo subir la foto'));
                 }
                 window.toast('Foto capturada y subida', 'exito');
                 await this.refrescarDetalle();
@@ -485,7 +485,7 @@ function abmProductos() {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo subir la foto');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo subir la foto'));
                 }
                 window.toast('Foto subida', 'exito');
                 await this.refrescarDetalle();

@@ -214,7 +214,7 @@ function abmMotivosDescuento() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar'));
                 }
 
                 this.form.abierto = false;
@@ -237,7 +237,7 @@ function abmMotivosDescuento() {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cambiar el estado');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cambiar el estado'));
                 }
                 window.toast(activo ? 'Motivo activado' : 'Motivo desactivado', 'exito');
                 this.cargar();

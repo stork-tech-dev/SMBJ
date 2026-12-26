@@ -212,7 +212,7 @@ function arbolCategorias() {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo eliminar');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo eliminar'));
                 }
                 window.toast('Categoría eliminada', 'exito');
                 this.cargar();

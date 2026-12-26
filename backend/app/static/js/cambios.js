@@ -234,7 +234,7 @@ function nuevoCambio(codigoInicial = '') {
 
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo iniciar el cambio');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo iniciar el cambio'));
                 }
 
                 const cambio = await resp.json();
@@ -275,7 +275,7 @@ function nuevoCambio(codigoInicial = '') {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo agregar el ítem');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo agregar el ítem'));
                 }
                 const item = await resp.json();
                 this.itemsDevueltos.push(item);
@@ -330,7 +330,7 @@ function nuevoCambio(codigoInicial = '') {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo agregar el ítem');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo agregar el ítem'));
                 }
                 const item = await resp.json();
                 this.itemsNuevos.push(item);
@@ -378,7 +378,7 @@ function nuevoCambio(codigoInicial = '') {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo calcular la diferencia');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo calcular la diferencia'));
                 }
                 this.diferencia = await resp.json();
 
@@ -390,7 +390,7 @@ function nuevoCambio(codigoInicial = '') {
                 });
                 if (!respMedios.ok) {
                     const err = await respMedios.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudieron cargar los medios de pago');
+                    throw new Error(window.mensajeDeError(err, 'No se pudieron cargar los medios de pago'));
                 }
                 this.medios = await respMedios.json();
                 this.paso = 3;

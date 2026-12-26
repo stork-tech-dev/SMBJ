@@ -175,7 +175,7 @@ function arbolPermisos(urlDatos, urlGuardar, modo) {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudieron guardar los permisos');
+                    throw new Error(window.mensajeDeError(error, 'No se pudieron guardar los permisos'));
                 }
                 this.arbol = await resp.json();
                 this.sucio = false;

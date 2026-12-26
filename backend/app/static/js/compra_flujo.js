@@ -266,7 +266,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo agregar el producto');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo agregar el producto'));
                 }
                 const item = await resp.json();
                 this._actualizarOAgregarItem(item);
@@ -326,7 +326,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                     );
                     if (!resp.ok) {
                         const err = await resp.json().catch(() => ({}));
-                        throw new Error(err.detail || 'No se pudo quitar');
+                        throw new Error(window.mensajeDeError(err, 'No se pudo quitar'));
                     }
                     this.items = this.items.filter((i) => i.id !== item.id);
                     this._marcarGuardado();
@@ -373,7 +373,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'Error al confirmar precio');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo confirmar el precio'));
                 }
                 const actualizado = await resp.json();
                 this._actualizarOAgregarItem(actualizado);
@@ -401,7 +401,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cerrar la compra');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cerrar la compra'));
                 }
                 window.toast('Compra cerrada correctamente', 'exito');
                 // Quedarse en la página para ofrecer imprimir etiquetas.
@@ -429,7 +429,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                     });
                     if (!resp.ok) {
                         const err = await resp.json().catch(() => ({}));
-                        throw new Error(err.detail || 'No se pudo eliminar');
+                        throw new Error(window.mensajeDeError(err, 'No se pudo eliminar'));
                     }
                     window.toast('Borrador eliminado', 'exito');
                     window.location = '/compras';
@@ -509,7 +509,7 @@ function flujoCompra({ compraId = null, estadoInicial = 'borrador' } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo agregar la variante');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo agregar la variante'));
                 }
                 const nuevaVariante = await resp.json();
 

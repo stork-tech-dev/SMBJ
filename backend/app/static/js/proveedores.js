@@ -154,7 +154,7 @@ function abmProveedores() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar'));
                 }
                 this.form.abierto = false;
                 window.toast(alta ? 'Proveedor creado' : 'Proveedor actualizado', 'exito');
@@ -233,12 +233,12 @@ function abmProveedores() {
                 if (resp.status === 409) {
                     // Productos activos: mostrar la advertencia y esperar 2da confirmación.
                     const err = await resp.json();
-                    this.baja.advertencia = err.detail;
+                    this.baja.advertencia = window.mensajeDeError(err, 'Este proveedor tiene productos activos');
                     return;
                 }
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo dar de baja');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo dar de baja'));
                 }
                 this.baja.abierta = false;
                 window.toast('Proveedor dado de baja', 'exito');
@@ -254,7 +254,7 @@ function abmProveedores() {
             const resp = await this._patchEstado(p.id, 'activo', false);
             if (!resp.ok) {
                 const err = await resp.json().catch(() => ({}));
-                window.toast(err.detail || 'No se pudo reactivar', 'error');
+                window.toast(window.mensajeDeError(err, 'No se pudo reactivar'), 'error');
                 return;
             }
             window.toast('Proveedor reactivado', 'exito');

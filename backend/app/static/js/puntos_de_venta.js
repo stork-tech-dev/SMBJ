@@ -80,7 +80,7 @@ function abmPuntos() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar'));
                 }
                 this.form.abierto = false;
                 window.toast(alta ? 'Punto de venta creado' : 'Punto de venta actualizado', 'exito');
@@ -107,7 +107,7 @@ function abmPuntos() {
             const resp = await this.cambiarEstado(this.baja.punto, false, !!this.baja.advertencia);
             if (resp && resp.status === 409) {
                 const err = await resp.json();
-                this.baja.advertencia = err.detail;
+                this.baja.advertencia = window.mensajeDeError(err, 'Este punto de venta tiene movimientos');
                 return;
             }
             this.baja.abierta = false;
@@ -124,7 +124,7 @@ function abmPuntos() {
                 if (resp.status === 409 && !activo) return resp;  // baja: manejar advertencia arriba
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cambiar el estado');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cambiar el estado'));
                 }
                 window.toast(activo ? 'Punto de venta activado' : 'Punto de venta desactivado', 'exito');
                 this.cargar();

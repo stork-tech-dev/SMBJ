@@ -245,7 +245,7 @@ function abmStock({ puntoFijo = null } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudieron guardar los mínimos');
+                    throw new Error(window.mensajeDeError(error, 'No se pudieron guardar los mínimos'));
                 }
                 window.toast('Mínimos actualizados', 'exito');
                 m.abierto = false;
@@ -289,7 +289,7 @@ function abmStock({ puntoFijo = null } = {}) {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo registrar la baja');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo registrar la baja'));
                 }
                 window.toast(`Se dieron de baja ${b.cantidad} unidades`, 'exito');
                 b.abierto = false;

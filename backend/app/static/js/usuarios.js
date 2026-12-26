@@ -256,7 +256,7 @@ function abmUsuarios() {
             });
             if (!resp.ok) {
                 const error = await resp.json().catch(() => ({}));
-                throw new Error(error.detail || 'El usuario se guardó, pero fallaron los accesos');
+                throw new Error(window.mensajeDeError(error, 'El usuario se guardó, pero fallaron los accesos'));
             }
         },
 
@@ -301,7 +301,7 @@ function abmUsuarios() {
 
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo guardar el usuario');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo guardar el usuario'));
                 }
 
                 // Los accesos se guardan en un segundo paso: en el alta el
@@ -413,7 +413,7 @@ function abmUsuarios() {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo cambiar el estado');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo cambiar el estado'));
                 }
                 window.toast(activo ? 'Usuario activado' : 'Usuario desactivado', 'exito');
                 this.cargar();

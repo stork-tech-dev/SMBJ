@@ -5,6 +5,46 @@
    vive en su propio x-data de Alpine (ver /templates/components/).
    ========================================================================== */
 
+/* --------------------------------------------------------------------------
+   Mensajes de error entendibles (Principio 2: un solo lugar)
+
+   - Sin internet, el navegador tira un TypeError "Failed to fetch". Se
+     envuelve `fetch` una sola vez para que cualquier llamada (las de
+     `window.pedir` y las sueltas) muestre el mensaje en castellano. El error
+     sigue sin `status`, así `esCorteDeConexion` lo reconoce igual.
+   - `mensajeDeError` saca el texto del cuerpo de un error de la API: el
+     servidor manda `detail` como texto, pero un 409 estructurado trae un
+     objeto con `mensaje`. Nunca más "[object Object]".
+   -------------------------------------------------------------------------- */
+window.MENSAJE_SIN_CONEXION = 'No hay conexión con el servidor. Revisá internet y probá de nuevo.';
+
+(function () {
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async function (...args) {
+        try {
+            return await fetchOriginal(...args);
+        } catch (e) {
+            if (e && e.name === 'AbortError') throw e;
+            const error = new Error(window.MENSAJE_SIN_CONEXION);
+            error.corteDeConexion = true;
+            error.cause = e;
+            throw error;
+        }
+    };
+})();
+
+window.mensajeDeError = function (cuerpo, porDefecto = 'No se pudo completar la operación') {
+    const detalle = cuerpo && cuerpo.detail;
+    if (typeof detalle === 'string' && detalle) return detalle;
+    if (detalle && typeof detalle === 'object' && !Array.isArray(detalle) && detalle.mensaje) {
+        return detalle.mensaje;
+    }
+    if (Array.isArray(detalle) && detalle.length) {
+        return detalle.map((d) => d.mensaje || d.msg).filter(Boolean).join('; ') || porDefecto;
+    }
+    return porDefecto;
+};
+
 /**
  * Estado del tema claro/oscuro. Se usa como x-data del <html> en base.html.
  * La preferencia persiste en localStorage y se aplica sin recargar.
@@ -411,10 +451,9 @@ window.pedir = async function (url, opciones = {}) {
         // en `mensaje` y los datos para que la pantalla decida qué hacer:
         // quedan en `e.detalle`.
         const detalle = err.detail;
-        const texto = typeof detalle === 'string' ? detalle : detalle?.mensaje;
-        const error = new Error(texto || 'No se pudo completar la operación');
+        const error = new Error(window.mensajeDeError(err));
         error.status = resp.status;
-        error.detalle = typeof detalle === 'object' ? detalle : null;
+        error.detalle = detalle && typeof detalle === 'object' && !Array.isArray(detalle) ? detalle : null;
         throw error;
     }
     return resp.status === 204 ? null : resp.json();
@@ -1256,11 +1295,7 @@ document.addEventListener('htmx:responseError', function (evt) {
     let mensaje = 'Ocurrió un error al procesar la solicitud.';
     try {
         const cuerpo = JSON.parse(evt.detail.xhr.responseText);
-        if (cuerpo.detail) {
-            mensaje = typeof cuerpo.detail === 'string'
-                ? cuerpo.detail
-                : JSON.stringify(cuerpo.detail);
-        }
+        mensaje = window.mensajeDeError(cuerpo, mensaje);
     } catch (e) {
         /* respuesta no-JSON: se usa el mensaje genérico */
     }
@@ -1268,7 +1303,7 @@ document.addEventListener('htmx:responseError', function (evt) {
 });
 
 document.addEventListener('htmx:sendError', function () {
-    window.toast('Sin conexión con el servidor.', 'error');
+    window.toast(window.MENSAJE_SIN_CONEXION, 'error');
 });
 
 // Adjunta el fingerprint del dispositivo a cada request de HTMX, para que

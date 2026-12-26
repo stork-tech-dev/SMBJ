@@ -336,7 +336,7 @@ function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = f
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo crear el remito');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo crear el remito'));
                 }
                 const creado = await resp.json();
                 window.toast(`Remito ${creado.numero} creado`, 'exito');
@@ -437,7 +437,7 @@ function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = f
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo despachar');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo despachar'));
                 }
                 window.toast(`${remito.numero} despachado: el PDF está listo`, 'exito');
                 this.cargar();
@@ -527,7 +527,7 @@ function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = f
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo confirmar la recepción');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo confirmar la recepción'));
                 }
                 const confirmado = await resp.json();
                 window.toast(

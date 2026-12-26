@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.pages import router as pages_router
 from app.api.v1 import api_router
+from app.core.errores import registrar_manejadores
 from app.middleware.auth_refresh_middleware import AuthRefreshMiddleware
 from app.middleware.device_middleware import DeviceMiddleware
 from config import settings
@@ -49,6 +50,10 @@ app = FastAPI(
     openapi_url=None if _ES_PRODUCCION else "/openapi.json",
     lifespan=lifespan,
 )
+
+# Errores de la API en castellano y con `detail` siempre como texto (422,
+# 404/405 por defecto, 500). Ver app/core/errores.py.
+registrar_manejadores(app)
 
 app.add_middleware(
     CORSMiddleware,

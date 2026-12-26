@@ -240,7 +240,7 @@ function gestionBaseDatos() {
                         throw new Error('El acceso venció: ingresá la clave y volvé a procesar. '
                             + 'Lo ya importado no se repite.');
                     }
-                    if (!resp.ok) throw new Error(datos.detail || 'No se pudieron subir las fotos');
+                    if (!resp.ok) throw new Error(window.mensajeDeError(datos, 'No se pudieron subir las fotos'));
                     ['asociadas', 'ya_estaban', 'con_5_fotos', 'sin_producto'].forEach((k) => {
                         total[k] += datos[k];
                     });
@@ -269,7 +269,7 @@ function gestionBaseDatos() {
                 });
                 const datos = await resp.json().catch(() => ({}));
                 if (resp.status === 403) this.habilitado = false;
-                if (!resp.ok) throw new Error(datos.detail || 'No se pudo procesar el archivo');
+                if (!resp.ok) throw new Error(window.mensajeDeError(datos, 'No se pudo procesar el archivo'));
                 this.errores[op.tipo] = datos.errores || [];
                 this.omitidos[op.tipo] = datos.omitidos || [];
                 if (this.errores[op.tipo].length) {

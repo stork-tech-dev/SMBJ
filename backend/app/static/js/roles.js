@@ -78,7 +78,7 @@ function abmRoles() {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo guardar el rol');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo guardar el rol'));
                 }
 
                 this.form.abierto = false;
@@ -134,7 +134,7 @@ function abmRoles() {
                 const resp = await fetch(url, { credentials: 'same-origin', ...opciones });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo completar la operación');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo completar la operación'));
                 }
                 window.toast(mensajeOk, 'exito');
                 this.cargar();

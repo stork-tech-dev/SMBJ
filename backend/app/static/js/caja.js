@@ -118,7 +118,7 @@ function cajaTurno(puntoDeVentaId) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo abrir el turno');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo abrir el turno'));
                 }
                 this.turno = await resp.json();
                 this.avisarTurno();
@@ -142,7 +142,7 @@ function cajaTurno(puntoDeVentaId) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo unir al turno');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo unir al turno'));
                 }
                 this.turno = await resp.json();
                 this.avisarTurno();
@@ -239,7 +239,7 @@ function cajaArqueo(turnoId) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cerrar el turno');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cerrar el turno'));
                 }
                 window.toast('Turno cerrado correctamente', 'exito');
                 // Redirigir al home

@@ -74,7 +74,7 @@ function abmCompras() {
                     });
                     if (!resp.ok) {
                         const err = await resp.json().catch(() => ({}));
-                        throw new Error(err.detail || 'No se pudo eliminar');
+                        throw new Error(window.mensajeDeError(err, 'No se pudo eliminar'));
                     }
                     window.toast('Borrador eliminado', 'exito');
                     this.borradores = this.borradores.filter((b) => b.id !== borrador.id);

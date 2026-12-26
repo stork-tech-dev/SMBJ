@@ -138,7 +138,7 @@ function pantallaLogin() {
                 }
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo iniciar sesión');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo iniciar sesión'));
                 }
 
                 const datos = await resp.json();

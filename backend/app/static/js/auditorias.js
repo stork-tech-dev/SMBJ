@@ -167,7 +167,7 @@ function abmAuditorias({ puntoFijo = null } = {}) {
                 });
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo iniciar el conteo');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo iniciar el conteo'));
                 }
                 const auditoria = await resp.json();
                 i.abierto = false;
@@ -257,7 +257,7 @@ function abmAuditorias({ puntoFijo = null } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo registrar el conteo');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo registrar el conteo'));
                 }
                 c.auditoria = await resp.json();
                 // Listo para el siguiente código, sin tocar el mouse.
@@ -296,7 +296,7 @@ function abmAuditorias({ puntoFijo = null } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo editar el ítem');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo editar el ítem'));
                 }
                 this.conteo.auditoria = await resp.json();
                 this.cancelarEdicion();
@@ -328,7 +328,7 @@ function abmAuditorias({ puntoFijo = null } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo eliminar el ítem');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo eliminar el ítem'));
                 }
                 this.conteo.auditoria = await resp.json();
                 window.toast('Ítem eliminado del conteo', 'exito');
@@ -358,7 +358,7 @@ function abmAuditorias({ puntoFijo = null } = {}) {
                 );
                 if (!resp.ok) {
                     const error = await resp.json().catch(() => ({}));
-                    throw new Error(error.detail || 'No se pudo finalizar');
+                    throw new Error(window.mensajeDeError(error, 'No se pudo finalizar'));
                 }
                 window.toast('Conteo cerrado: el stock quedó ajustado', 'exito');
                 this.conteo.abierto = false;

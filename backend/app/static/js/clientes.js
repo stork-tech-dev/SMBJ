@@ -129,7 +129,7 @@ function abmClientes() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar'));
                 }
 
                 this.form.abierto = false;
@@ -154,7 +154,7 @@ function abmClientes() {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cambiar el estado');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cambiar el estado'));
                 }
                 window.toast(activo ? 'Cliente activado' : 'Cliente desactivado', 'exito');
                 this.cargar();
@@ -204,7 +204,7 @@ function abmClientes() {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo ajustar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo ajustar'));
                 }
 
                 window.toast('Puntos ajustados', 'exito');

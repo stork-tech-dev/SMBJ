@@ -164,7 +164,7 @@ function listadoVentas(puedeAnular = false) {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo anular la venta');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo anular la venta'));
                 }
 
                 this.anulacion.abierta = false;

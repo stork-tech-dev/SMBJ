@@ -108,7 +108,7 @@ function abmMediosDePago() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar'));
                 }
 
                 this.medio.abierto = false;
@@ -171,7 +171,7 @@ function abmMediosDePago() {
                 );
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo guardar el plan');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo guardar el plan'));
                 }
 
                 this.plan.abierto = false;
@@ -202,7 +202,7 @@ function abmMediosDePago() {
                 });
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo cambiar el estado');
+                    throw new Error(window.mensajeDeError(err, 'No se pudo cambiar el estado'));
                 }
                 window.toast(mensaje, 'exito');
                 this.cargar();
