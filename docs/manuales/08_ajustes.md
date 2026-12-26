@@ -169,6 +169,15 @@ Al terminar aparece un resumen: cuántas fotos se asociaron, cuántas ya estaban
 
 ## Preguntas frecuentes
 
+**Aparece "No hay conexión con el servidor. Revisá internet y probá de nuevo." ¿Qué pasó?**
+El equipo no pudo hablar con el sistema: se cortó internet o el servidor no responde. Lo que estabas guardando **no se guardó**. Revisá la conexión (wifi o datos) y volvé a intentar. En una venta o un cambio desde el celular, el sistema se fija solo si quedó hecho apenas vuelve la conexión: no la cargues de nuevo.
+
+**Un aviso dice "El campo '…' …". ¿Qué significa?**
+Algún dato no tiene el formato que el sistema espera: el aviso dice cuál y qué le falta (por ejemplo, *"El campo 'cantidad' tiene que ser mayor a 0"*). Corregilo y volvé a guardar.
+
+**Aparece "Ocurrió un error inesperado en el servidor".**
+Es un problema del sistema, no de los datos que cargaste. Probá de nuevo; si sigue pasando, avisá a soporte con la pantalla y la hora en que pasó.
+
 **Dice "Browser Print no responde en esta PC". ¿Qué hago?**
 Fijate que esté el iconito de Zebra al lado del reloj. Si no está, abrí "Zebra Browser Print" desde el menú Inicio. Si se actualizó Windows o el navegador, puede que haya que volver a aceptar el aviso de seguridad de Browser Print.
 
