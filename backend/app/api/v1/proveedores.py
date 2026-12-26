@@ -14,6 +14,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -55,6 +56,31 @@ def _409(exc):
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
+def _409_salto(exc: servicio.SaltoDeDolarSinConfirmar):
+    """
+    Un cambio de más de un 30% sin confirmar: `detail` estructurado con el
+    valor anterior y el nuevo de cada proveedor, para que la pantalla pida
+    confirmar y repita con `confirmar_salto: true`. No se aplicó nada.
+    """
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "codigo": "salto_dolar",
+            "mensaje": str(exc),
+            "saltos": [
+                {
+                    "proveedor_id": s["proveedor_id"],
+                    "nombre": s["nombre"],
+                    "valor_anterior": str(s["valor_anterior"]),
+                    "valor_nuevo": str(s["valor_nuevo"]),
+                    "variacion": str(s["variacion"]),
+                }
+                for s in exc.saltos
+            ],
+        },
+    )
+
+
 def _403(exc):
     return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
@@ -93,11 +119,19 @@ def cambio_masivo(
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.PROVEEDORES, "editar", Recurso.DOLAR_CAMBIO_MASIVO)),
 ):
-    """Un registro de historial y de auditoría por proveedor afectado."""
+    """
+    Un registro de historial y de auditoría por proveedor afectado. Si alguno
+    cambia más de un 30%, 409 `salto_dolar` sin aplicar nada, hasta repetir
+    con `confirmar_salto: true`. `sin_cambio` marca los que ya tenían ese
+    valor y quedaron afuera.
+    """
     try:
         resultado = servicio.cambio_masivo(
-            db, autor, datos.proveedor_ids, datos.modalidad, datos.valor, ip_de_request(request)
+            db, autor, datos.proveedor_ids, datos.modalidad, datos.valor, ip_de_request(request),
+            confirmar_salto=datos.confirmar_salto,
         )
+    except servicio.SaltoDeDolarSinConfirmar as exc:
+        raise _409_salto(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
@@ -183,6 +217,9 @@ def descargar_plantilla_dolar(
 async def importar_dolar(
     request: Request,
     archivo: UploadFile = File(..., description=".xlsx con columnas proveedor_id y dolar_nuevo"),
+    confirmar_salto: bool = Form(
+        False, description="Confirma las filas que cambian más de un 30% (ver 409 salto_dolar)"
+    ),
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.PROVEEDORES, "editar", Recurso.DOLAR_CAMBIO_MASIVO)),
 ):
@@ -193,7 +230,11 @@ async def importar_dolar(
     """
     contenido = await archivo.read()
     try:
-        resultado = servicio.importar_dolar(db, autor, contenido, ip_de_request(request))
+        resultado = servicio.importar_dolar(
+            db, autor, contenido, ip_de_request(request), confirmar_salto=confirmar_salto
+        )
+    except servicio.SaltoDeDolarSinConfirmar as exc:
+        raise _409_salto(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 
@@ -354,10 +395,13 @@ def cambiar_dolar(
 ):
     try:
         proveedor = servicio.cambiar_dolar(
-            db, autor, proveedor_id, datos.valor_nuevo, ip_de_request(request)
+            db, autor, proveedor_id, datos.valor_nuevo, ip_de_request(request),
+            confirmar_salto=datos.confirmar_salto,
         )
     except NoEncontrado as exc:
         raise _404(exc) from exc
+    except servicio.SaltoDeDolarSinConfirmar as exc:
+        raise _409_salto(exc) from exc
     except ReglaDeNegocio as exc:
         raise _409(exc) from exc
 

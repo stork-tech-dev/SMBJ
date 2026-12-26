@@ -37,6 +37,24 @@ class SinPermiso(Exception):
     """El autor no puede ejecutar la acción sobre este proveedor (403)."""
 
 
+# Un cambio de dólar de más de este porcentaje (en cualquier sentido) pide
+# confirmación: casi siempre es un error de tipeo (1500 → 15000), y aplicarlo
+# recalcula el precio de todos los productos del proveedor.
+SALTO_DOLAR_A_CONFIRMAR = Decimal("0.30")
+
+
+class SaltoDeDolarSinConfirmar(ReglaDeNegocio):
+    """
+    Algún proveedor cambia más de `SALTO_DOLAR_A_CONFIRMAR` y no se confirmó.
+    No se aplicó nada: `saltos` trae, por proveedor, el valor anterior, el
+    nuevo y la variación, para que la pantalla los muestre y pida confirmar.
+    """
+
+    def __init__(self, saltos: list[dict]):
+        super().__init__("El dólar cambia más de un 30%: confirmá el valor anterior y el nuevo")
+        self.saltos = saltos
+
+
 # ============================================================================
 # LECTURA
 # ============================================================================
@@ -138,10 +156,16 @@ def _productos_activos(db: Session, proveedor_id: int) -> int:
 # ============================================================================
 
 
+MENSAJE_DOLAR_POSITIVO = "El dólar tiene que ser mayor a 0"
+
+
 def _validar_dolar(valor: Decimal) -> Decimal:
-    """El valor del dólar no puede ser cero ni negativo."""
-    if valor is None or valor <= 0:
-        raise ReglaDeNegocio("El valor del dólar debe ser mayor a cero")
+    """
+    El valor del dólar no puede ser cero ni negativo. Se mira ya redondeado:
+    0,001 se guardaría como 0,00.
+    """
+    if valor is None or redondear(valor) <= 0:
+        raise ReglaDeNegocio(MENSAJE_DOLAR_POSITIVO)
     return redondear(valor)
 
 
@@ -395,15 +419,57 @@ def _aplicar_cambio_dolar(
     return registro
 
 
+def _variacion(anterior: Decimal, nuevo: Decimal) -> Decimal | None:
+    """Cuánto cambia, como fracción del valor anterior (0.5 = +50%)."""
+    if not anterior:
+        return None
+    return (Decimal(nuevo) - anterior) / anterior
+
+
+def _es_salto_grande(anterior: Decimal, nuevo: Decimal) -> bool:
+    variacion = _variacion(anterior, nuevo)
+    return variacion is not None and abs(variacion) > SALTO_DOLAR_A_CONFIRMAR
+
+
+def _exigir_confirmacion_de_saltos(
+    pares: list[tuple[Proveedor, Decimal]], confirmar: bool
+) -> None:
+    """
+    Si algún proveedor cambia más de un 30% y no se confirmó, no se aplica
+    NADA: se corta antes del primer cambio, así el masivo y el Excel siguen
+    siendo todo-o-nada. Los tres caminos (individual, masivo, Excel) pasan
+    por acá.
+    """
+    if confirmar:
+        return
+    saltos = [
+        {
+            "proveedor_id": p.id,
+            "nombre": p.nombre,
+            "valor_anterior": p.dolar_actual,
+            "valor_nuevo": nuevo,
+            "variacion": _variacion(p.dolar_actual, nuevo),
+        }
+        for p, nuevo in pares
+        if _es_salto_grande(p.dolar_actual, nuevo)
+    ]
+    if saltos:
+        raise SaltoDeDolarSinConfirmar(saltos)
+
+
 def cambiar_dolar(
     db: Session,
     autor: Usuario,
     proveedor_id: int,
     valor_nuevo: Decimal,
     ip_origen: str | None = None,
+    *,
+    confirmar_salto: bool = False,
 ) -> Proveedor:
     """Cambio individual del dólar de un proveedor."""
     proveedor = obtener_proveedor(db, proveedor_id)
+    valor_nuevo = _validar_dolar(valor_nuevo)
+    _exigir_confirmacion_de_saltos([(proveedor, valor_nuevo)], confirmar_salto)
     _aplicar_cambio_dolar(db, proveedor, valor_nuevo, autor, OrigenCambioDolar.MANUAL, ip_origen)
     return proveedor
 
@@ -434,17 +500,44 @@ def preview_masivo(
 
     `proveedor_ids=None` significa "todos los activos". Solo se consideran
     proveedores en estado ACTIVO.
+
+    Rechaza ya acá un valor que deje algún dólar en 0 o negativo (un valor
+    fijo de 0, un porcentaje de -100% o menos), con el mismo mensaje que al
+    aplicar. Cada fila dice si cambia más de un 30% (`salto_grande`: va a
+    pedir confirmación) y si ya tiene ese valor (`sin_cambio`: queda afuera).
     """
-    proveedores = _proveedores_masivo(db, proveedor_ids)
-    return [
-        {
+    filas = []
+    for p, nuevo in _pares_masivo(db, proveedor_ids, modalidad, valor):
+        filas.append({
             "proveedor_id": p.id,
             "nombre": p.nombre,
             "valor_actual": p.dolar_actual,
-            "valor_nuevo": _calcular_masivo(p, modalidad, valor),
-        }
-        for p in proveedores
+            "valor_nuevo": nuevo,
+            "variacion": _variacion(p.dolar_actual, nuevo),
+            "salto_grande": _es_salto_grande(p.dolar_actual, nuevo),
+            "sin_cambio": nuevo == p.dolar_actual,
+        })
+    return filas
+
+
+def _pares_masivo(
+    db: Session, proveedor_ids: list[int] | None, modalidad: str, valor: Decimal
+) -> list[tuple[Proveedor, Decimal]]:
+    """
+    (proveedor, valor nuevo) de cada activo afectado, ya validado: lo usan
+    el preview y el aplicar, así los dos rechazan lo mismo.
+    """
+    if modalidad not in ("valor", "porcentaje"):
+        raise ReglaDeNegocio("Modalidad inválida: usar 'valor' o 'porcentaje'")
+    if modalidad == "valor":
+        _validar_dolar(valor)
+    pares = [
+        (p, _calcular_masivo(p, modalidad, valor))
+        for p in _proveedores_masivo(db, proveedor_ids)
     ]
+    for _, nuevo in pares:
+        _validar_dolar(nuevo)
+    return pares
 
 
 def _proveedores_masivo(db: Session, proveedor_ids: list[int] | None) -> list[Proveedor]:
@@ -462,6 +555,8 @@ def cambio_masivo(
     modalidad: str,
     valor: Decimal,
     ip_origen: str | None = None,
+    *,
+    confirmar_salto: bool = False,
 ) -> list[dict]:
     """
     Aplica el cambio masivo. Genera un registro de historial y una entrada
@@ -473,10 +568,10 @@ def cambio_masivo(
     `_aplicar_cambio_dolar`) y no figuran entre los afectados. Si no cambió
     ninguno, no queda registro de la operación: no pasó nada.
     """
-    if modalidad not in ("valor", "porcentaje"):
-        raise ReglaDeNegocio("Modalidad inválida: usar 'valor' o 'porcentaje'")
-    if modalidad == "valor":
-        _validar_dolar(valor)  # el valor fijo no puede ser <= 0
+    pares = _pares_masivo(db, proveedor_ids, modalidad, valor)
+    if not pares:
+        raise ReglaDeNegocio("No hay proveedores activos que coincidan con la selección")
+    _exigir_confirmacion_de_saltos(pares, confirmar_salto)
 
     origen = (
         OrigenCambioDolar.MASIVO_VALOR
@@ -484,14 +579,9 @@ def cambio_masivo(
         else OrigenCambioDolar.MASIVO_PORCENTAJE
     )
 
-    proveedores = _proveedores_masivo(db, proveedor_ids)
-    if not proveedores:
-        raise ReglaDeNegocio("No hay proveedores activos que coincidan con la selección")
-
     operacion: CambioMasivoDolar | None = None
     resultado = []
-    for proveedor in proveedores:
-        valor_nuevo = _calcular_masivo(proveedor, modalidad, valor)
+    for proveedor, valor_nuevo in pares:
         registro = _aplicar_cambio_dolar(db, proveedor, valor_nuevo, autor, origen, ip_origen)
         if registro is not None:
             # La operación nace con el primer proveedor que cambia: la
@@ -509,6 +599,8 @@ def cambio_masivo(
                 "proveedor_id": proveedor.id,
                 "nombre": proveedor.nombre,
                 "valor_nuevo": valor_nuevo,
+                # Ya tenía ese valor: quedó afuera (la pantalla lo avisa).
+                "sin_cambio": registro is None,
             }
         )
     if operacion is not None:
@@ -678,7 +770,12 @@ def _leer_excel(contenido: bytes) -> list[dict]:
 
 
 def importar_dolar(
-    db: Session, autor: Usuario, contenido: bytes, ip_origen: str | None = None
+    db: Session,
+    autor: Usuario,
+    contenido: bytes,
+    ip_origen: str | None = None,
+    *,
+    confirmar_salto: bool = False,
 ) -> dict:
     """
     Importa cambios de dólar desde Excel. Es todo-o-nada: si alguna fila
@@ -714,8 +811,8 @@ def importar_dolar(
             errores.append({"fila": fila, "error": "dolar_nuevo inválido o vacío"})
             continue
 
-        if valor <= 0:
-            errores.append({"fila": fila, "error": "dolar_nuevo debe ser mayor a cero"})
+        if redondear(valor) <= 0:
+            errores.append({"fila": fila, "error": MENSAJE_DOLAR_POSITIVO})
             continue
 
         proveedor = db.get(Proveedor, pid)
@@ -732,6 +829,9 @@ def importar_dolar(
     # Todo-o-nada: un solo error aborta la importación completa.
     if errores:
         return {"aplicados": 0, "sin_cambios": 0, "errores": errores}
+    _exigir_confirmacion_de_saltos(
+        [(p, redondear(v)) for p, v in validos], confirmar_salto
+    )
 
     # Las filas cuyo valor no cambia se cuentan aparte, no se descartan en
     # silencio: alguien que sube 10 filas y ve "2 aplicados" necesita saber

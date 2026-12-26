@@ -191,21 +191,23 @@ def test_cambiar_el_precio_usd_recalcula_el_de_venta(db, autor, producto):
 
 
 def test_el_cambio_individual_de_dolar_actualiza_los_precios(db, autor, producto, proveedor):
-    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("1500"))
+    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("1500"), confirmar_salto=True)
     assert producto.precio_venta == Decimal("15000.00")
 
 
 def test_el_cambio_masivo_actualiza_los_precios(db, autor, producto, proveedor):
     """El masivo pasa por el mismo punto que el individual."""
     servicio_proveedores.cambio_masivo(
-        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("2000")
+        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("2000"),
+        confirmar_salto=True,
     )
     assert producto.precio_venta == Decimal("20000.00")
 
 
 def test_el_cambio_masivo_por_porcentaje_actualiza_los_precios(db, autor, producto, proveedor):
     servicio_proveedores.cambio_masivo(
-        db, autor, proveedor_ids=None, modalidad="porcentaje", valor=Decimal("10")
+        db, autor, proveedor_ids=None, modalidad="porcentaje", valor=Decimal("10"),
+        confirmar_salto=True,
     )
     # 1000 + 10% = 1100 → 10 USD × 1100 = 11.000
     assert proveedor.dolar_actual == Decimal("1100.00")
@@ -228,7 +230,7 @@ def test_la_cascada_solo_toca_los_productos_del_proveedor(db, autor, config, cat
         descripcion="Producto de prueba",
 )
 
-    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2000"))
+    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2000"), confirmar_salto=True)
 
     assert mio.precio_venta == Decimal("20000.00")
     assert ajeno.precio_venta == Decimal("10000.00")
@@ -1808,7 +1810,7 @@ def test_el_cambio_individual_de_dolar_recalcula_el_precio_propio(
     cascada solo tocara productos, su precio en pesos quedaría congelado al
     dólar viejo y se desfasaría en silencio.
     """
-    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2000"))
+    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2000"), confirmar_salto=True)
 
     db.refresh(variante_con_precio)
     assert variante_con_precio.precio_venta == Decimal("14000")
@@ -1818,7 +1820,8 @@ def test_el_cambio_masivo_por_valor_recalcula_el_precio_propio(
     db, autor, proveedor, variante_con_precio
 ):
     servicio_proveedores.cambio_masivo(
-        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("3000")
+        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("3000"),
+        confirmar_salto=True,
     )
 
     db.refresh(variante_con_precio)
@@ -1829,7 +1832,8 @@ def test_el_cambio_masivo_por_porcentaje_recalcula_el_precio_propio(
     db, autor, proveedor, variante_con_precio
 ):
     servicio_proveedores.cambio_masivo(
-        db, autor, proveedor_ids=None, modalidad="porcentaje", valor=Decimal("100")
+        db, autor, proveedor_ids=None, modalidad="porcentaje", valor=Decimal("100"),
+        confirmar_salto=True,
     )
 
     # 1000 + 100% = 2000 → 7 USD × 2000 = 14.000

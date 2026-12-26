@@ -12,6 +12,8 @@ function dolarMasivo() {
         seleccion: [],
         todos: true,
         preview: [],
+        // Lo que el backend rechazó en la vista previa (0, negativo, -100%).
+        errorPreview: '',
         aplicando: false,
 
         // Diálogo de confirmación (components/modal_confirmacion).
@@ -31,6 +33,19 @@ function dolarMasivo() {
         // pantalla, y las dos copias tenían que cambiar juntas.
         formatearDolar: window.formatearDolar,
         fechaDia: (iso) => window.fechaDia(iso),
+        textoVariacion: window.textoVariacionDolar,
+
+        // Los que cambian y los que ya tienen ese valor (quedan afuera).
+        cambian() { return this.preview.filter((r) => !r.sin_cambio); },
+        sinCambio() { return this.preview.filter((r) => r.sin_cambio); },
+
+        // "Quedan afuera (ya tienen ese valor): A, B" en la vista previa y
+        // "Quedaron afuera (ya tenían ese valor): A, B" después de aplicar.
+        textoAfuera(filas, yaPaso = false) {
+            return (yaPaso ? 'Quedaron afuera (ya tenían ese valor): '
+                           : 'Quedan afuera (ya tienen ese valor): ')
+                + filas.map((r) => r.nombre).join(', ');
+        },
 
         async cargar() {
             const [resp] = await Promise.all([
@@ -64,21 +79,32 @@ function dolarMasivo() {
         },
 
         async calcularPreview() {
+            this.errorPreview = '';
             if (this.valor === '' || (!this.todos && !this.seleccion.length)) {
                 this.preview = [];
                 return;
             }
             try {
-                const resp = await fetch('/api/v1/proveedores/dolar/masivo/preview', {
+                this.preview = await window.pedir('/api/v1/proveedores/dolar/masivo/preview', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
                     body: JSON.stringify({ proveedor_ids: this._ids(), modalidad: this.modalidad, valor: this.valor }),
                 });
-                this.preview = resp.ok ? await resp.json() : [];
             } catch (e) {
+                // El rechazo del backend se muestra debajo del campo, no se
+                // traga en silencio: "El dólar tiene que ser mayor a 0".
                 this.preview = [];
+                this.errorPreview = e.status ? e.message : '';
             }
+        },
+
+        /** Cartel del 409 `salto_dolar` (masivo o Excel): reintenta con `confirmar_salto`. */
+        _confirmarSaltos(saltos, reintentar) {
+            this.confirmacion = {
+                abierta: true,
+                titulo: 'El dólar cambia más de un 30%',
+                mensaje: 'Revisá que no sea un error de tipeo:\n\n' + window.textoSaltosDolar(saltos),
+                accion: () => reintentar(),
+            };
         },
 
         /**
@@ -89,40 +115,56 @@ function dolarMasivo() {
          * el precio de venta de TODOS los productos de esos proveedores.
          */
         confirmarAplicar() {
-            const n = this.preview.length;
+            const n = this.cambian().length;
+            // Los que cambian más de un 30%, con su valor anterior y el nuevo:
+            // la confirmación es la misma y la API recibe `confirmar_salto`.
+            const saltos = this.preview.filter((r) => r.salto_grande).map((r) => ({
+                nombre: r.nombre, valor_anterior: r.valor_actual,
+                valor_nuevo: r.valor_nuevo, variacion: r.variacion,
+            }));
+            let mensaje = `¿Aplicar el cambio a ${n} proveedor${n === 1 ? '' : 'es'}? `
+                + 'Se recalcula el precio de venta de todos sus productos. '
+                + 'Queda auditado y el valor anterior se puede consultar en el historial.';
+            if (saltos.length) {
+                mensaje += '\n\nCambian más de un 30%:\n' + window.textoSaltosDolar(saltos);
+            }
             this.confirmacion = {
                 abierta: true,
-                titulo: 'Aplicar cambio de dólar',
-                mensaje: `¿Aplicar el cambio a ${n} proveedor${n === 1 ? '' : 'es'}? `
-                    + 'Se recalcula el precio de venta de todos sus productos. '
-                    + 'Queda auditado y el valor anterior se puede consultar en el historial.',
-                accion: () => this.aplicar(),
+                titulo: saltos.length ? 'El dólar cambia más de un 30%' : 'Aplicar cambio de dólar',
+                mensaje,
+                accion: () => this.aplicar(saltos.length > 0),
             };
         },
 
-        async aplicar() {
+        async aplicar(confirmar = false) {
             this.confirmacion.abierta = false;
             this.aplicando = true;
             try {
-                const resp = await fetch('/api/v1/proveedores/dolar/masivo', {
+                const r = await window.pedir('/api/v1/proveedores/dolar/masivo', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ proveedor_ids: this._ids(), modalidad: this.modalidad, valor: this.valor }),
+                    body: JSON.stringify({
+                        proveedor_ids: this._ids(), modalidad: this.modalidad, valor: this.valor,
+                        confirmar_salto: confirmar,
+                    }),
                 });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo aplicar el cambio');
-                }
-                const r = await resp.json();
-                window.toast(`Dólar actualizado en ${r.length} proveedor(es)`, 'exito');
+                const aplicados = r.filter((f) => !f.sin_cambio).length;
+                const afuera = r.filter((f) => f.sin_cambio);
+                let mensaje = `Dólar actualizado en ${aplicados} proveedor${aplicados === 1 ? '' : 'es'}`;
+                if (afuera.length) mensaje += ' · ' + this.textoAfuera(afuera, true);
+                window.toast(mensaje, 'exito', afuera.length ? 8000 : undefined);
                 this.valor = '';
                 this.preview = [];
                 // A la primera página: ahí aparece el cambio recién hecho.
                 this.pagina = 1;
                 this.cargar();
             } catch (e) {
-                window.toast(e.message, 'error');
+                // Algo cambió desde la vista previa y ahora hay un salto que
+                // no se confirmó: se muestra y se reintenta confirmado.
+                if (e.detalle?.codigo === 'salto_dolar') {
+                    this._confirmarSaltos(e.detalle.saltos, () => this.aplicar(true));
+                } else {
+                    window.toast(e.message, 'error');
+                }
             } finally {
                 this.aplicando = false;
             }
@@ -135,20 +177,18 @@ function dolarMasivo() {
             this.archivo = file || null;
         },
 
-        async importar() {
+        async importar(confirmar = false) {
+            this.confirmacion.abierta = false;
             this.importando = true;
             this.errores = [];
             try {
                 const fd = new FormData();
                 fd.append('archivo', this.archivo);
-                const resp = await fetch('/api/v1/proveedores/dolar/importar', {
-                    method: 'POST', credentials: 'same-origin', body: fd,
+                // Filas que cambian más de un 30%, ya confirmadas en el cartel.
+                if (confirmar) fd.append('confirmar_salto', 'true');
+                const r = await window.pedir('/api/v1/proveedores/dolar/importar', {
+                    method: 'POST', body: fd,
                 });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo procesar el archivo');
-                }
-                const r = await resp.json();
                 if (r.errores.length) {
                     this.errores = r.errores;
                     window.toast(`${r.errores.length} error(es): no se aplicó ningún cambio`, 'error');
@@ -165,7 +205,11 @@ function dolarMasivo() {
                     this.cargar();
                 }
             } catch (e) {
-                window.toast(e.message, 'error');
+                if (e.detalle?.codigo === 'salto_dolar') {
+                    this._confirmarSaltos(e.detalle.saltos, () => this.importar(true));
+                } else {
+                    window.toast(e.message || 'No se pudo procesar el archivo', 'error');
+                }
             } finally {
                 this.importando = false;
             }

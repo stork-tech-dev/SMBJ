@@ -44,7 +44,7 @@ def test_alta_registra_dolar_inicial_en_historial(db, proveedor):
 
 def test_dolar_no_puede_ser_cero_ni_negativo(db, autor):
     for valor in (Decimal("0"), Decimal("-5")):
-        with pytest.raises(ReglaDeNegocio, match="mayor a cero"):
+        with pytest.raises(ReglaDeNegocio, match="mayor a 0"):
             servicio.crear_proveedor(db, autor, nombre="X", dolar_actual=valor)
 
 
@@ -124,7 +124,7 @@ def test_masivo_valor_fijo(db, autor):
     p1 = servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
     p2 = servicio.crear_proveedor(db, autor, nombre="B", dolar_actual=Decimal("1500"))
 
-    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"))
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"), confirmar_salto=True)
 
     assert p1.dolar_actual == Decimal("2000.00")
     assert p2.dolar_actual == Decimal("2000.00")
@@ -136,7 +136,7 @@ def test_masivo_genera_un_registro_por_proveedor(db, autor):
     p1 = servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
     p2 = servicio.crear_proveedor(db, autor, nombre="B", dolar_actual=Decimal("1500"))
 
-    servicio.cambio_masivo(db, autor, [p1.id, p2.id], "valor", Decimal("2000"))
+    servicio.cambio_masivo(db, autor, [p1.id, p2.id], "valor", Decimal("2000"), confirmar_salto=True)
 
     # 2 del alta + 2 del masivo = 4.
     total = db.execute(select(func.count(ProveedorDolarHistorial.id))).scalar_one()
@@ -148,7 +148,7 @@ def test_masivo_solo_afecta_activos(db, autor):
     inactivo = servicio.crear_proveedor(db, autor, nombre="B", dolar_actual=Decimal("1000"))
     servicio.cambiar_estado(db, autor, inactivo.id, EstadoProveedor.DESACTIVADO)
 
-    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"))
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"), confirmar_salto=True)
 
     assert activo.dolar_actual == Decimal("2000.00")
     assert inactivo.dolar_actual == Decimal("1000.00")  # sin cambios
@@ -283,7 +283,7 @@ def test_masivo_con_el_recurso_puntual(client, crear_usuario, roles, dar_permiso
 
     resp = client.post(
         "/api/v1/proveedores/dolar/masivo",
-        json={"proveedor_ids": None, "modalidad": "valor", "valor": "1500"},
+        json={"proveedor_ids": None, "modalidad": "valor", "valor": "1200"},
         headers=login("juan"),
     )
     assert resp.status_code == 200
@@ -565,10 +565,10 @@ def test_un_valor_distinto_si_se_registra(db, autor, proveedor):
     """El salteo no puede tragarse un cambio real."""
     antes = len(servicio.historial_dolar(db, proveedor.id))
 
-    servicio.cambiar_dolar(db, autor, proveedor.id, Decimal("2000"))
+    servicio.cambiar_dolar(db, autor, proveedor.id, Decimal("1200"))
 
     assert len(servicio.historial_dolar(db, proveedor.id)) == antes + 1
-    assert proveedor.dolar_actual == Decimal("2000.00")
+    assert proveedor.dolar_actual == Decimal("1200.00")
 
 
 def test_el_masivo_saltea_los_que_ya_estaban_en_ese_valor(db, autor, proveedor):
@@ -585,7 +585,8 @@ def test_el_masivo_saltea_los_que_ya_estaban_en_ese_valor(db, autor, proveedor):
 
     # `proveedor` ya está en 1000; `otro` está en 1500.
     servicio.cambio_masivo(
-        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("1000")
+        db, autor, proveedor_ids=None, modalidad="valor", valor=Decimal("1000"),
+        confirmar_salto=True,
     )
 
     assert len(servicio.historial_dolar(db, proveedor.id)) == antes_p
@@ -608,7 +609,7 @@ def test_el_import_informa_cuantas_filas_salteo(db, autor, proveedor):
     hoja = wb.active
     hoja.append(["proveedor_id", "dolar_nuevo"])
     hoja.append([proveedor.id, float(proveedor.dolar_actual)])  # igual → saltea
-    hoja.append([otro.id, 3000])                                # distinto → aplica
+    hoja.append([otro.id, 1600])                                # distinto → aplica
     buffer = BytesIO()
     wb.save(buffer)
 
@@ -643,7 +644,7 @@ def test_el_masivo_registra_la_operacion_y_a_quienes_se_aplico(db, autor):
     b = servicio.crear_proveedor(db, autor, nombre="B", dolar_actual=Decimal("1500"))
     servicio.crear_proveedor(db, autor, nombre="C", dolar_actual=Decimal("2000"))
 
-    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"))
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("2000"), confirmar_salto=True)
     servicio.cambio_masivo(db, autor, [a.id], "porcentaje", Decimal("10"))
     db.flush()
 
@@ -670,7 +671,7 @@ def test_un_masivo_que_no_cambia_nada_no_queda_registrado(db, autor):
 
 def test_los_cambios_masivos_son_de_solo_insercion(db, autor):
     servicio.crear_proveedor(db, autor, nombre="A", dolar_actual=Decimal("1000"))
-    servicio.cambio_masivo(db, autor, None, "valor", Decimal("1500"))
+    servicio.cambio_masivo(db, autor, None, "valor", Decimal("1200"))
     db.flush()
 
     with pytest.raises(Exception, match="solo inserción"):
@@ -696,3 +697,158 @@ def test_api_historial_de_cambios_masivos(client, db, autor):
         {"proveedor_id": cambio["proveedores"][0]["proveedor_id"], "nombre": "A",
          "valor_anterior": "1000.00", "valor_nuevo": "1100.00"}
     ]
+
+
+# ============================================================================
+# CONTROLES DEL DÓLAR: saltos de más de un 30%, 0 y negativos, los que quedan
+# afuera del masivo
+# ============================================================================
+
+
+def _excel(filas) -> bytes:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    hoja = wb.active
+    hoja.append(["proveedor_id", "dolar_nuevo"])
+    for fila in filas:
+        hoja.append(list(fila))
+    buffer = BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def _login_admin(client):
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+
+
+def test_un_salto_de_mas_del_30_pide_confirmacion(db, autor, proveedor):
+    antes = len(servicio.historial_dolar(db, proveedor.id))
+    for valor in (Decimal("1310"), Decimal("690")):  # +31% y -31%
+        with pytest.raises(servicio.SaltoDeDolarSinConfirmar) as exc:
+            servicio.cambiar_dolar(db, autor, proveedor.id, valor)
+        salto = exc.value.saltos[0]
+        assert salto["valor_anterior"] == Decimal("1000.00")
+        assert salto["valor_nuevo"] == valor
+    assert proveedor.dolar_actual == Decimal("1000.00")
+    assert len(servicio.historial_dolar(db, proveedor.id)) == antes
+
+    servicio.cambiar_dolar(db, autor, proveedor.id, Decimal("1310"), confirmar_salto=True)
+    assert proveedor.dolar_actual == Decimal("1310.00")
+
+
+def test_un_30_exacto_no_pide_confirmacion(db, autor, proveedor):
+    servicio.cambiar_dolar(db, autor, proveedor.id, Decimal("1300"))
+    assert proveedor.dolar_actual == Decimal("1300.00")
+
+
+def test_api_individual_salto_y_cero(client, db, autor, proveedor):
+    db.commit()
+    _login_admin(client)
+    url = f"/api/v1/proveedores/{proveedor.id}/dolar"
+
+    resp = client.patch(url, json={"valor_nuevo": "15000"})
+    assert resp.status_code == 409
+    detalle = resp.json()["detail"]
+    assert detalle["codigo"] == "salto_dolar"
+    assert detalle["saltos"][0]["valor_anterior"] == "1000.00"
+    assert detalle["saltos"][0]["valor_nuevo"] == "15000.00"
+
+    resp = client.patch(url, json={"valor_nuevo": "15000", "confirmar_salto": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["dolar_actual"] == "15000.00"
+
+    for valor in ("0", "-5", "0.001"):
+        resp = client.patch(url, json={"valor_nuevo": valor})
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "El dólar tiene que ser mayor a 0"
+
+
+def test_la_vista_previa_rechaza_cero_y_negativos(db, autor, proveedor):
+    for modalidad, valor in (("valor", "0"), ("valor", "-10"), ("porcentaje", "-100"),
+                             ("porcentaje", "-150")):
+        with pytest.raises(ReglaDeNegocio, match="El dólar tiene que ser mayor a 0"):
+            servicio.preview_masivo(db, None, modalidad, Decimal(valor))
+        with pytest.raises(ReglaDeNegocio, match="El dólar tiene que ser mayor a 0"):
+            servicio.cambio_masivo(db, autor, None, modalidad, Decimal(valor), confirmar_salto=True)
+    assert proveedor.dolar_actual == Decimal("1000.00")
+
+
+def test_api_vista_previa_rechaza_cero(client, db, autor, proveedor):
+    db.commit()
+    _login_admin(client)
+    resp = client.post(
+        "/api/v1/proveedores/dolar/masivo/preview",
+        json={"proveedor_ids": None, "modalidad": "porcentaje", "valor": "-100"},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "El dólar tiene que ser mayor a 0"
+
+
+def test_la_vista_previa_marca_saltos_y_los_que_quedan_afuera(db, autor, proveedor):
+    otro = servicio.crear_proveedor(db, autor, nombre="Otro", dolar_actual=Decimal("1500"))
+    filas = {f["proveedor_id"]: f for f in servicio.preview_masivo(db, None, "valor", Decimal("1500"))}
+
+    assert filas[proveedor.id]["salto_grande"] is True       # 1000 → 1500: +50%
+    assert filas[proveedor.id]["variacion"] == Decimal("0.5")
+    assert filas[proveedor.id]["sin_cambio"] is False
+    assert filas[otro.id]["sin_cambio"] is True              # ya está en 1500
+    assert filas[otro.id]["salto_grande"] is False
+
+
+def test_el_masivo_con_saltos_sin_confirmar_no_aplica_a_ninguno(db, autor, proveedor):
+    chico = servicio.crear_proveedor(db, autor, nombre="Chico", dolar_actual=Decimal("1400"))
+    with pytest.raises(servicio.SaltoDeDolarSinConfirmar) as exc:
+        servicio.cambio_masivo(db, autor, None, "valor", Decimal("1500"))
+    assert [s["proveedor_id"] for s in exc.value.saltos] == [proveedor.id]
+    assert proveedor.dolar_actual == Decimal("1000.00")
+    assert chico.dolar_actual == Decimal("1400.00")       # todo-o-nada
+
+
+def test_el_masivo_dice_cuales_quedaron_afuera(db, autor, proveedor):
+    otro = servicio.crear_proveedor(db, autor, nombre="Otro", dolar_actual=Decimal("1100"))
+    resultado = {
+        r["proveedor_id"]: r
+        for r in servicio.cambio_masivo(db, autor, None, "valor", Decimal("1100"))
+    }
+    assert resultado[proveedor.id]["sin_cambio"] is False
+    assert resultado[otro.id]["sin_cambio"] is True
+
+
+def test_api_masivo_con_salto_pide_confirmacion(client, db, autor, proveedor):
+    db.commit()
+    _login_admin(client)
+    cuerpo = {"proveedor_ids": None, "modalidad": "porcentaje", "valor": "50"}
+    resp = client.post("/api/v1/proveedores/dolar/masivo", json=cuerpo)
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["codigo"] == "salto_dolar"
+
+    resp = client.post("/api/v1/proveedores/dolar/masivo", json={**cuerpo, "confirmar_salto": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()[0]["sin_cambio"] is False
+
+
+def test_el_excel_con_un_salto_pide_confirmacion(client, db, autor, proveedor):
+    chico = servicio.crear_proveedor(db, autor, nombre="Chico", dolar_actual=Decimal("1400"))
+    db.commit()
+    _login_admin(client)
+    archivo = _excel([(proveedor.id, 5000), (chico.id, 1500)])
+    url = "/api/v1/proveedores/dolar/importar"
+
+    resp = client.post(url, files={"archivo": ("dolar.xlsx", archivo)})
+    assert resp.status_code == 409
+    detalle = resp.json()["detail"]
+    assert detalle["codigo"] == "salto_dolar"
+    assert [s["proveedor_id"] for s in detalle["saltos"]] == [proveedor.id]
+    db.expire_all()
+    assert chico.dolar_actual == Decimal("1400.00")       # no aplicó nada
+
+    resp = client.post(url, files={"archivo": ("dolar.xlsx", archivo)},
+                       data={"confirmar_salto": "true"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["aplicados"] == 2
+
+
+def test_el_excel_rechaza_cero_con_el_mismo_mensaje(db, autor, proveedor):
+    resultado = servicio.importar_dolar(db, autor, _excel([(proveedor.id, 0)]))
+    assert resultado["errores"][0]["error"] == "El dólar tiene que ser mayor a 0"

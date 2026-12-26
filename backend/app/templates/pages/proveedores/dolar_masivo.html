@@ -47,6 +47,9 @@
                     Se aplica sobre el dólar actual de cada proveedor.
                 </p>
             </div>
+            {# Lo que el backend rechazó en la vista previa (p. ej. "El dólar tiene que ser mayor a 0"). #}
+            <p x-show="errorPreview" x-cloak role="alert"
+               class="mt-2 text-sm font-medium text-danger" x-text="errorPreview"></p>
 
             {# Selección de proveedores #}
             <div class="flex items-center justify-between mt-6">
@@ -79,6 +82,10 @@
             {# Preview #}
             <div x-show="preview.length" x-cloak class="mt-6">
                 <h3 class="text-base font-semibold text-texto-header">Vista previa</h3>
+                {# Los que ya tienen ese valor no cambian: se avisa quiénes quedan afuera. #}
+                <p x-show="sinCambio().length" x-cloak
+                   class="mt-2 p-3 rounded-input bg-surface-alt text-sm text-texto-muted"
+                   x-text="textoAfuera(sinCambio())"></p>
                 <div class="mt-2 border border-borde rounded-input max-h-56 overflow-y-auto">
                     <table class="w-full text-sm border-collapse">
                         <thead class="sticky top-0 bg-surface-alt">
@@ -86,14 +93,20 @@
                                 <th class="px-4 py-2 text-left font-semibold text-texto-header">Proveedor</th>
                                 <th class="px-4 py-2 text-right font-semibold text-texto-header">Actual</th>
                                 <th class="px-4 py-2 text-right font-semibold text-texto-header">Nuevo</th>
+                                <th class="px-4 py-2 text-right font-semibold text-texto-header">Variación</th>
                             </tr>
                         </thead>
                         <tbody>
                             <template x-for="r in preview" :key="r.proveedor_id">
-                                <tr class="border-t border-borde">
+                                <tr class="border-t border-borde" :class="r.sin_cambio && 'text-texto-disabled'">
                                     <td class="px-4 py-2" x-text="r.nombre"></td>
                                     <td class="px-4 py-2 text-right text-texto-muted" x-text="'$ ' + formatearDolar(r.valor_actual)"></td>
                                     <td class="px-4 py-2 text-right font-medium" x-text="'$ ' + formatearDolar(r.valor_nuevo)"></td>
+                                    {# Más de un 30% en rojo: al aplicar pide confirmación. #}
+                                    <td class="px-4 py-2 text-right tabular-nums"
+                                        :class="r.salto_grande && 'font-semibold text-danger'"
+                                        x-text="r.sin_cambio ? 'Ya tiene ese valor: queda afuera'
+                                                             : textoVariacion(r.variacion)"></td>
                                 </tr>
                             </template>
                         </tbody>
@@ -101,7 +114,8 @@
                 </div>
             </div>
 
-            <button type="button" @click="confirmarAplicar()" :disabled="!preview.length || aplicando"
+            <button type="button" @click="confirmarAplicar()"
+                    :disabled="!cambian().length || errorPreview || aplicando"
                     class="mt-6 h-control px-8 rounded-input bg-primary text-white text-base font-medium
                            hover:bg-primary-hover disabled:opacity-50"
                     x-text="aplicando ? 'Aplicando…' : 'Aplicar cambio'"></button>

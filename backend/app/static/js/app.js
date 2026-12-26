@@ -52,6 +52,28 @@ window.formatearDolar = function (v) {
 };
 
 /**
+ * Variación del dólar como texto: 0.5 → "+50%", -0.312 → "-31,2%".
+ * `variacion` es la fracción que devuelve la API.
+ */
+window.textoVariacionDolar = function (variacion) {
+    if (variacion === null || variacion === undefined) return '';
+    const pct = Number(variacion) * 100;
+    return (pct > 0 ? '+' : '') + pct.toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%';
+};
+
+/**
+ * Renglones del cartel "el dólar cambia más de un 30%" (409 `salto_dolar`):
+ * uno por proveedor, con el valor anterior y el nuevo. Lo usan el cambio
+ * individual, el masivo y el Excel (Principio 2).
+ */
+window.textoSaltosDolar = function (saltos) {
+    return (saltos || []).map((s) =>
+        `${s.nombre}: antes $ ${window.formatearDolar(s.valor_anterior)}, `
+        + `ahora $ ${window.formatearDolar(s.valor_nuevo)} (${window.textoVariacionDolar(s.variacion)})`
+    ).join('\n');
+};
+
+/**
  * Importe en pesos, mostrando EXACTAMENTE lo que guarda el backend.
  *
  * Los decimales aparecen solo si existen. La pantalla NO vuelve a redondear:
@@ -353,7 +375,9 @@ window.pedir = async function (url, opciones = {}) {
     const resp = await fetch(url, {
         credentials: 'same-origin',
         ...opciones,
-        headers: opciones.body
+        // Un FormData (subir un archivo) arma su propio multipart: forzarle
+        // JSON rompería la subida.
+        headers: opciones.body && !(opciones.body instanceof FormData)
             ? { 'Content-Type': 'application/json', ...(opciones.headers || {}) }
             : opciones.headers,
     });

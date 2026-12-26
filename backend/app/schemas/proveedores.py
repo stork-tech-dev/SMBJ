@@ -50,7 +50,12 @@ class ProveedorResponse(BaseModel):
 
 
 class CambioDolarRequest(BaseModel):
-    valor_nuevo: Decimal = Field(gt=0, description="Nuevo valor del dólar, mayor a cero")
+    # Sin `gt=0` a propósito: el 0 y los negativos los rechaza el service con
+    # un 409 en castellano ("El dólar tiene que ser mayor a 0"), el mismo
+    # mensaje que el masivo y su preview.
+    valor_nuevo: Decimal = Field(description="Nuevo valor del dólar, mayor a cero")
+    # Un cambio de más de un 30% devuelve 409 `salto_dolar` hasta confirmarlo.
+    confirmar_salto: bool = False
 
 
 class DolarHistorialResponse(BaseModel):
@@ -96,6 +101,8 @@ class CambioMasivoRequest(BaseModel):
     proveedor_ids: list[int] | None = None
     modalidad: str = Field(pattern="^(valor|porcentaje)$")
     valor: Decimal = Field(description="Valor absoluto o porcentaje según la modalidad")
+    # Si algún proveedor cambia más de un 30%, 409 `salto_dolar` hasta confirmarlo.
+    confirmar_salto: bool = False
 
 
 class CambioMasivoPreviewItem(BaseModel):
@@ -103,12 +110,20 @@ class CambioMasivoPreviewItem(BaseModel):
     nombre: str
     valor_actual: Decimal
     valor_nuevo: Decimal
+    # Fracción del valor actual (0.5 = +50%).
+    variacion: Decimal | None = None
+    # Cambia más de un 30%: al aplicar va a pedir confirmación.
+    salto_grande: bool = False
+    # Ya tiene ese valor: queda afuera del cambio.
+    sin_cambio: bool = False
 
 
 class CambioMasivoResultItem(BaseModel):
     proveedor_id: int
     nombre: str
     valor_nuevo: Decimal
+    # Ya tenía ese valor: quedó afuera (no hay historial ni auditoría).
+    sin_cambio: bool = False
 
 
 class ImportarErrorItem(BaseModel):

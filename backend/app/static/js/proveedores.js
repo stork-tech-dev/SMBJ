@@ -37,6 +37,9 @@ function abmProveedores() {
 
         baja: { abierta: false, proveedor: null, estado: 'desactivado', advertencia: '', procesando: false },
 
+        // El dólar cambia más de un 30%: confirmar con el valor anterior y el nuevo.
+        confirmacionDolar: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
+
         /* --- Presentación --- */
 
         // Delega en el helper global: estaba copiado acá y en la otra
@@ -176,20 +179,19 @@ function abmProveedores() {
             if (resp.ok) this.form.historial = await resp.json();
         },
 
-        async cambiarDolar() {
+        /**
+         * Si cambia más de un 30%, la API responde 409 `salto_dolar` sin
+         * aplicar nada: se muestran el valor anterior y el nuevo y, al
+         * confirmar, se repite con `confirmar_salto`.
+         */
+        async cambiarDolar(confirmar = false) {
+            this.confirmacionDolar.abierta = false;
             this.form.guardandoDolar = true;
             try {
-                const resp = await fetch(`/api/v1/proveedores/${this.form.id}/dolar`, {
+                const actualizado = await window.pedir(`/api/v1/proveedores/${this.form.id}/dolar`, {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ valor_nuevo: this.form.nuevoDolar }),
+                    body: JSON.stringify({ valor_nuevo: this.form.nuevoDolar, confirmar_salto: confirmar }),
                 });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(err.detail || 'No se pudo actualizar el dólar');
-                }
-                const actualizado = await resp.json();
                 this.form.dolar_actual = actualizado.dolar_actual;
                 this.form.nuevoDolar = '';
                 await this.cargarHistorial(this.form.id);
@@ -198,7 +200,18 @@ function abmProveedores() {
                 // de todos los productos del proveedor.
                 this.cargar();
             } catch (e) {
-                window.toast(e.message, 'error');
+                if (e.detalle?.codigo === 'salto_dolar') {
+                    this.confirmacionDolar = {
+                        abierta: true,
+                        titulo: 'El dólar cambia más de un 30%',
+                        mensaje: window.textoSaltosDolar(e.detalle.saltos)
+                            + '\n\nRevisá que no sea un error de tipeo: se recalcula el precio '
+                            + 'de todos sus productos.',
+                        accion: () => this.cambiarDolar(true),
+                    };
+                } else {
+                    window.toast(e.message, 'error');
+                }
             } finally {
                 this.form.guardandoDolar = false;
             }

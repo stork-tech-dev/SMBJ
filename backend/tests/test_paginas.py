@@ -2954,3 +2954,20 @@ def test_desactivar_seleccionados_avisa_el_stock_de_otras_variantes(client, crea
     assert "Hay productos con stock en otra variante" in html
     assert "Sacar de la selección" in html
     assert "Sacar todos los que tienen stock" in html
+
+
+def test_el_dolar_pide_confirmar_los_saltos_y_avisa_los_que_quedan_afuera(client, crear_usuario):
+    """
+    El individual tiene su cartel para un cambio de más de un 30%; el masivo
+    muestra el rechazo de la vista previa, la variación y quiénes quedan afuera.
+    """
+    _sesion_maestra(client, crear_usuario)
+    assert "confirmacionDolar" in client.get("/proveedores").text
+
+    masivo = client.get("/proveedores/dolar-masivo").text
+    assert 'x-text="errorPreview"' in masivo
+    assert "Ya tiene ese valor: queda afuera" in masivo
+    assert "textoAfuera(sinCambio())" in masivo
+
+    js = client.get("/static/js/dolar_masivo.js").text
+    assert "confirmar_salto" in js and "salto_dolar" in js

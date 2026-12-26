@@ -7,6 +7,7 @@
 {% from "components/botones.html" import accion, acciones %}
 {% from "components/encabezado.html" import encabezado %}
 {% from "components/paginacion.html" import paginacion %}
+{% from "components/modal_confirmacion.html" import modal_confirmacion %}
 
 {% block contenido %}
 <div x-data="abmProveedores()" x-init="cargar()">
@@ -142,6 +143,9 @@
     {% include "pages/proveedores/_modal_form.html" %}
     {% include "pages/proveedores/_modal_ficha.html" %}
     {% include "pages/proveedores/_modal_baja.html" %}
+    {# Después del formulario, para quedar encima: el dólar cambia más de un 30%. #}
+    {{ modal_confirmacion(estado='confirmacionDolar', tono='primario',
+                          etiqueta_confirmar="'Sí, actualizar'") }}
 </div>
 {% endblock %}
 

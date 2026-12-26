@@ -96,7 +96,7 @@ def historia(db, autor, local, cd, dispositivo, catalogo, crear_variante, con_st
     # Precios: una edición de precio, una que no toca precios y el dólar.
     servicio_productos.editar_producto(db, autor, producto.id, precio_usd=Decimal("1200"))
     servicio_productos.editar_producto(db, autor, producto.id, descripcion="Anillo solitario oro")
-    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2"))
+    servicio_proveedores.cambiar_dolar(db, autor, proveedor.id, Decimal("2"), confirmar_salto=True)
     db.flush()
 
     return {"producto": producto, "anillo": anillo, "vendida": vendida, "local": local}
