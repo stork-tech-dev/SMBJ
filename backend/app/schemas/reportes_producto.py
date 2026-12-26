@@ -70,6 +70,8 @@ class FilaMovimiento(BaseModel):
     destino: str | None
     usuario: str
     referencia: str | None
+    # En un remito: "salida" | "recepcion" | "vuelta" (ver ETAPAS_REMITO).
+    etapa: str | None = None
 
 
 class FilaVenta(BaseModel):

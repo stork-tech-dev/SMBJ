@@ -471,3 +471,88 @@ def test_api_editar_promocion_con_los_mismos_alcances(client, db, autor, catalog
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["nota"] == "Nota nueva"
+
+
+# ============================================================================
+# PROMOCIÓN QUE EMPIEZA CON EL CARRITO ARMADO
+# ============================================================================
+
+
+def _promo_20(db, autor, nombre="20pct Nueva"):
+    return servicio_promociones.crear_promocion(
+        db, autor, nombre=nombre, tipo=TipoPromocion.PORCENTAJE, porcentaje_descuento=20,
+        alcances=[{"tipo_alcance": TipoAlcance.TODOS_PRODUCTOS, "referencia_id": 0}],
+    )
+
+
+def test_una_promocion_nueva_se_aplica_sin_tocar_el_carrito(
+    db, autor, crear_variante, con_stock, venta_base, config
+):
+    variante = crear_variante("Pulsera Refresco", "100")
+    con_stock(variante, 5)
+    servicio_ventas.agregar_item(db, autor, venta_base, variante_id=variante.id)
+    db.flush()
+    assert venta_base.promocion_id is None and Decimal(venta_base.total) == Decimal("100")
+
+    promo = _promo_20(db, autor)
+    db.flush()
+    assert servicio_ventas.refrescar_promocion(db, venta_base) is True
+    assert venta_base.promocion_id == promo.id
+    assert Decimal(venta_base.total) == Decimal("80")
+    # Ya está al día: no vuelve a recalcular.
+    assert servicio_ventas.refrescar_promocion(db, venta_base) is False
+
+
+def test_una_promocion_que_se_desactiva_se_saca(
+    db, autor, crear_variante, con_stock, venta_base, config
+):
+    variante = crear_variante("Pulsera Baja", "100")
+    con_stock(variante, 5)
+    promo = _promo_20(db, autor, "20pct Se Baja")
+    db.flush()
+    servicio_ventas.agregar_item(db, autor, venta_base, variante_id=variante.id)
+    assert venta_base.promocion_id == promo.id
+
+    servicio_promociones.cambiar_estado(db, autor, promo.id, activo=False)
+    db.flush()
+    assert servicio_ventas.refrescar_promocion(db, venta_base) is True
+    assert venta_base.promocion_id is None
+    assert Decimal(venta_base.total) == Decimal("100")
+
+
+def test_ninguna_promocion_elegida_a_mano_se_respeta(
+    db, autor, crear_variante, con_stock, venta_base, config
+):
+    variante = crear_variante("Pulsera Manual", "100")
+    con_stock(variante, 5)
+    _promo_20(db, autor, "20pct Manual")
+    db.flush()
+    servicio_ventas.agregar_item(db, autor, venta_base, variante_id=variante.id)
+    servicio_ventas.elegir_promocion(db, autor, venta_base, None)
+    assert venta_base.promocion_id is None
+
+    assert servicio_ventas.refrescar_promocion(db, venta_base) is False
+    assert venta_base.promocion_id is None
+
+
+def test_api_el_carrito_trae_la_promocion_nueva_y_confirmar_avisa(
+    client, db, autor, crear_variante, con_stock, venta_base, config, dispositivo, efectivo
+):
+    variante = crear_variante("Pulsera API", "100")
+    con_stock(variante, 5)
+    servicio_ventas.agregar_item(db, autor, venta_base, variante_id=variante.id)
+    servicio_ventas.registrar_pagos(
+        db, autor, venta_base, [{"medio_de_pago_id": efectivo.id, "monto": venta_base.total}]
+    )
+    _promo_20(db, autor, "20pct API")
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": autor.username, "password": "Test1234!"})
+
+    resp = client.post(f"/api/v1/ventas/{venta_base.id}/confirmar")
+    assert resp.status_code == 409, resp.text
+    assert "el total de la venta cambió a $80" in resp.json()["detail"]
+
+    resp = client.get(f"/api/v1/ventas/{venta_base.id}")
+    assert resp.status_code == 200
+    assert Decimal(resp.json()["total"]) == Decimal("80")

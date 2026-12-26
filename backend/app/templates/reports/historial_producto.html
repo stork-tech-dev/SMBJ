@@ -91,7 +91,7 @@
         {% for m in h.movimientos %}
             <tr>
                 <td>{{ m.fecha | fecha(con_hora=True) }}</td>
-                <td>{{ tipos_movimiento.get(m.tipo, m.tipo) }}</td>
+                <td>{{ tipos_movimiento.get(m.tipo, m.tipo) }}{% if m.etapa %} · {{ etapas_remito.get(m.etapa, m.etapa) }}{% endif %}</td>
                 <td class="codigo">{{ m.variante }}</td>
                 <td class="num">{{ m.cantidad }}</td>
                 <td>{{ m.origen or '—' }} → {{ m.destino or '—' }}</td>

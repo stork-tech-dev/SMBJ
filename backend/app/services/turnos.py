@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
-from app.core.utils import ahora_db
+from app.core.utils import ahora_db, pesos_texto
 from app.models.turno import Arqueo, ArqueoItem, EstadoTurno, Turno, TurnoVendedora
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 
@@ -216,9 +216,9 @@ def _notificar_diferencia_apertura(turno: Turno, anterior: dict | None, db: Sess
         f"Abrió: {abrio.nombre if abrio else '—'}\n"
         f"Efectivo al cerrar el turno anterior"
         f"{' (' + cierre.strftime('%d/%m/%Y %H:%M') + ')' if cierre else ''}: "
-        f"${Decimal(anterior['efectivo']):,.2f}\n"
-        f"Efectivo inicial declarado: ${Decimal(str(turno.efectivo_apertura)):,.2f}\n"
-        f"{tipo}: ${abs(diferencia):,.2f}"
+        f"{pesos_texto(anterior['efectivo'])}\n"
+        f"Efectivo inicial declarado: {pesos_texto(turno.efectivo_apertura)}\n"
+        f"{tipo}: {pesos_texto(abs(diferencia))}"
     )
     notificar_a_duenos(
         db,

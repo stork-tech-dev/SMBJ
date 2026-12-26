@@ -177,6 +177,11 @@ def en_curso(
     Va antes de `/{venta_id}` para que `en-curso` no se lea como un id.
     """
     abierta = servicio.venta_en_curso(db, autor.id, dispositivo.punto_de_venta_id)
+    # Una promoción que empezó (o terminó) con el carrito armado se aplica
+    # al abrirlo, sin esperar a que se toque.
+    if abierta is not None and servicio.refrescar_promocion(db, abierta):
+        db.commit()
+        db.refresh(abierta)
     return VentaEnCursoResponse(venta=abierta)  # type: ignore[arg-type]
 
 
@@ -543,7 +548,12 @@ def detalle(
     scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver", movil=True)),
 ):
-    return _respuesta(_venta(db, venta_id, scope))
+    venta = _venta(db, venta_id, scope)
+    # En curso: si empezó o terminó una promoción, el carrito ya la muestra.
+    if servicio.refrescar_promocion(db, venta):
+        db.commit()
+        db.refresh(venta)
+    return _respuesta(venta)
 
 
 def medios_disponibles_response(medios_y_planes) -> list[MedioDisponible]:
@@ -954,6 +964,19 @@ def confirmar(
     El único commit está acá abajo, y es lo que da esa garantía.
     """
     venta = _venta(db, venta_id, scope)
+    # Empezó o terminó una promoción desde que se armó el cobro: se guarda el
+    # total nuevo (los pagos se descartan) y se avisa, en vez de cobrar mal.
+    if servicio.refrescar_promocion(db, venta):
+        db.commit()
+        from app.core.utils import pesos_texto
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Empezó o terminó una promoción y el total de la venta cambió a "
+                f"{pesos_texto(venta.total)}: revisá el cobro"
+            ),
+        )
     try:
         servicio.confirmar_venta(db, autor, venta, scope, ip_origen=ip_de_request(request))
     except NoEncontrado as exc:

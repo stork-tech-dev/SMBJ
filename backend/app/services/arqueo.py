@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
 from app.core.permisos import ROLES_AVISO_CAJA
-from app.core.utils import ahora_db
+from app.core.utils import ahora_db, pesos_texto
 from app.models.medio_pago import MedioDePago
 from app.models.rol import Rol
 from app.models.turno import (
@@ -393,22 +393,21 @@ def _notificar_diferencia(
 
     fecha_str = turno.fecha_apertura.strftime("%d/%m/%Y")
     diferencia = arqueo.diferencia
-    signo = "+" if diferencia > 0 else ""
 
     detalle_lines = []
     for item in items:
         if not item.es_informativo:
             detalle_lines.append(
                 f"  {_nombre_item(item, db)}: "
-                f"esperado ${item.monto_esperado:,.2f} — "
-                f"declarado ${item.monto_declarado:,.2f} — "
-                f"diferencia ${item.diferencia:+,.2f}"
+                f"esperado {pesos_texto(item.monto_esperado)} — "
+                f"declarado {pesos_texto(item.monto_declarado)} — "
+                f"diferencia {pesos_texto(item.diferencia, con_signo=True)}"
             )
 
     cuerpo = (
         f"Local: {turno.punto_de_venta.nombre}\n"
         f"Fecha: {fecha_str}\n"
-        f"Diferencia total: ${diferencia:,.2f} ({signo}{diferencia:,.2f})\n"
+        f"Diferencia total: {pesos_texto(diferencia, con_signo=True)}\n"
         f"Vendedoras en el turno: {', '.join(vendedoras_nombres) or '—'}\n"
         f"Detalle:\n" + "\n".join(detalle_lines)
     )

@@ -218,6 +218,7 @@ def aplicar_movimiento(
     permitir_faltante: bool = False,
     notas: str | None = None,
     ip_origen: str | None = None,
+    etapa: str | None = None,
 ) -> MovimientoStock:
     """
     Registra un movimiento y actualiza el stock, en la misma transacción.
@@ -334,6 +335,7 @@ def aplicar_movimiento(
         usuario_id=autor.id,
         timestamp=ahora_db(),
         notas=notas,
+        etapa=etapa,
     )
     db.add(movimiento)
 

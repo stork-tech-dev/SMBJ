@@ -101,3 +101,17 @@ def test_app_js_traduce_el_corte_de_conexion(client):
     assert "window.MENSAJE_SIN_CONEXION" in js
     assert "window.mensajeDeError" in js
     assert "fetchOriginal" in js
+
+
+# ── Importes en los textos del servidor ──────────────────────────────────────
+
+
+def test_pesos_texto_con_formato_argentino():
+    from app.core.utils import pesos_texto
+
+    assert pesos_texto(127000) == "$127.000"
+    assert pesos_texto("127000.50") == "$127.000,50"
+    assert pesos_texto(1500, con_signo=True) == "+$1.500"
+    assert pesos_texto(-1500, con_signo=True) == "−$1.500"
+    assert pesos_texto(-1500) == "−$1.500"
+    assert pesos_texto(0, con_signo=True) == "$0"

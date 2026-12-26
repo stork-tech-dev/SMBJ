@@ -2980,3 +2980,20 @@ def test_las_busquedas_del_celular_dicen_si_el_codigo_es_de_la_otra_marca(client
     assert "/api/v1/productos/codigo-no-encontrado" in app_js
     assert "mensajeSinResultados" in client.get("/static/js/ventas_mobile.js").text
     assert "mensajeCodigoNoEncontrado" in client.get("/static/js/remitos.js").text
+
+
+def test_remitos_entran_en_1440_y_anular_trae_todas_las_ventas(client):
+    """
+    Remitos: Detalle y PDF van como ícono, así la columna de acciones entra.
+    Anular en el celular: recorre todas las páginas del turno, de a 200.
+    """
+    import pathlib
+
+    raiz = pathlib.Path(__file__).resolve().parents[1] / "app"
+    remitos = (raiz / "templates/pages/remitos/listado.html").read_text(encoding="utf-8")
+    assert "accion('ver', texto='Detalle', solo_icono=true" in remitos
+    assert "texto='Descargar o reimprimir el PDF', solo_icono=true" in remitos
+
+    js = client.get("/static/js/ventas_mobile.js").text
+    anular = js[js.index("function anularVenta"):]
+    assert "tamano: 200" in anular and "ventas.length >= datos.total" in anular

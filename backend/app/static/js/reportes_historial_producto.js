@@ -79,8 +79,11 @@ function historialProducto(productoInicial, nombres) {
             });
         },
 
-        tipoMovimiento(tipo) {
-            return nombres.tipos_movimiento[tipo] || tipo;
+        // "Envío · salida", "Envío · recepción": el envío y la recepción de
+        // un remito tienen el mismo tipo; la etapa los distingue.
+        tipoMovimiento(m) {
+            const tipo = nombres.tipos_movimiento[m.tipo] || m.tipo;
+            return m.etapa ? `${tipo} · ${nombres.etapas_remito[m.etapa] || m.etapa}` : tipo;
         },
 
         // Alta, Ingreso, Dado de baja, Reactivado (los textos del PDF).

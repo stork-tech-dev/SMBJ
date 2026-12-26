@@ -150,7 +150,7 @@
                     <template x-for="(m, i) in datos.movimientos" :key="i">
                         <tr class="{{ c.fila }}">
                             <td class="{{ c.td }} pl-8 whitespace-nowrap" x-text="fechaHora(m.fecha)"></td>
-                            <td class="{{ c.td }} whitespace-nowrap" x-text="tipoMovimiento(m.tipo)"></td>
+                            <td class="{{ c.td }} whitespace-nowrap" x-text="tipoMovimiento(m)"></td>
                             <td class="{{ c.td }} font-mono text-sm" x-text="m.variante"></td>
                             <td class="{{ c.td_monto }}" x-text="m.cantidad"></td>
                             <td class="{{ c.td }} whitespace-nowrap"

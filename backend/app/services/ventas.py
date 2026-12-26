@@ -820,6 +820,7 @@ def _recalcular(
     # ---- 2. Promoción ----------------------------------------------------
     elegida = _mejor_promocion(db, venta) if automatica else promocion
     venta.promocion_id = elegida.id if elegida else None
+    venta.promocion_manual = not automatica
 
     if elegida is not None:
         if elegida.tipo == TipoPromocion.PORCENTAJE:
@@ -974,6 +975,37 @@ def _ahorro_promocion(db: Session, venta: Venta, promocion: Promocion) -> Decima
     else:
         gratis = _items_alcanzados(db, venta, promocion)
         return sum((Decimal(i.precio_final) for i in gratis), Decimal("0"))
+
+
+def refrescar_promocion(db: Session, venta: Venta) -> bool:
+    """
+    Si con el carrito armado empezó, terminó o se desactivó una promoción,
+    vuelve a elegir la mejor sin esperar a que se toque el carrito. Devuelve
+    True si cambió la promoción (y con ella el total).
+
+    - Elegida a mano: se respeta mientras siga vigente; si ya no lo está,
+      vuelve a la elección automática.
+    - Automática: si la mejor de ahora no es la aplicada, se recalcula.
+
+    Solo en una venta en curso con productos. `_recalcular` descarta los
+    pagos si el total cambia: hay que volver a cobrar.
+    """
+    if venta.estado != EstadoVenta.EN_CURSO or not venta.items:
+        return False
+    if venta.promocion_manual:
+        if venta.promocion_id is None:
+            return False
+        vigentes = {
+            p.id for p in servicio_promociones.promociones_aplicables(db, venta.cliente_id)
+        }
+        if venta.promocion_id in vigentes:
+            return False
+    else:
+        mejor = _mejor_promocion(db, venta)
+        if (mejor.id if mejor else None) == venta.promocion_id:
+            return False
+    _recalcular(db, venta)
+    return True
 
 
 def _mejor_promocion(db: Session, venta: Venta) -> Promocion | None:

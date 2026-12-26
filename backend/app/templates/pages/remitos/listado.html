@@ -104,7 +104,7 @@
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Enviado</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Enviado por</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled">Recibido por</th>
-                        <th class="px-8 pt-8 pb-4 text-right"><span class="sr-only">Acciones</span></th>
+                        <th class="px-4 pt-8 pb-4 text-right"><span class="sr-only">Acciones</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -115,7 +115,9 @@
                                 <span class="font-mono font-medium" x-text="r.numero"></span>
                             </td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap">
+                            {# Sin nowrap: un nombre largo parte en dos renglones
+                               y deja lugar a la columna de acciones. #}
+                            <td class="px-4 py-3 align-middle">
                                 <span x-text="r.origen.nombre"></span>
                                 <span class="mx-2 text-texto-disabled">→</span>
                                 <span x-text="r.destino.nombre"></span>
@@ -133,15 +135,18 @@
                             <td class="px-4 py-3 align-middle whitespace-nowrap text-sm text-texto-muted"
                                 x-text="fecha(r.fecha_envio)"></td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-sm text-texto-muted"
+                            <td class="px-4 py-3 align-middle text-sm text-texto-muted"
                                 x-text="r.usuario_envio_nombre || '—'"></td>
 
-                            <td class="px-4 py-3 align-middle whitespace-nowrap text-sm text-texto-muted"
+                            <td class="px-4 py-3 align-middle text-sm text-texto-muted"
                                 x-text="r.usuario_recepcion_nombre || '—'"></td>
 
-                            <td class="px-8 py-3 align-middle text-right whitespace-nowrap">
+                            {# Detalle y PDF van como ícono (con tooltip), como en
+                               ventas: con todas las acciones con texto, la columna
+                               no entraba en una pantalla de 1440 px. #}
+                            <td class="px-4 py-3 align-middle text-right">
                                 {% call acciones() %}
-                                    {{ accion('ver', texto='Detalle',
+                                    {{ accion('ver', texto='Detalle', solo_icono=true,
                                               atributos='@click="abrirDetalle(r.id)"') }}
                                     {# Cada acción aparece solo en el estado en
                                        el que tiene sentido: un remito ya
@@ -172,10 +177,9 @@
                                               atributos='x-show="puedeRevisar(r)" x-cloak
                                                          @click="abrirRevision(r)"') }}
                                     {% endif %}
-                                    {{ accion('ver', texto='PDF',
+                                    {{ accion('imprimir', texto='Descargar o reimprimir el PDF', solo_icono=true,
                                               atributos='x-show="r.pdf_url" x-cloak
-                                                         @click="verPdf(r)"
-                                                         title="Descargar o reimprimir"') }}
+                                                         @click="verPdf(r)"') }}
                                 {% endcall %}
                             </td>
                         </tr>

@@ -281,6 +281,13 @@ class Venta(Base):
         index=True,
     )
 
+    # La promoción (o "ninguna") la eligió la vendedora a mano: el refresco
+    # automático (`ventas.refrescar_promocion`) no la pisa mientras siga
+    # vigente. Vuelve a false con el próximo cambio del carrito.
+    promocion_manual: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False
+    )
+
     # La vendedora sacó el descuento de cumpleaños en esta venta. Sin esta
     # marca, el recálculo lo volvería a poner con el próximo producto.
     sin_descuento_cumpleanos: Mapped[bool] = mapped_column(

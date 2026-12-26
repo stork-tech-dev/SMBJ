@@ -198,6 +198,7 @@ def crear_remito(
             remito_id=remito.id,
             puntas=("origen",),
             notas=f"Salida por remito {remito.numero}",
+            etapa="salida",
             ip_origen=ip_origen,
         )
 
@@ -345,6 +346,7 @@ def confirmar_recepcion(
                 remito_id=remito.id,
                 puntas=("destino",),
                 notas=f"Recepción del remito {remito.numero}",
+                etapa="recepcion",
                 ip_origen=ip_origen,
             )
 
@@ -517,6 +519,7 @@ def _cerrar(
             remito_id=remito.id,
             puntas=("destino",),
             notas=f"Vuelve por remito {remito.numero} {palabra}",
+            etapa="vuelta",
             ip_origen=ip_origen,
         )
 

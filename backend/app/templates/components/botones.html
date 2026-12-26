@@ -103,7 +103,9 @@
 
 {# Contenedor de la columna de acciones: separación y alineación estándar. #}
 {% macro acciones() %}
-    <div class="inline-flex items-center gap-3">{{ caller() }}</div>
+    {# flex-wrap: si una fila junta muchas acciones, bajan a otro renglón en
+       vez de cortarse contra el borde de la tabla. #}
+    <div class="inline-flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{{ caller() }}</div>
 {% endmacro %}
 
 

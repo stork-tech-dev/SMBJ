@@ -22,6 +22,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    String,
     Text,
     UniqueConstraint,
     and_,
@@ -276,6 +277,11 @@ class MovimientoStock(Base):
     )
 
     notas: Mapped[str | None] = mapped_column(Text)
+    # En un remito: `salida` (sale del origen), `recepcion` (entra al
+    # destino) o `vuelta` (cancelado o rechazado, vuelve al origen). Los dos
+    # primeros tienen el mismo tipo: sin esto el historial los mostraba
+    # iguales. NULL en el resto de los movimientos.
+    etapa: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     variante: Mapped["Variante"] = relationship()  # noqa: F821  # type: ignore[name-defined]
     origen: Mapped["PuntoDeVenta"] = relationship(  # noqa: F821  # type: ignore[name-defined]

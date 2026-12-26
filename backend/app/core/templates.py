@@ -51,8 +51,9 @@ def pesos(valor) -> str:
     (PDF): en pantalla el formato lo pone `window.pesos` del lado del
     navegador, porque la API devuelve el número crudo (Principio 1).
     """
-    numero = f"{Decimal(valor or 0):,.2f}"  # "12,345.50"
-    return "$ " + numero.replace(",", "X").replace(".", ",").replace("X", ".")
+    from app.core.utils import miles
+
+    return "$ " + miles(valor)
 
 
 def fecha(valor, con_hora: bool = False) -> str:

@@ -388,6 +388,9 @@ def test_abrir_con_otro_efectivo_que_el_cierre_notifica_a_duenos(
     n = notifs[0]
     assert n.titulo.startswith(f"{palabra} al abrir el turno — Patio Olmos")
     assert f"{palabra}: $" in n.cuerpo
+    # Formato argentino, sin centavos si no los hay: "$15.000", no "$15,000.00".
+    assert "Efectivo al cerrar el turno anterior" in n.cuerpo and "$15.000\n" in n.cuerpo
+    assert ",00" not in n.cuerpo and "15,000" not in n.cuerpo
     assert n.metadata_["turno_id"] == nuevo.id
     assert Decimal(n.metadata_["diferencia"]) == Decimal(diferencia)
 

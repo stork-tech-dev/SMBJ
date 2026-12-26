@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria
-from app.core.utils import ahora_db
+from app.core.utils import ahora_db, miles
 from app.models.compra import Compra, CompraItem, EstadoCompra
 from app.models.producto import Variante
 from app.models.proveedor import EstadoProveedor, Proveedor
@@ -50,7 +50,7 @@ class DatoAConfirmar(ReglaDeNegocio):
 
 def _exigir_confirmacion_cantidad(variante: Variante, cantidad: int, confirmar: bool) -> None:
     if cantidad > CANTIDAD_A_CONFIRMAR and not confirmar:
-        unidades = f"{cantidad:,}".replace(",", ".")
+        unidades = miles(cantidad, 0)
         raise DatoAConfirmar(
             "cantidad_grande",
             f"¿Seguro que son {unidades} unidades de {variante.producto.descripcion}?",

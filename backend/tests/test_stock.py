@@ -2520,3 +2520,63 @@ def test_distribucion_ve_la_campana_y_sus_avisos(client, db, autor, con_stock, c
     assert client.get("/api/v1/notificaciones/contador").json()["no_leidas"] == 1
     lista = client.get("/api/v1/notificaciones").json()
     assert lista[0]["tipo"] == "diferencia_remito"
+
+
+# ── Etapa del movimiento: el envío y la recepción no se ven iguales ─────────
+
+
+def _etapas(db, remito_id):
+    from app.models.stock import MovimientoStock
+
+    return [
+        m.etapa for m in db.query(MovimientoStock)
+        .filter_by(remito_id=remito_id).order_by(MovimientoStock.id)
+    ]
+
+
+def test_el_remito_marca_la_salida_y_la_recepcion(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.confirmar_recepcion(
+        db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+    )
+    db.flush()
+    assert _etapas(db, remito.id) == ["salida", "recepcion"]
+
+
+def test_el_remito_cancelado_marca_la_vuelta(db, autor, con_stock, cd, local):
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.cancelar(db, autor, LIBRE, remito.id, motivo="Se armó mal")
+    db.flush()
+    assert _etapas(db, remito.id) == ["salida", "vuelta"]
+
+
+def test_el_historial_distingue_el_envio_de_la_recepcion(db, autor, con_stock, cd, local):
+    from app.services import reportes_producto as servicio_historial
+
+    remito = _envio(db, autor, con_stock, cd, local)
+    servicio_remitos.despachar(db, autor, LIBRE, remito.id)
+    servicio_remitos.confirmar_recepcion(
+        db, autor, LIBRE, remito.id, numero_confirmacion=remito.numero, recibidos={}
+    )
+    db.flush()
+    datos = servicio_historial.historial_producto(db, con_stock.producto_id)
+    del_remito = [m for m in datos["movimientos"] if m["referencia"] == f"Remito {remito.numero}"]
+    assert sorted(m["etapa"] for m in del_remito) == ["recepcion", "salida"]
+
+
+def test_la_lista_de_remitos_trae_origen_y_destino(client, db, autor, con_stock, cd, local):
+    """El celular mostraba "R-000037 · →": la plantilla tiene que usar r.origen / r.destino."""
+    remito = _envio(db, autor, con_stock, cd, local)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": autor.username, "password": "Test1234!"})
+    fila = next(
+        r for r in client.get("/api/v1/remitos").json()["resultados"] if r["id"] == remito.id
+    )
+    assert fila["origen"]["nombre"] == cd.nombre and fila["destino"]["nombre"] == local.nombre
+
+    import pathlib
+
+    plantilla = (pathlib.Path(__file__).resolve().parents[1]
+                 / "app/templates/pages/remitos/mobile/listado.html").read_text(encoding="utf-8")
+    assert "r.origen?.nombre" in plantilla and "r.punto_venta_origen" not in plantilla

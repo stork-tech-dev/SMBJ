@@ -164,3 +164,28 @@ def sin_tildes_sql(columna):
     sugerencias), no para barrer la tabla entera.
     """
     return func.translate(columna, _CON_TILDE, _SIN_TILDE)
+
+
+def miles(valor, decimales: int = 2) -> str:
+    """
+    Un número con el formato argentino: punto de miles y coma decimal.
+    `127000.5` → `127.000,50`. Es la única forma de poner los puntos de
+    miles en los textos que arma el servidor (Principio 2).
+    """
+    numero = f"{Decimal(str(valor or 0)):,.{decimales}f}"  # "127,000.50"
+    return numero.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def pesos_texto(valor, con_signo: bool = False) -> str:
+    """
+    Un importe para los textos que arma el servidor (avisos de la campanita):
+    `127000` → "$127.000", `127000.5` → "$127.000,50". Los centavos solo si
+    los hay, como `window.formatearDolar` en pantalla. Con `con_signo`, la
+    diferencia lleva "+" o "−" adelante: "+$1.500", "−$1.500".
+    """
+    monto = Decimal(str(valor or 0))
+    entero = monto == monto.to_integral_value()
+    texto = "$" + miles(abs(monto), 0 if entero else 2)
+    if con_signo and monto != 0:
+        return ("+" if monto > 0 else "−") + texto
+    return ("−" + texto) if monto < 0 else texto

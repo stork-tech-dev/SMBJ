@@ -28,6 +28,13 @@ TIPOS_MOVIMIENTO = {
     "ajuste_auditoria": "Ajuste de auditoría",
     "retiro_mercaderia": "Retiro de empleada",
 }
+# La etapa de un movimiento de remito: el envío y la recepción tienen el
+# mismo tipo, así que se muestran como "Envío · salida" y "Envío · recepción".
+ETAPAS_REMITO = {
+    "salida": "salida",
+    "recepcion": "recepción",
+    "vuelta": "vuelve al origen",
+}
 # Qué fue cada fila de la parte "Carga".
 TIPOS_CARGA = {
     "alta": "Alta",
@@ -50,6 +57,7 @@ ORIGENES_DOLAR = {
 NOMBRES = {
     "tipos_movimiento": TIPOS_MOVIMIENTO,
     "tipos_carga": TIPOS_CARGA,
+    "etapas_remito": ETAPAS_REMITO,
     "campos_precio": CAMPOS_PRECIO,
     "origenes_dolar": ORIGENES_DOLAR,
 }

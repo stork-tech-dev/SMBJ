@@ -390,6 +390,9 @@ def historial_producto(db: Session, producto_id: int) -> dict:
                 "destino": _nombre(m.destino),
                 "usuario": m.usuario.nombre,
                 "referencia": _referencia(m, remitos, ventas_ref),
+                # salida / recepcion / vuelta en un remito: distingue el
+                # envío de la recepción, que tienen el mismo tipo.
+                "etapa": m.etapa,
             }
             for m in movimientos
         ],
