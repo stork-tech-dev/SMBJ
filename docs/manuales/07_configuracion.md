@@ -133,6 +133,13 @@ Las promociones no se borran: las ventas ya confirmadas guardan la referencia a 
 
 El precio de venta de cada producto sale de su precio en dólares por el **dólar de su proveedor**. Cuando cambia el dólar de un proveedor, el sistema recalcula solo los precios de todos sus productos.
 
+### Controles al cambiar el dólar
+
+Valen igual al cambiar el dólar de un proveedor, en el cambio masivo y al importar el Excel:
+
+- **Tiene que ser mayor a 0.** Un 0 o un valor negativo no se acepta: aparece *"El dólar tiene que ser mayor a 0"*. En el cambio masivo lo avisa ya la vista previa, también si el porcentaje deja algún dólar en 0 o menos (por ejemplo, −100%), y el botón **"Aplicar cambio"** queda deshabilitado.
+- **Si cambia más de un 30%, pide confirmación.** Casi siempre es un error de tipeo (1.500 → 15.000), y aplicarlo recalcula el precio de todos los productos. El cartel muestra, por cada proveedor, el **valor anterior**, el **nuevo** y cuánto cambia (*"Distribuidora Norte: antes $ 1.000, ahora $ 15.000 (+1.400%)"*). Vale para subas y bajas; un 30% justo no pregunta. Si cancelás, no se cambia nada.
+
 La lista de proveedores muestra **25 por página**; abajo están los botones para pasar de página. Los filtros buscan en todos los proveedores, no solo en la página que estás viendo.
 
 ### Historial del dólar de un proveedor
@@ -141,7 +148,10 @@ Al **editar** un proveedor, abajo se ve el **Historial del dólar**: cada cambio
 
 ### Cambio masivo del dólar
 
-Desde **Proveedores → Cambio masivo** se cambia el dólar de varios proveedores a la vez, con un **valor fijo** (el mismo para todos) o un **porcentaje** (sobre el dólar actual de cada uno). Antes de aplicar se ve una vista previa. También se puede importar desde una planilla de Excel.
+Desde **Proveedores → Cambio masivo** se cambia el dólar de varios proveedores a la vez, con un **valor fijo** (el mismo para todos) o un **porcentaje** (sobre el dólar actual de cada uno). Antes de aplicar se ve una vista previa con el dólar actual, el nuevo y la **variación** de cada proveedor (en rojo si pasa del 30%). También se puede importar desde una planilla de Excel.
+
+- **Los que quedan afuera:** si un proveedor ya tiene ese valor, no cambia. En la vista previa su fila dice *"Ya tiene ese valor: queda afuera"* y arriba se listan sus nombres; después de aplicar, el aviso de éxito dice cuántos se actualizaron y cuáles quedaron afuera.
+- **Excel con saltos grandes:** si alguna fila cambia más de un 30%, no se aplica ninguna y aparece la confirmación con esas filas. Al confirmar se importa el mismo archivo.
 
 Al pie de esa pantalla está el **Historial de cambios masivos**: cada cambio una sola vez, con su **fecha**, si fue **valor fijo o porcentaje** y cuánto, **quién lo hizo** y **a qué proveedores se aplicó** (con el dólar anterior y el nuevo de cada uno). Los proveedores que ya tenían ese valor no figuran, porque no cambiaron.
 
