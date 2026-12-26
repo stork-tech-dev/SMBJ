@@ -39,8 +39,10 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 2. Seleccioná el **proveedor** y el **punto de venta**, y tocá **"Registro de compra"**. Desde ese momento la compra queda atada a ese proveedor y a ese punto de venta: ya no se pueden cambiar, y solo se pueden cargar productos de ese proveedor (uno de otro se rechaza con el aviso *"Este producto es de otro proveedor"*). Si te equivocaste, eliminá la compra sin cerrar y empezá otra.
 3. Completá los datos de cabecera:
    - Número de orden / referencia del proveedor (opcional).
-   - Fecha esperada de entrega (opcional).
+   - **Fecha de compra** (opcional). No puede ser una fecha futura: el calendario llega hasta hoy y, si se escribe una fecha posterior, aparece *"La fecha de compra no puede ser futura"* y no se guarda.
    - Notas generales (opcional).
+
+> **Destino que no es el depósito.** El punto de venta viene elegido con el **Centro de Distribución**. Si elegís un local, antes de crear la compra el sistema pregunta *"La mercadería va a entrar directo en [local], ¿está bien?"*. Tocá **"Sí, está bien"** si es así; con **Cancelar** no se crea la compra y podés cambiar el destino.
 
 ### Agregar ítems
 
@@ -49,6 +51,8 @@ La tabla muestra todas las órdenes de compra con su estado actual.
 3. Ajustá la **cantidad** pedida. Cada producto va **una sola vez** en la compra: si lo buscás de nuevo, aparece en el centro de la pantalla el aviso *"Este producto ya está cargado en la compra"* y no se agrega. Al tocar **"Aceptar"** (o apretar Enter o Escape), el cursor queda en la **cantidad** de ese producto en **"Productos cargados"**, para que la cambies si necesitás más unidades.
 4. El **precio USD** se pre-carga con el precio actual del producto; modificalo si el proveedor ofrece un precio distinto para esta compra.
 5. Repetí para cada artículo.
+
+> **Cantidades muy grandes.** Si ponés **más de 1.000 unidades** de un producto, el sistema pide confirmación (*"¿Seguro que son 100.000 unidades de Anillo plata?"*): casi siempre es un cero de más. Con **Cancelar**, la línea vuelve a la cantidad que tenía; con **"Sí, está bien"** se guarda.
 
 > Si el código no existe, podés dar de alta el producto directamente desde esta pantalla con el botón **"Nuevo producto"**.
 
