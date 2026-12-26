@@ -27,6 +27,7 @@ from app.core.permisos import (
 from app.core.templates import templates
 from app.models.categoria import NIVEL_MAXIMO
 from app.services import configuracion as servicio_configuracion
+from app.services import remitos as servicio_remitos
 from app.services import roles as servicio_roles
 from app.services import usuarios as servicio_usuarios
 from app.core.permisos import ROLES_CON_CAMPANA
@@ -1434,6 +1435,9 @@ def _contexto_stock(request, db, usuario, titulo, ruta):
         puede_remitir=puede("crear"),
         puede_recibir=puede("editar", Recurso.STOCK_REMITO_RECEPCION),
         puede_revisar=puede("editar", Recurso.STOCK_REMITO_REVISAR),
+        # Para ocultar "Revisar" en lo que recibió quien mira (la API igual lo frena).
+        usuario_id=usuario.id,
+        revisa_lo_que_recibio=servicio_remitos.puede_revisar_lo_que_recibio(usuario),
         puede_auditar=puede("crear", Recurso.STOCK_AUDITORIA),
         puede_aprobar_auditoria=puede("editar", Recurso.STOCK_AUDITORIA_APROBAR),
     )

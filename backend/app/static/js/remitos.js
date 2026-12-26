@@ -25,9 +25,14 @@ const ESTADOS = [
     { id: 'rechazado', etiqueta: 'Rechazado' },
 ];
 
-function abmRemitos({ puntoFijo = null } = {}) {
+// usuarioId / revisaLoQueRecibio: quién mira y si puede revisar la diferencia
+// de un remito que recibió él mismo (Cuenta Maestra y dueños). Solo ocultan el
+// botón: la regla la aplica la API (services/remitos.revisar_diferencia).
+function abmRemitos({ puntoFijo = null, usuarioId = null, revisaLoQueRecibio = false } = {}) {
     return {
         ESTADOS,
+        usuarioId,
+        revisaLoQueRecibio,
 
         remitos: [],
         total: 0,
@@ -385,6 +390,12 @@ function abmRemitos({ puntoFijo = null } = {}) {
         },
 
         /* --- Revisar una diferencia (stock central) --- */
+
+        // "a revisar" y no lo recibió quien mira (salvo Cuenta Maestra y dueños).
+        puedeRevisar(r) {
+            return !!r?.a_revisar
+                && (this.revisaLoQueRecibio || r.usuario_recepcion_id !== this.usuarioId);
+        },
 
         abrirRevision(remito) {
             this.revision = { abierto: true, guardando: false, remito, nota: '' };

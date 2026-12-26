@@ -62,7 +62,7 @@ class Recurso(str, Enum):
     STOCK_REMITO_RECEPCION = "stock.remito_recepcion"
     # Marcar como revisado un remito recibido con diferencia, con la nota de
     # qué pasó. Es del stock central: el que recibió no se revisa a sí mismo
-    # (lo controla services/remitos.revisar_diferencia; la Cuenta Maestra, sí).
+    # (services/remitos.revisar_diferencia), salvo ROLES_REVISAN_LO_QUE_RECIBIERON.
     STOCK_REMITO_REVISAR = "stock.remito_revisar"
     STOCK_MOTIVOS_BAJA = "stock.motivos_baja"
     # Las promociones las administra el Supervisor además de la Cuenta
@@ -94,6 +94,9 @@ ROLES_AVISO_CAJA = (ROL_DUENO, ROL_CUENTA_MAESTRA)
 ROLES_AVISO_REMITOS = (ROL_DISTRIBUCION, ROL_CUENTA_MAESTRA)
 # Los que tienen la campanita: los que reciben algún aviso.
 ROLES_CON_CAMPANA = tuple(dict.fromkeys(ROLES_AVISO_CAJA + ROLES_AVISO_REMITOS))
+# Pueden marcar revisada la diferencia de un remito que recibieron ellos
+# mismos. Para el resto, la revisión la hace otra persona del stock central.
+ROLES_REVISAN_LO_QUE_RECIBIERON = (ROL_CUENTA_MAESTRA, ROL_DUENO)
 
 ROLES_SISTEMA = (
     ROL_CUENTA_MAESTRA,

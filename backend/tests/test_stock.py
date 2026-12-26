@@ -2448,6 +2448,38 @@ def test_la_cuenta_maestra_puede_revisar_lo_que_recibio(db, autor, con_stock, cd
     assert remito.usuario_revision_id == autor.id
 
 
+def test_un_dueno_puede_revisar_lo_que_recibio(db, autor, con_stock, cd, local, crear_usuario):
+    from app.core.permisos import ROL_DUENO
+
+    dueno = crear_usuario("dueno1", ROL_DUENO)
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local, receptor=dueno)
+    servicio_remitos.revisar_diferencia(db, dueno, remito.id, nota="Faltaron 2")
+    assert remito.usuario_revision_id == dueno.id
+
+
+def test_el_listado_dice_quien_recibio_para_ocultar_revisar(
+    client, db, autor, con_stock, cd, local, crear_usuario, roles, dar_permiso
+):
+    from app.core.permisos import ROL_DISTRIBUCION, Modulo, Recurso
+
+    receptor = crear_usuario("deposito1", ROL_DISTRIBUCION)
+    dar_permiso(rol_id=roles[ROL_DISTRIBUCION].id, modulo=Modulo.STOCK, ver=True, editar=True)
+    dar_permiso(rol_id=roles[ROL_DISTRIBUCION].id, modulo=Modulo.STOCK,
+                recurso=Recurso.STOCK_REMITO_REVISAR, editar=True)
+    remito = _recibido_con_diferencia(db, autor, con_stock, cd, local, receptor=receptor)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "deposito1", "password": "Test1234!"})
+
+    resp = client.get("/api/v1/remitos", params={"estado": "a_revisar"})
+    assert resp.status_code == 200, resp.text
+    filas = resp.json()["resultados"]
+    fila = next(f for f in filas if f["id"] == remito.id)
+    assert fila["usuario_recepcion_id"] == receptor.id
+
+    resp = client.patch(f"/api/v1/remitos/{remito.id}/revisar", json={"nota": "Faltaron 2"})
+    assert resp.status_code == 409 and "Vos recibiste" in resp.json()["detail"]
+
+
 def test_solo_se_revisa_un_remito_con_diferencia(db, autor, con_stock, cd, local):
     remito = _envio(db, autor, con_stock, cd, local)
     with pytest.raises(ReglaDeNegocio, match="no tiene diferencia"):

@@ -23,7 +23,9 @@
     </div>
 
 {% else %}
-<div x-data="abmRemitos({ puntoFijo: {{ punto_fijo or 'null' }} })"
+<div x-data="abmRemitos({ puntoFijo: {{ punto_fijo or 'null' }},
+                          usuarioId: {{ usuario_id }},
+                          revisaLoQueRecibio: {{ 'true' if revisa_lo_que_recibio else 'false' }} })"
      x-init="cargarCatalogos(); cargar()">
 
     {% call encabezado('Remitos', volver_url='/gestion-de-stock',
@@ -167,7 +169,7 @@
                                     {% endif %}
                                     {% if puede_revisar %}
                                     {{ accion('check', texto='Revisar',
-                                              atributos='x-show="r.a_revisar" x-cloak
+                                              atributos='x-show="puedeRevisar(r)" x-cloak
                                                          @click="abrirRevision(r)"') }}
                                     {% endif %}
                                     {{ accion('ver', texto='PDF',
@@ -442,6 +444,7 @@
                             <span class="font-semibold text-danger">Con diferencia: a revisar por el stock central.</span>
                             {% if puede_revisar %}
                             <button type="button" @click="abrirRevision(detalle.remito)"
+                                    x-show="puedeRevisar(detalle.remito)"
                                     class="h-boton px-4 rounded-input bg-primary text-white text-sm
                                            font-medium hover:bg-primary-hover">
                                 Marcar revisado

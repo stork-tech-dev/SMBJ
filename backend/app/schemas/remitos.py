@@ -91,6 +91,9 @@ class RemitoResumen(BaseModel):
     # Nombres resueltos en el router (no son columnas: vienen de la relación).
     usuario_envio_nombre: str | None = None
     usuario_recepcion_nombre: str | None = None
+    # Quién recibió: la pantalla oculta "Revisar" a esa persona, que no
+    # revisa su propia diferencia (salvo Cuenta Maestra y dueños).
+    usuario_recepcion_id: int | None = None
     # Solo en un envío cancelado o rechazado: quién, cuándo y por qué.
     fecha_cierre: datetime | None = None
     motivo_cierre: str | None = None
@@ -109,7 +112,6 @@ class RemitoResponse(RemitoResumen):
     model_config = ConfigDict(from_attributes=True)
 
     usuario_envio_id: int
-    usuario_recepcion_id: int | None
     notas: str | None
     created_at: datetime
     updated_at: datetime

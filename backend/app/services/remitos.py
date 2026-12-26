@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.auditoria import registrar_auditoria, snapshot
 from app.core.device_scope import DeviceScope
-from app.core.permisos import ROL_CUENTA_MAESTRA
+from app.core.permisos import ROLES_REVISAN_LO_QUE_RECIBIERON
 from app.core.utils import ahora_db, normalizar_texto
 from app.models.producto import Variante
 from app.models.punto_de_venta import TipoPuntoVenta
@@ -599,6 +599,15 @@ def _avisar_diferencia(db: Session, remito: Remito, receptor: Usuario) -> None:
     )
 
 
+def puede_revisar_lo_que_recibio(usuario: Usuario) -> bool:
+    """
+    Quien recibió no revisa su propia diferencia: la revisión es el control
+    del stock central sobre esa recepción. La Cuenta Maestra y los dueños
+    quedan exentos. La pantalla usa lo mismo para ocultar "Revisar".
+    """
+    return usuario.rol is not None and usuario.rol.nombre in ROLES_REVISAN_LO_QUE_RECIBIERON
+
+
 def revisar_diferencia(
     db: Session,
     autor: Usuario,
@@ -619,10 +628,7 @@ def revisar_diferencia(
         )
     if remito.fecha_revision is not None:
         raise ReglaDeNegocio(f"El remito {remito.numero} ya está revisado")
-    # Quien recibió no revisa su propia diferencia: la revisión es el control
-    # del stock central sobre esa recepción. La Cuenta Maestra queda exenta.
-    es_maestra = autor.rol is not None and autor.rol.nombre == ROL_CUENTA_MAESTRA
-    if remito.usuario_recepcion_id == autor.id and not es_maestra:
+    if not puede_revisar_lo_que_recibio(autor) and remito.usuario_recepcion_id == autor.id:
         raise ReglaDeNegocio(
             f"Vos recibiste el remito {remito.numero}: la diferencia la tiene "
             "que revisar otra persona del stock central"
