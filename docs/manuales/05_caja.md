@@ -27,7 +27,7 @@ El turno queda abierto y podés empezar a vender.
 
 Si el efectivo que ingresás es distinto de lo que se contó al cerrar el turno anterior, aparece un cartel en rojo: **"Estás generando un faltante de $…"** (hay menos plata) o **"…un sobrante de $…"** (hay más). Igual podés confirmar, pero antes volvé a contar.
 
-Al confirmar, el sistema les manda una **notificación a los dueños** (la campanita del sistema) con el local, quién abrió el turno, lo que había al cierre anterior, lo que se declaró y la diferencia.
+Al confirmar, el sistema les manda una **notificación a los dueños** (la campanita del sistema) con el local, quién abrió el turno, lo que había al cierre anterior, lo que se declaró y la diferencia. Los importes van con el formato de acá: **$127.000** (y los centavos solo si los hay, **$127.000,50**).
 
 ### Unirte a un turno ya abierto
 

@@ -222,7 +222,7 @@ El producto elegido queda en la dirección de la página: podés guardar el link
 Arriba, una ficha con el precio de venta, el stock actual y la cantidad de variantes. Si el producto está dado de baja, la ficha lo dice en rojo, con **quién lo dio de baja y cuándo** (*"Dado de baja el 12/10/2026 18:40 por Ana Pérez"*). Debajo, cinco partes, cada una ordenada de lo más reciente a lo más viejo:
 
 - **Carga**: cuándo se dio de alta el producto y cada variante, cada ingreso de mercadería (cantidad, dónde y quién) y cada vez que se **dio de baja** o se **reactivó**, con quién y cuándo.
-- **Movimientos de stock**: todos los movimientos, con tipo, variante, cantidad, origen → destino, quién lo hizo y su referencia (remito, venta o compra).
+- **Movimientos de stock**: todos los movimientos, con tipo, variante, cantidad, origen → destino, quién lo hizo y su referencia (remito, venta o compra). Un envío entre locales aparece dos veces, una al salir y otra al llegar, y se distinguen: **"Envío · salida"** y **"Envío · recepción"** (si se canceló o rechazó, **"Envío · vuelve al origen"**). Lo mismo con las devoluciones al depósito.
 - **Ventas**: un resumen por local (unidades e importe) y el detalle de cada venta. Solo cuentan las ventas confirmadas.
 - **Fallas**: los cambios por falla (con quién los autorizó) y las bajas de stock (con su motivo: rotura, robo, merma…).
 - **Modificaciones de precio**: los cambios de precio en dólares, de precio de venta o de descuento (antes → después y quién), y cada cambio del dólar del proveedor desde el alta del producto, aclarando si fue masivo o por importación de Excel.
