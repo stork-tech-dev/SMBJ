@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.permisos import Modulo, requiere_permiso
+from app.core.permisos import Modulo, requiere_permiso, resolver_permiso
 from app.core.utils import ip_de_request
 from app.schemas.categorias import (
     CategoriaCreada,
@@ -80,6 +80,15 @@ def crear(
     db: Session = Depends(get_db),
     autor=Depends(requiere_permiso(Modulo.PRODUCTOS, "crear")),
 ):
+    # Pasar los productos del padre a otra categoría es EDITAR productos:
+    # crear la categoría no alcanza para eso.
+    if datos.mover_productos_a is not None and not resolver_permiso(
+        db, autor.id, Modulo.PRODUCTOS, "editar"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Para pasar los productos a otra categoría hace falta el permiso de editar productos",
+        )
     try:
         categoria = servicio.crear_categoria(
             db,

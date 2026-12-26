@@ -423,3 +423,24 @@ def test_la_pantalla_pregunta_a_donde_pasan(client, db, autor):
     html = client.get("/categorias").text
     assert "¿A dónde pasan los productos?" in html
     assert "confirmarPasarProductos()" in html
+
+
+def test_pasar_los_productos_pide_el_permiso_de_editar(
+    client, db, autor, rama, con_productos, crear_usuario, roles, dar_permiso
+):
+    from app.core.permisos import ROL_SUPERVISOR
+
+    _, _, running = rama
+    crear_usuario("solo_crea", ROL_SUPERVISOR)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.PRODUCTOS, ver=True, crear=True)
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "solo_crea", "password": "Test1234!"})
+
+    resp = client.post("/api/v1/categorias", json={
+        "nombre": "Trail", "parent_id": running.id, "mover_productos_a": "nueva",
+    })
+    assert resp.status_code == 403
+    assert {p.categoria_id for p in con_productos} == {running.id}
+    # Sin pasar productos, crear le alcanza (otra categoría, sin productos).
+    resp = client.post("/api/v1/categorias", json={"nombre": "Ojotas"})
+    assert resp.status_code == 201, resp.text
