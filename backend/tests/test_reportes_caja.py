@@ -362,7 +362,7 @@ def test_mercaderia_agrupa_por_empleada_con_subtotal(
         )
     servicio_mercaderia.registrar_retiro(
         db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
-        empleada_nombre="Ana de la otra",
+        empleada_nombre="Ana de la otra", empleada_dni="30111222",
     )
 
     datos = servicio.retiros_mercaderia(db, _hoy())

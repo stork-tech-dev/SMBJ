@@ -5,12 +5,13 @@
 {% extends "pages/ventas/mobile/_base.html" %}
 
 {% from "components/boton_escanear.html" import boton_escanear %}
+{% from "components/modal_confirmacion.html" import modal_confirmacion %}
 
 {% block contenido_mobile %}
 {% if sin_asignacion or not puede_operar_caja %}
     {% include "pages/caja/mobile/_sin_acceso.html" %}
 {% else %}
-<div x-data="retiroMercaderia()" class="mt-4">
+<div x-data="retiroMercaderia()" x-init="cargarEmpleadas()" class="mt-4">
 
     {# ---------- Resultado ---------- #}
     <div x-show="hecho" x-cloak class="mt-6 text-center space-y-3">
@@ -28,40 +29,32 @@
         <section>
             <p class="text-sm font-semibold text-texto-header">1. Empleada</p>
 
-            <template x-if="empleada">
-                <div class="mt-2 flex items-center justify-between gap-3 p-4 rounded-input bg-surface-alt">
-                    <span class="text-base text-texto" x-text="empleada.nombre + ' (esta empresa)'"></span>
-                    <button type="button" @click="empleada = null" class="text-sm text-primary">Cambiar</button>
-                </div>
-            </template>
-
-            <div x-show="!empleada && !otraEmpresa" class="relative mt-2">
-                <input type="search" x-model="busqueda" @input.debounce.300ms="buscarEmpleada()"
-                       placeholder="Usuario o nombre" class="campo-linea" aria-label="Buscar empleada">
-                <ul x-show="resultados.length" x-cloak
-                    class="absolute z-20 inset-x-0 mt-1 bg-surface border border-borde rounded-input shadow-lg">
-                    <template x-for="u in resultados" :key="u.id">
-                        <li>
-                            <button type="button" @click="elegirEmpleada(u)"
-                                    class="w-full text-left px-4 min-h-toque py-2 hover:bg-surface-alt">
-                                <span class="text-base text-texto" x-text="u.nombre"></span>
-                                <span class="text-xs text-texto-muted" x-text="'@' + u.username"></span>
-                            </button>
-                        </li>
+            {# De esta empresa: siempre un usuario activo, elegido de la lista. #}
+            <div x-show="!otraEmpresa" class="mt-2">
+                <select x-model="empleadaId" class="campo-linea min-h-toque" aria-label="Empleada de esta empresa">
+                    <option value="">Elegí la empleada</option>
+                    <template x-for="u in empleadas" :key="u.id">
+                        <option :value="u.id" x-text="u.nombre"></option>
                     </template>
-                </ul>
-                <button type="button" @click="otraEmpresa = true"
-                        class="mt-3 text-sm text-primary">Es de la otra empresa</button>
+                </select>
+                <button type="button" @click="pasarAOtraEmpresa(true)"
+                        class="mt-3 min-h-toque text-sm text-primary">Es de la otra empresa</button>
             </div>
 
+            {# De la otra empresa: no está en esta base; nombre y DNI obligatorios. #}
             <div x-show="otraEmpresa" x-cloak class="mt-2 space-y-3">
-                <p class="text-sm text-texto-muted">Empleada de otra empresa — datos manuales</p>
-                <input x-model="nombreManual" maxlength="150" placeholder="Nombre y apellido"
-                       class="campo-linea" aria-label="Nombre y apellido">
-                <input x-model="dniManual" maxlength="15" inputmode="numeric" placeholder="DNI"
-                       class="campo-linea" aria-label="DNI">
-                <button type="button" @click="otraEmpresa = false; nombreManual = ''; dniManual = ''"
-                        class="text-sm text-primary">Buscar en esta empresa</button>
+                <p class="text-sm text-texto-muted">Empleada de la otra empresa — datos a mano</p>
+                <input x-model="nombreManual" maxlength="150" placeholder="Nombre y apellido *"
+                       class="campo-linea" aria-label="Nombre y apellido" required>
+                <div>
+                    <input x-model="dniManual" maxlength="15" inputmode="numeric" placeholder="DNI *"
+                           class="campo-linea" aria-label="DNI" required>
+                    <p x-show="dniManual && !dniValido" x-cloak class="mt-1 text-sm text-danger">
+                        El DNI tiene que ser un número de 7 u 8 dígitos
+                    </p>
+                </div>
+                <button type="button" @click="pasarAOtraEmpresa(false)"
+                        class="min-h-toque text-sm text-primary">Es de esta empresa</button>
             </div>
         </section>
 
@@ -91,7 +84,7 @@
         </section>
 
         {# ---------- Paso 3: confirmar ---------- #}
-        <section x-show="producto && (empleada || nombreManual.trim())" x-cloak
+        <section x-show="producto && empleadaLista" x-cloak
                  class="p-5 rounded-[10px] bg-surface tarjeta space-y-2 text-base">
             <p class="text-sm font-semibold text-texto-header">3. Confirmar</p>
             <p>Empleada: <span class="font-semibold" x-text="nombreEmpleada"></span></p>
@@ -112,6 +105,9 @@
             <p x-show="sinStock" x-cloak class="text-sm text-danger">No hay stock de este producto en el local.</p>
         </section>
     </div>
+
+    {# Otra empresa: aviso antes de guardar, el sistema no puede verificarla. #}
+    {{ modal_confirmacion(tono='primario', etiqueta_confirmar="'La conozco, registrar'") }}
 </div>
 {% endif %}
 {% endblock %}

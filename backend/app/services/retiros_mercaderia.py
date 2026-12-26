@@ -7,12 +7,16 @@ descuenta stock del local y genera un código de cambio, porque el producto
 puede ser para regalo; ese código se canjea después como un cambio común,
 al precio de lista (ver `services/cambios.py`).
 
-Identificación de la empleada: se busca entre los usuarios del sistema (por
-usuario o nombre). Si no está, es de la otra empresa y sus datos van a mano.
+Identificación de la empleada:
+- De esta empresa: siempre un usuario ACTIVO del sistema (se elige de la
+  lista de `empleadas_activas`). Si no está o está dada de baja, no se guarda.
+- De la otra empresa: no está en esta base, así que nombre y DNI van a mano;
+  los dos son obligatorios y el DNI tiene que ser un número de 7 u 8 dígitos.
 El descuento es el mismo para todas: el del motivo marcado como
 `es_descuento_empleada` en `motivos_descuento`, nunca un número escrito acá.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -60,6 +64,33 @@ def buscar_empleadas(db: Session, texto: str, limite: int = 10) -> list[Usuario]
         .scalars()
         .all()
     )
+
+
+def empleadas_activas(db: Session) -> list[Usuario]:
+    """
+    Los usuarios activos, por nombre: la lista de la que se elige a una
+    empleada de esta empresa. Los dados de baja no aparecen.
+    """
+    return list(
+        db.execute(
+            select(Usuario).where(Usuario.activo.is_(True)).order_by(func.lower(Usuario.nombre))
+        )
+        .unique()
+        .scalars()
+        .all()
+    )
+
+
+def normalizar_dni(dni: str | None) -> str:
+    """
+    El DNI de una empleada de la otra empresa: obligatorio y un número de 7 u
+    8 dígitos. Se aceptan puntos y espacios ("30.111.222") y se guarda solo
+    con los dígitos.
+    """
+    limpio = re.sub(r"[.\s]", "", dni or "")
+    if not re.fullmatch(r"\d{7,8}", limpio):
+        raise ReglaDeNegocio("El DNI tiene que ser un número de 7 u 8 dígitos")
+    return limpio
 
 
 def motivo_empleada(db: Session) -> MotivoDescuento:
@@ -119,8 +150,8 @@ def registrar_retiro(
     Registra el retiro, descuenta el stock y genera el código de cambio,
     todo en la misma transacción.
 
-    Con `empleada_usuario_id` es de esta empresa; sin él, de la otra, y el
-    nombre es obligatorio.
+    Con `empleada_usuario_id` es de esta empresa y tiene que ser un usuario
+    activo; sin él, de la otra, con nombre y DNI (7 u 8 dígitos) obligatorios.
     """
     from app.services.ventas import generar_codigo_cambio
 
@@ -129,7 +160,9 @@ def registrar_retiro(
     if empleada_usuario_id is not None:
         empleada = db.get(Usuario, empleada_usuario_id)
         if empleada is None or not empleada.activo:
-            raise NoEncontrado("La empleada elegida no existe o está inactiva")
+            raise NoEncontrado(
+                "La empleada no está en el sistema o está dada de baja: no se puede guardar el retiro"
+            )
         es_propia, nombre, dni = True, None, None
     else:
         nombre = normalizar_texto(empleada_nombre)
@@ -137,7 +170,7 @@ def registrar_retiro(
             raise ReglaDeNegocio(
                 "Empleada de otra empresa: hay que cargar nombre y apellido"
             )
-        es_propia, dni = False, normalizar_texto(empleada_dni)
+        es_propia, dni = False, normalizar_dni(empleada_dni)
 
     variante = servicio_stock.obtener_variante(db, variante_id)
     if not variante.activo or not variante.producto.activo:

@@ -334,7 +334,7 @@ _ENDPOINTS_DEL_CELULAR = {
     "remitos": {"listar", "crear", "despachar", "confirmar", "detalle", "pdf", "cancelar",
                 "rechazar"},
     "operaciones_caja": {"efectivo_disponible", "registrar_retiro", "conceptos_activos",
-                         "registrar_novedad", "buscar_empleada", "cotizar",
+                         "registrar_novedad", "buscar_empleada", "empleadas_activas", "cotizar",
                          "registrar_retiro_mercaderia", "medios_de_pago", "registrar_cobro",
                          "movimientos_del_local"},
     "usuarios": {"autorizadores"},

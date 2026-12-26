@@ -272,6 +272,19 @@ mercaderia_router = APIRouter(prefix="/retiros-mercaderia", tags=["operaciones-c
 
 
 @mercaderia_router.get(
+    "/empleadas",
+    response_model=list[EmpleadaResumen],
+    summary="Empleadas de esta empresa: los usuarios activos, por nombre",
+)
+def empleadas_activas(
+    db: Session = Depends(get_db),
+    _=Depends(requiere_permiso(Modulo.CAJA, "crear", movil=True)),
+):
+    """La lista desplegable del retiro: solo usuarios activos."""
+    return servicio_mercaderia.empleadas_activas(db)
+
+
+@mercaderia_router.get(
     "/buscar-empleada",
     response_model=list[EmpleadaResumen],
     summary="Buscar una empleada de esta empresa por usuario o nombre",

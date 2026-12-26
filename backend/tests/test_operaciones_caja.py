@@ -276,7 +276,7 @@ def test_sin_motivo_de_empleada_no_hay_retiro(db, autor, local, turno, variante)
     with pytest.raises(ReglaDeNegocio, match="Descuento de empleada"):
         servicio_mercaderia.registrar_retiro(
             db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
-            empleada_nombre="Ana Pérez",
+            empleada_nombre="Ana Pérez", empleada_dni="30111222",
         )
 
 
@@ -324,13 +324,52 @@ def test_empleada_de_otra_empresa_requiere_nombre(
     assert retiro.nombre_empleada == "Laura Díaz"
 
 
+def test_empleada_de_esta_empresa_tiene_que_estar_activa(
+    db, autor, local, turno, variante, motivo_empleada, crear_usuario,
+):
+    from app.services.roles import NoEncontrado
+
+    baja = crear_usuario("baja", ROL_VENDEDOR, nombre="Dada de Baja", activo=False)
+    for usuario_id in (baja.id, 999999):
+        with pytest.raises(NoEncontrado, match="dada de baja"):
+            servicio_mercaderia.registrar_retiro(
+                db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
+                empleada_usuario_id=usuario_id,
+            )
+    assert servicio_stock.cantidad_en(db, variante.id, local.id) == 3
+
+
+def test_la_lista_de_empleadas_trae_solo_las_activas(db, autor, crear_usuario):
+    activa = crear_usuario("ana", ROL_VENDEDOR, nombre="Ana Activa")
+    baja = crear_usuario("bea", ROL_VENDEDOR, nombre="Bea Baja", activo=False)
+    ids = [u.id for u in servicio_mercaderia.empleadas_activas(db)]
+    assert activa.id in ids and baja.id not in ids
+
+
+def test_empleada_de_otra_empresa_requiere_un_dni_de_7_u_8_digitos(
+    db, autor, local, turno, variante, motivo_empleada,
+):
+    for dni in (None, "", "123456", "123456789", "30A11222", "-30111222"):
+        with pytest.raises(ReglaDeNegocio, match="7 u 8 dígitos"):
+            servicio_mercaderia.registrar_retiro(
+                db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
+                empleada_nombre="Laura Díaz", empleada_dni=dni,
+            )
+    # Cualquier DNI que no está en la base, con o sin puntos: se guarda solo con dígitos.
+    retiro = servicio_mercaderia.registrar_retiro(
+        db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
+        empleada_nombre="Laura Díaz", empleada_dni="1.234.567",
+    )
+    assert retiro.empleada_dni == "1234567"
+
+
 def test_reporte_muestra_primero_esta_empresa(
     db, autor, local, turno, variante, motivo_empleada, crear_usuario,
 ):
     empleada = crear_usuario("zoe", ROL_VENDEDOR, nombre="Zoe")
     servicio_mercaderia.registrar_retiro(
         db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
-        empleada_nombre="Ana de la otra",
+        empleada_nombre="Ana de la otra", empleada_dni="30111222",
     )
     servicio_mercaderia.registrar_retiro(
         db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
@@ -346,7 +385,7 @@ def test_el_codigo_del_retiro_se_cambia_al_precio_de_lista(
 ):
     retiro = servicio_mercaderia.registrar_retiro(
         db, autor, punto_de_venta_id=local.id, variante_id=variante.id,
-        empleada_nombre="Laura Díaz",
+        empleada_nombre="Laura Díaz", empleada_dni="30111222",
     )
 
     with pytest.raises(ReglaDeNegocio, match="cambio común"):
@@ -413,6 +452,24 @@ def test_api_retiro_codigo_incorrecto_da_403_y_deja_el_intento_auditado(
     assert resp.status_code == 201
     assert resp.json()["usuario_nombre"] == "Dueño Uno"
     assert "codigo" not in resp.json()
+
+
+def test_api_lista_de_empleadas_desde_el_celular(db, vendedora_en_local, crear_usuario):
+    crear_usuario("bea", ROL_VENDEDOR, nombre="Bea Baja", activo=False)
+    db.commit()
+    resp = vendedora_en_local.get("/api/v1/retiros-mercaderia/empleadas")
+    assert resp.status_code == 200, resp.text
+    nombres = [u["nombre"] for u in resp.json()]
+    assert "Bea Baja" not in nombres and nombres
+
+
+def test_la_pantalla_del_retiro_usa_la_lista_y_avisa_la_otra_empresa(vendedora_en_local):
+    html = vendedora_en_local.get("/caja/retiro-mercaderia").text
+    assert 'x-model="empleadaId"' in html          # lista desplegable de activas
+    assert "Elegí la empleada" in html
+    assert "7 u 8 dígitos" in html
+    js = vendedora_en_local.get("/static/js/caja.js").text
+    assert "consultá con la supervisora antes de entregar la mercadería" in js
 
 
 @pytest.mark.parametrize(

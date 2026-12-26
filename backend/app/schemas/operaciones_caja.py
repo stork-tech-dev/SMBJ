@@ -158,7 +158,8 @@ class CotizacionRetiroResponse(BaseModel):
 
 class RetiroMercaderiaRequest(BaseModel):
     variante_id: int
-    # Empleada de esta empresa: su usuario. De la otra: nombre (y DNI) a mano.
+    # Empleada de esta empresa: su usuario (activo). De la otra: nombre y DNI
+    # a mano, los dos obligatorios; el DNI, 7 u 8 dígitos (lo valida el service).
     empleada_usuario_id: int | None = None
     empleada_nombre: str | None = Field(default=None, max_length=150)
     empleada_dni: str | None = Field(default=None, max_length=15)

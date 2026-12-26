@@ -363,43 +363,61 @@ function novedadCaja() {
     };
 }
 
+// Cartel antes de guardar el retiro de una empleada de la otra empresa: no
+// está en esta base, así que el sistema no puede verificarla.
+const AVISO_OTRA_EMPRESA = 'Esta empleada es de la otra empresa y el sistema no puede '
+    + 'verificarla. Si no la conocés, consultá con la supervisora antes de entregar la mercadería.';
+
 function retiroMercaderia() {
     return {
         ..._operacionBase(),
-        busqueda: '',
-        resultados: [],
-        empleada: null,
+        // Empleadas de esta empresa: los usuarios activos (lista desplegable).
+        empleadas: [],
+        empleadaId: '',
         otraEmpresa: false,
         nombreManual: '',
         dniManual: '',
         codigo: '',
         producto: null,
+        confirmacion: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
+
+        get empleada() {
+            return this.empleadas.find((u) => u.id === Number(this.empleadaId)) || null;
+        },
 
         get nombreEmpleada() {
             if (this.empleada) return this.empleada.nombre + ' (esta empresa)';
             return this.nombreManual.trim() + ' (otra empresa)';
         },
 
-        get sinStock() {
-            return !!this.producto && !this.producto.stock_infinito && this.producto.stock <= 0;
+        // Ayuda a la vista: la regla (7 u 8 dígitos, con o sin puntos) la
+        // aplica la API, que responde con el mismo mensaje.
+        get dniValido() {
+            return /^\d{7,8}$/.test(this.dniManual.replace(/[.\s]/g, ''));
         },
 
-        async buscarEmpleada() {
-            const q = this.busqueda.trim();
-            if (q.length < 2) { this.resultados = []; return; }
+        get empleadaLista() {
+            if (this.otraEmpresa) return !!this.nombreManual.trim() && this.dniValido;
+            return !!this.empleada;
+        },
+
+        async cargarEmpleadas() {
             try {
-                this.resultados = await window.pedir(
-                    `${API_OPERACIONES}/retiros-mercaderia/buscar-empleada?q=${encodeURIComponent(q)}`
-                );
+                this.empleadas = await window.pedir(`${API_OPERACIONES}/retiros-mercaderia/empleadas`);
             } catch (e) {
                 window.toast(e.message, 'error');
             }
         },
 
-        elegirEmpleada(usuario) {
-            this.empleada = usuario;
-            this.resultados = [];
-            this.busqueda = '';
+        pasarAOtraEmpresa(otra) {
+            this.otraEmpresa = otra;
+            this.empleadaId = '';
+            this.nombreManual = '';
+            this.dniManual = '';
+        },
+
+        get sinStock() {
+            return !!this.producto && !this.producto.stock_infinito && this.producto.stock <= 0;
         },
 
         async buscarProducto() {
@@ -415,12 +433,23 @@ function retiroMercaderia() {
             }
         },
 
+        // De la otra empresa, antes de guardar, el cartel de que no se puede verificar.
         confirmar() {
+            if (!this.otraEmpresa) return this._guardar();
+            this.confirmacion = {
+                abierta: true,
+                titulo: 'Empleada de la otra empresa',
+                mensaje: AVISO_OTRA_EMPRESA,
+                accion: () => { this.confirmacion.abierta = false; this._guardar(); },
+            };
+        },
+
+        _guardar() {
             return this._enviar(`${API_OPERACIONES}/retiros-mercaderia`, {
                 variante_id: this.producto.variante_id,
-                empleada_usuario_id: this.empleada ? this.empleada.id : null,
-                empleada_nombre: this.empleada ? null : this.nombreManual.trim(),
-                empleada_dni: this.empleada ? null : (this.dniManual.trim() || null),
+                empleada_usuario_id: this.otraEmpresa ? null : this.empleada.id,
+                empleada_nombre: this.otraEmpresa ? this.nombreManual.trim() : null,
+                empleada_dni: this.otraEmpresa ? this.dniManual.trim() : null,
             });
         },
     };
