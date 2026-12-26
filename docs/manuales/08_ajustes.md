@@ -113,6 +113,9 @@ Sobre los productos:
 - El **stock inicial** entra al Centro de Distribución.
 - Si dos productos tienen la misma descripción, proveedor y categoría, el segundo queda con su código al final: "Aro de acero (1234)". Después lo podés renombrar desde la ficha del producto.
 - La importación de productos **puede tardar unos minutos**. No cierres la pantalla hasta que aparezca el resumen.
+- Cada producto va en la **última categoría** de su rama. Una fila con una categoría que tiene subcategorías da el error *"La categoría 'Aros' no es la última: elegí una subcategoría"*.
+
+Sobre las categorías: si una fila crea una subcategoría debajo de una categoría que **ya tiene productos**, da el error *"'Aros › Plata 925' tiene 12 productos: pasalos a otra categoría antes de crearle subcategorías"*. Hacelo desde la pantalla de Categorías, que pregunta a dónde pasan.
 
 ### Actualizar stock
 

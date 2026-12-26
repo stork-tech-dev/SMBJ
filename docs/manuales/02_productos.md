@@ -45,7 +45,7 @@ La tabla muestra una fila por cada **variante**, no por producto. Un producto co
 
 | Campo | Obligatorio | Descripción |
 |---|---|---|
-| Categoría | Sí | Elegí hasta el último nivel del árbol |
+| Categoría | Sí | Elegí hasta el último nivel del árbol: un producto va siempre en la última categoría de su rama |
 | Proveedor | Sí | Solo en el alta; no se puede cambiar después |
 | Descripción | Sí | Nombre del artículo (mínimo 1 carácter) |
 | Precio USD | Sí | Precio de costo en dólares |
@@ -155,6 +155,25 @@ Cada etiqueta lleva un **código cuadrado (DataMatrix)** y el número del códig
 La Cuenta Maestra puede ajustar los diseños desde **Imprimir etiquetas → Tipo de etiqueta → "Editar diseños"**: tamaño del código cuadrado, letras, márgenes y distancia al doblez de la colita, cada uno con su explicación. Mientras cambiás un valor se ve cómo salen las tres opciones en los dos rollos, sin guardar.
 
 Cada vez que se guarda queda una **versión** nueva, con quién y cuándo; con **"Volver a esta"** se recupera una anterior. También se puede **duplicar** un diseño, **archivarlo** (deja de ofrecerse al imprimir, pero no se pierde) y **bajarlo o subirlo como archivo**.
+
+---
+
+## Categorías
+
+Las categorías forman un árbol de hasta 5 niveles (por ejemplo, *Aros › Plata 925 › Circón*). Se arman desde **Productos → Categorías**.
+
+**Un producto va siempre en la última categoría de su rama**: las promociones, los reportes y la reposición se arman por categoría. El sistema no deja guardar un producto en una categoría que tiene subcategorías, ni desde la pantalla, ni desde la API, ni al importar el Excel: aparece *"'Zapatillas' no es la última categoría: elegí una de sus subcategorías"*.
+
+### Crear una subcategoría debajo de una categoría con productos
+
+Si la categoría ya tiene productos, al crearle una subcategoría dejaría de ser la última. Por eso el sistema pregunta **"¿A dónde pasan los productos?"** (*"'Running' tiene 12 productos: al crearle una subcategoría tienen que pasar a otra categoría"*):
+
+- **A la subcategoría nueva** (viene elegida), o
+- a **otra categoría** que sea la última de su rama.
+
+Tocá **"Crear y pasar los productos"**: se crea la subcategoría y los productos pasan todos juntos (queda registrado en la auditoría). El aviso dice cuántos pasaron y a dónde. Con **Cancelar** no se crea nada.
+
+> **Mover una rama** debajo de una categoría con productos no se puede: primero pasá esos productos a otra categoría.
 
 ---
 
