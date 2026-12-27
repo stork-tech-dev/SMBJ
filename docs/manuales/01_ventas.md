@@ -121,17 +121,41 @@ Tocá la flecha de retorno. Si la venta ya tiene productos, queda guardada como 
 Si tenés permiso, en la pantalla de inicio aparece la tarjeta **"Anulaciones"**.
 
 1. Tocá **"Anulaciones"**.
-2. Aparece la lista de ventas confirmadas del turno abierto en tu local.
+2. Aparece la lista de ventas confirmadas del turno abierto en tu local, y también las de antes que tuvieron un cambio en este turno.
 3. Tocá la venta que querés anular.
-4. Leé el aviso: la devolución de dinero (si corresponde) la maneja aparte una supervisora o el dueño — anular acá solo revierte el stock, los puntos del cliente y la seña usada.
-5. Marcá el casillero **"Entendido"** (obligatorio) y, si querés, escribí un motivo.
-6. Tocá **"Anular venta"**.
+4. Si la venta **tuvo cambios**, el sistema pregunta **"¿Anular el último cambio o la venta completa?"** (ver más abajo).
+5. Leé cuánto se descuenta de la caja: es lo que le devolvés a la clienta.
+6. Marcá el casillero **"Entendido"** (obligatorio) y, si querés, escribí un motivo.
+7. Tocá **"Anular venta"** (o **"Anular el cambio"**).
 
-> **Importante:** Desde el celular solo se pueden anular ventas del **turno que está abierto ahora mismo**. Si la venta es de un turno ya cerrado, el sistema la rechaza — pedile a una supervisora o al dueño que la anule desde la computadora, donde no tienen ese límite.
+> **Importante:** Desde el celular solo se puede anular lo del **turno que está abierto ahora mismo**: la venta, o el cambio, tiene que ser de ese turno. Si es de un turno ya cerrado, el sistema lo rechaza: pedile a una supervisora o al dueño que lo anule, porque no tienen ese límite.
 
-> **Si la venta ya tuvo un cambio**, vuelve al stock lo que el cliente tiene ahora: los productos que no cambió y los que se llevó en el cambio. Lo que devolvió en el cambio no vuelve otra vez, porque ya volvió al stock con el cambio. Los puntos del cliente se ajustan igual: se le saca lo que esa compra le dejó después del cambio.
->
-> Una venta que **se juntó con otro ticket en un mismo cambio** no se puede anular: lo que se llevó el cliente se pagó también con ese otro ticket. Y si una venta se anula mientras tiene un cambio sin terminar, ese cambio ya no se puede confirmar.
+#### Anular una venta que tuvo cambios
+
+Al anular una venta con cambios, el sistema pregunta **"¿Anular el último cambio o la venta completa?"**:
+
+- **Anular el último cambio** deshace solo ese cambio:
+  - lo que la clienta se había llevado vuelve al stock;
+  - lo que había devuelto sale otra vez, porque se lo vuelve a llevar;
+  - los puntos vuelven a como estaban;
+  - la caja descuenta la diferencia que se cobró.
+
+  El ticket de ese cambio deja de servir, y el producto que había devuelto se puede volver a cambiar con el ticket original. Si hubo **varios cambios**, se anulan **de a uno, del último al primero**.
+- **Anular la venta completa** deshace la venta y **todos** sus cambios: el stock queda como antes de la venta y la caja descuenta todo lo cobrado, es decir, la venta y las diferencias de los cambios.
+
+*Ejemplo:* la venta V-000139 de $15.000 tuvo un cambio con $4.000 de diferencia.
+- Si se anula **el cambio**, se le devuelven $4.000 y la clienta se queda con lo que compró.
+- Si se anula **la venta completa**, se le devuelven $19.000.
+
+> Una venta que **se juntó con otro ticket en un mismo cambio** no se puede anular completa, porque ese cambio se pagó también con el otro ticket. Primero anulá ese cambio solo y después la venta. Y si una venta se anula mientras tiene un cambio sin terminar, ese cambio ya no se puede confirmar.
+
+#### De qué caja sale la plata
+
+Lo que se le devuelve a la clienta sale de la **caja abierta en ese momento** en el local, por el **mismo medio con que se cobró**: lo cobrado en efectivo sale del efectivo y lo cobrado con tarjeta, de la tarjeta.
+
+- El turno en que se hizo la venta, si ya se cerró, **no cambia**.
+- Sin una caja abierta no se puede anular nada que haya cobrado plata: hay que iniciar el turno primero.
+- Lo que se pagó con una seña no sale de la caja: vuelve al saldo de la seña.
 
 ---
 
@@ -200,15 +224,14 @@ Hacé clic en el ícono de ojo (👁) en la fila. Se abre un panel lateral con:
 
 #### Anular una venta
 
-Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños pueden anular **cualquier** venta, sin límite de fecha ni de turno — a diferencia de las vendedoras, que desde el celular solo anulan ventas del turno actual (ver "Anular una venta desde el celular" más arriba).
+Solo disponible para usuarios con permiso de anulación. Supervisoras y dueños pueden anular **cualquier** venta o cambio, sin límite de fecha ni de turno. Las vendedoras, en cambio, solo anulan lo del turno abierto (ver "Anular una venta desde el celular" más arriba).
 
 1. En la fila de la venta, hacé clic en el ícono de papelera roja (al pasar el mouse dice **"Anular"**).
-2. Escribí el motivo y marcá que entendiste el aviso sobre la devolución de dinero.
-3. Confirmá.
+2. Si la venta tuvo cambios, elegí **"Anular el último cambio"** o **"Anular la venta completa"** (ver "Anular una venta que tuvo cambios").
+3. Escribí el motivo y marcá **"Entendido"**.
+4. Confirmá.
 
-> La anulación **devuelve el stock** al local. No modifica el turno de caja.
->
-> Si la venta ya tuvo un cambio, vuelve lo que el cliente tiene ahora, no lo que compró (ver "Anular una venta desde el celular").
+> La anulación **devuelve el stock** al local, y lo cobrado sale de la **caja abierta** del local por el mismo medio con que se cobró. Un turno ya cerrado no cambia (ver "De qué caja sale la plata").
 
 ---
 
@@ -312,7 +335,7 @@ Lo que la clienta paga de diferencia en un cambio es una venta: entra en la caja
 - **"Resumen diario consolidado"**: suma en el total del turno en que se cobró, igual que en el arqueo, con su columna **"Dif. cambios"**.
 - **"Productividad de vendedores"**: suma en el "Importe" de quien hizo el cambio, y aparte en **"Importe cambios"**.
 - Los **Excel** de los tres reportes traen la misma columna.
-- La diferencia **a favor de la clienta** (que no se le devuelve) no suma ni resta. Un cambio que no se confirmó tampoco suma.
+- La diferencia **a favor de la clienta** (que no se le devuelve) no suma ni resta. Un cambio que no se confirmó tampoco suma, y uno anulado deja de sumar.
 
 #### Productos dados de baja en un cambio
 
