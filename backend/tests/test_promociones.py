@@ -587,3 +587,21 @@ def test_un_2x1_automatico_no_se_refresca_en_falso_y_la_venta_se_confirma(
     assert client.get(f"/api/v1/ventas/{venta_base.id}").status_code == 200
     resp = client.post(f"/api/v1/ventas/{venta_base.id}/confirmar")
     assert resp.status_code == 200, resp.text
+
+
+def test_confirmar_toma_el_lock_de_la_venta_antes_de_mirar_el_estado(
+    db, autor, crear_variante, con_stock, venta_base, config, efectivo, monkeypatch
+):
+    """Dos confirmaciones a la vez no pueden descontar el stock dos veces."""
+    variante = crear_variante("Aro Lock", "100")
+    con_stock(variante, 5)
+    servicio_ventas.agregar_item(db, autor, venta_base, variante_id=variante.id)
+    servicio_ventas.registrar_pagos(
+        db, autor, venta_base, [{"medio_de_pago_id": efectivo.id, "monto": venta_base.total}]
+    )
+    orden = []
+    original = servicio_ventas.bloquear_ventas
+    monkeypatch.setattr(servicio_ventas, "bloquear_ventas",
+                        lambda db_, ids: (orden.append(("lock", ids)), original(db_, ids)))
+    servicio_ventas.confirmar_venta(db, autor, venta_base, LIBRE)
+    assert orden and orden[0] == ("lock", [venta_base.id])

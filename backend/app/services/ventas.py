@@ -1285,7 +1285,14 @@ def confirmar_venta(
 
     Se valida ANTES de tocar nada. Con el stock ya restado, un error dejaría
     la transacción a medias esperando el rollback y el mensaje sería peor.
+
+    Lo primero es el lock de la venta (como en la anulación), y recién
+    después se mira el estado: dos confirmaciones a la vez —un doble toque,
+    o el reintento tras un corte de internet— no pueden ver las dos "en
+    curso" y descontar el stock dos veces. La segunda espera y ve la venta
+    ya confirmada.
     """
+    bloquear_ventas(db, [venta.id])
     _exigir_en_curso(venta)
     scope.exigir(venta.punto_de_venta_id)
 
