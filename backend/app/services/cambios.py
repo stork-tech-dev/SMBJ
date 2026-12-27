@@ -754,8 +754,8 @@ def _historial(db: Session, previo: Cambio | None, columna, origen_id: int) -> l
     Los cambios anteriores relacionados con el ticket, del más viejo al más
     nuevo: la cadena hacia atrás si el ticket es de un cambio, y los otros
     cambios confirmados que ya usaron este mismo ticket (otros productos del
-    ticket, cambiados otro día). Por cada uno, cuándo, dónde, qué devolvió y
-    qué se llevó.
+    ticket, cambiados otro día). Por cada uno, cuándo, dónde, qué devolvió,
+    qué se llevó y el código nuevo que dio.
     """
     ids = {c.id for c in cadena_de(db, previo.id)} if previo is not None else set()
     ids |= set(db.execute(
@@ -783,6 +783,8 @@ def _historial(db: Session, previo: Cambio | None, columna, origen_id: int) -> l
             "cambio_id": c.id,
             "fecha": c.created_at,
             "punto_de_venta": c.punto_de_venta.nombre if c.punto_de_venta else None,
+            # El ticket que dio: con ese se sigue cambiando lo que se llevó.
+            "codigo_cambio_nuevo": c.codigo_cambio_nuevo,
             "devueltos": [_producto_de(i.variante) for i in sorted(c.items_devueltos, key=lambda i: i.id)],
             "nuevos": [_producto_de(i.variante) for i in sorted(c.items_nuevos, key=lambda i: i.id)],
         }

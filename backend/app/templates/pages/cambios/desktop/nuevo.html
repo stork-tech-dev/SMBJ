@@ -13,7 +13,8 @@
 
 {% block contenido %}
 <div x-data="nuevoCambio('{{ codigo_inicial }}')"
-     x-init="init()">
+     x-init="init()"
+     @usar-codigo-cambio.window="seguirConCodigo($event.detail)">
 
     {% call encabezado('Nuevo cambio', volver_url='/cambios', volver_texto='Cambios') %}
     {% endcall %}

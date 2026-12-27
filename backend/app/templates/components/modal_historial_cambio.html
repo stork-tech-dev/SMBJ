@@ -3,8 +3,8 @@
 
    Avisa dos cosas, sin bloquear el cambio:
      - si los productos del ticket ya se cambiaron antes: cada cambio
-       anterior con su fecha, qué se devolvió y qué se llevó (código e
-       imagen), del más viejo al más nuevo;
+       anterior con su fecha, qué se devolvió, qué se llevó (código e
+       imagen) y el código nuevo que dio, del más viejo al más nuevo;
      - si el ticket pasó el plazo habitual de cambio de Ajustes.
 
    Se abre solo: la pantalla, después de pedir `GET /api/v1/cambios/ticket`,
@@ -14,6 +14,14 @@
      window.dispatchEvent(new CustomEvent('historial-ticket', {
          detail: { codigo, ...ticket },
      }));
+
+   Lo que se llevó en un cambio se vuelve a cambiar con el código nuevo de
+   ese cambio, no con el del ticket original. El botón "Seguir con …" cierra
+   el popup y despacha el evento; la pantalla carga ese código:
+
+     @usar-codigo-cambio.window="seguirConCodigo($event.detail)"
+     detail: { codigo, desde, agotado }  (desde = el ticket consultado;
+     agotado = ya no le queda nada para devolver)
 
    Uso:
      {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
@@ -29,6 +37,14 @@
             if (!ticket.historial.length && !ticket.fuera_de_plazo) return;
             this.t = ticket;
             this.abierto = true;
+        },
+        seguir(codigo) {
+            this.abierto = false;
+            window.dispatchEvent(new CustomEvent('usar-codigo-cambio', { detail: {
+                codigo,
+                desde: this.t.codigo,
+                agotado: !(this.t.items || []).some((i) => i.disponible),
+            } }));
         },
         fecha(iso) {
             return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -92,6 +108,18 @@
                                     </template>
                                 </div>
                             </template>
+                            {# El ticket que dio: con ese se sigue cambiando lo que se llevó #}
+                            <div x-show="h.codigo_cambio_nuevo"
+                                 class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borde">
+                                <p class="text-sm text-texto">
+                                    Código nuevo:
+                                    <strong class="font-semibold tracking-wider" x-text="h.codigo_cambio_nuevo"></strong>
+                                </p>
+                                <button type="button" x-show="h.codigo_cambio_nuevo !== t.codigo"
+                                        @click="seguir(h.codigo_cambio_nuevo)"
+                                        class="min-h-11 px-4 rounded-input border border-primary text-primary text-sm font-medium hover:bg-primary hover:text-white"
+                                        x-text="`Seguir con ${h.codigo_cambio_nuevo}`"></button>
+                            </div>
                         </li>
                     </template>
                 </ol>

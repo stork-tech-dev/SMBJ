@@ -9,7 +9,8 @@
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 
 {% block contenido_mobile %}
-<div x-data="cambioTipo({{ punto_de_venta_id_num }}, '{{ codigo_inicial }}')" x-init="init()">
+<div x-data="cambioTipo({{ punto_de_venta_id_num }}, '{{ codigo_inicial }}')" x-init="init()"
+     @usar-codigo-cambio.window="seguirConCodigo($event.detail)">
 
     <div class="mt-4 flex flex-col gap-1">
         <label class="text-sm font-semibold text-texto-header">Tipo de cambio</label>

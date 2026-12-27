@@ -125,6 +125,13 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
             }
         },
 
+        /* "Seguir con …" del popup de historial: busca el código nuevo que
+           dio un cambio anterior, como si se lo hubiera tipeado. */
+        seguirConCodigo({ codigo }) {
+            this.form.codigo_cambio = codigo;
+            this.buscarTicket();
+        },
+
         async buscarTicket() {
             clearTimeout(this.esperaBusqueda);
             const codigo = this.form.codigo_cambio.trim().toUpperCase();

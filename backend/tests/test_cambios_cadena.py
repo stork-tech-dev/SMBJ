@@ -253,3 +253,41 @@ def test_api_ticket_de_un_cambio_con_historial(client, db, autor, local, hacer_v
     assert datos["items"][0]["cambio_item_nuevo_id"] == primero.items_nuevos[0].id
     assert len(datos["historial"]) == 1
     assert {"fecha", "dias", "plazo", "fuera_de_plazo"} <= set(datos)
+
+
+def test_con_el_ticket_original_cada_cambio_muestra_el_codigo_nuevo_que_dio(
+    db, autor, local, venta, productos,
+):
+    """
+    Ticket de Anillo y Aro: cambia el Anillo y, otro día, el Aro, siempre con
+    el ticket original. Al volver con ese ticket, cada cambio del historial
+    trae el código nuevo que dio: con ese se sigue cambiando lo que se llevó.
+    """
+    from app.schemas.cambios import TicketCambioResponse
+
+    anillo, aro = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)["items"]
+    primero = _cambiar(db, autor, local, venta.codigo_cambio, productos[0], item=anillo)
+    segundo = _cambiar(db, autor, local, venta.codigo_cambio, productos[1], item=aro)
+
+    ticket = servicio_cambios.items_del_ticket(db, venta.codigo_cambio)
+    assert [h["codigo_cambio_nuevo"] for h in ticket["historial"]] == [
+        primero.codigo_cambio_nuevo, segundo.codigo_cambio_nuevo,
+    ]
+    assert all(h["codigo_cambio_nuevo"] for h in ticket["historial"])
+    # Lo que devuelve la API (`GET /cambios/ticket`) lo incluye.
+    respuesta = TicketCambioResponse.model_validate(ticket).model_dump()
+    assert respuesta["historial"][1]["codigo_cambio_nuevo"] == segundo.codigo_cambio_nuevo
+
+    # Con el código nuevo se sigue: ofrece lo que se llevó.
+    siguiente = servicio_cambios.items_del_ticket(db, segundo.codigo_cambio_nuevo)
+    assert [i["descripcion"] for i in siguiente["items"] if i["disponible"]] == ["Pulsera"]
+
+
+def test_el_popup_ofrece_seguir_con_el_codigo_nuevo_en_la_pc_y_el_celular():
+    from pathlib import Path
+
+    plantillas = Path(__file__).resolve().parents[1] / "app" / "templates"
+    modal = (plantillas / "components" / "modal_historial_cambio.html").read_text()
+    assert "h.codigo_cambio_nuevo" in modal and "usar-codigo-cambio" in modal
+    for pantalla in ("pages/cambios/desktop/nuevo.html", "pages/cambios/mobile/tipo.html"):
+        assert '@usar-codigo-cambio.window="seguirConCodigo($event.detail)"' in (plantillas / pantalla).read_text()

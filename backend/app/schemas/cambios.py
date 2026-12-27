@@ -228,6 +228,9 @@ class CambioHistorial(BaseModel):
     cambio_id: int
     fecha: datetime
     punto_de_venta: str | None
+    # El ticket que dio ese cambio: lo que se llevó se vuelve a cambiar con
+    # este código, no con el del ticket original. Vacío si no dio ninguno.
+    codigo_cambio_nuevo: str | None = None
     devueltos: list[ProductoHistorial]
     nuevos: list[ProductoHistorial]
 

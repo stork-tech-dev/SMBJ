@@ -182,6 +182,20 @@ function nuevoCambio(codigoInicial = '') {
             return true;
         },
 
+        /* "Seguir con …" del popup de historial: el código nuevo que dio un
+           cambio anterior. Si el ticket consultado ya no tiene nada para
+           devolver, se saca de la lista: se sigue con el nuevo. */
+        async seguirConCodigo({ codigo, desde, agotado }) {
+            if (this.cambioId) {
+                this.otroCodigo = codigo;
+                await this.agregarOrigen();
+                return;
+            }
+            if (agotado) this.quitarCodigo(desde);
+            this.form.codigo_cambio = codigo;
+            await this.agregarCodigo();
+        },
+
         quitarCodigo(codigo) {
             this.form.codigos = this.form.codigos.filter((c) => c !== codigo);
         },
