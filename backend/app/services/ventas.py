@@ -981,31 +981,45 @@ def refrescar_promocion(db: Session, venta: Venta) -> bool:
     """
     Si con el carrito armado empezó, terminó o se desactivó una promoción,
     vuelve a elegir la mejor sin esperar a que se toque el carrito. Devuelve
-    True si cambió la promoción (y con ella el total).
+    True solo si de verdad cambió algo: la promoción, el total o el precio de
+    algún ítem.
 
     - Elegida a mano: se respeta mientras siga vigente; si ya no lo está,
       vuelve a la elección automática.
-    - Automática: si la mejor de ahora no es la aplicada, se recalcula.
+    - Automática: se recalcula y se compara el resultado. No se compara
+      contra `_mejor_promocion` sobre el carrito tal como está: con un 2x1 ya
+      aplicado los precios están en $0 y "la mejor" daría otra cosa, y el
+      refresco creería que cambió siempre (y confirmar daría 409 siempre).
 
-    Solo en una venta en curso con productos. `_recalcular` descarta los
-    pagos si el total cambia: hay que volver a cobrar.
+    Toma el lock de la venta (como la anulación) y relee su estado antes de
+    tocar nada: dos pedidos a la vez no recalculan una venta que otro ya
+    confirmó. Si no cambió nada, no queda nada para guardar: quien llama
+    hace commit solo con True. `_recalcular` descarta los pagos solo si el
+    total cambia.
     """
     if venta.estado != EstadoVenta.EN_CURSO or not venta.items:
         return False
-    if venta.promocion_manual:
-        if venta.promocion_id is None:
-            return False
-        vigentes = {
-            p.id for p in servicio_promociones.promociones_aplicables(db, venta.cliente_id)
-        }
-        if venta.promocion_id in vigentes:
-            return False
-    else:
-        mejor = _mejor_promocion(db, venta)
-        if (mejor.id if mejor else None) == venta.promocion_id:
-            return False
+    aplicables = servicio_promociones.promociones_aplicables(db, venta.cliente_id)
+    vigentes = {p.id for p in aplicables}
+    if venta.promocion_manual and (venta.promocion_id is None or venta.promocion_id in vigentes):
+        return False
+    if not vigentes and venta.promocion_id is None:
+        return False
+
+    bloquear_ventas(db, [venta.id])
+    if venta.estado != EstadoVenta.EN_CURSO:
+        return False
+
+    def foto():
+        return (
+            venta.promocion_id,
+            Decimal(venta.total),
+            sorted((i.id, Decimal(i.precio_final)) for i in venta.items),
+        )
+
+    antes = foto()
     _recalcular(db, venta)
-    return True
+    return foto() != antes
 
 
 def _mejor_promocion(db: Session, venta: Venta) -> Promocion | None:

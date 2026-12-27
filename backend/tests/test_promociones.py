@@ -556,3 +556,34 @@ def test_api_el_carrito_trae_la_promocion_nueva_y_confirmar_avisa(
     resp = client.get(f"/api/v1/ventas/{venta_base.id}")
     assert resp.status_code == 200
     assert Decimal(resp.json()["total"]) == Decimal("80")
+
+
+def test_un_2x1_automatico_no_se_refresca_en_falso_y_la_venta_se_confirma(
+    client, db, autor, crear_variante, con_stock, venta_base, config, dispositivo, efectivo
+):
+    """
+    Con el 2x1 ya aplicado, el refresco no puede ver "otra" promoción y
+    recalcular cada vez: si no, confirmar daría 409 siempre.
+    """
+    promo = servicio_promociones.crear_promocion(
+        db, autor, nombre="2x1 Refresco", tipo=TipoPromocion.DOS_X_UNO,
+        alcances=[{"tipo_alcance": TipoAlcance.TODOS_PRODUCTOS, "referencia_id": 0}],
+    )
+    a = crear_variante("Aro 2x1 A", "100")
+    b = crear_variante("Aro 2x1 B", "80")
+    for v in (a, b):
+        con_stock(v, 5)
+        servicio_ventas.agregar_item(db, autor, venta_base, variante_id=v.id)
+    db.flush()
+    assert venta_base.promocion_id == promo.id
+    assert servicio_ventas.refrescar_promocion(db, venta_base) is False
+
+    servicio_ventas.registrar_pagos(
+        db, autor, venta_base, [{"medio_de_pago_id": efectivo.id, "monto": venta_base.total}]
+    )
+    db.commit()
+    client.cookies.set("device_uuid", str(dispositivo.uuid))
+    client.post("/api/v1/auth/login", json={"username": autor.username, "password": "Test1234!"})
+    assert client.get(f"/api/v1/ventas/{venta_base.id}").status_code == 200
+    resp = client.post(f"/api/v1/ventas/{venta_base.id}/confirmar")
+    assert resp.status_code == 200, resp.text
