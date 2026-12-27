@@ -9,7 +9,9 @@
 {% from "components/modal_historial_cambio.html" import modal_historial_cambio %}
 
 {% block contenido_mobile %}
-<div x-data="cambioTipo({{ punto_de_venta_id_num }}, '{{ codigo_inicial }}')" x-init="init()"
+{# Comillas simples y `tojson`: el código viene de la URL (?codigo=) y así
+   no puede cerrar el string ni meter código en la expresión de Alpine. #}
+<div x-data='cambioTipo({{ punto_de_venta_id_num | tojson }}, {{ codigo_inicial | tojson }})' x-init="init()"
      @usar-codigo-cambio.window="seguirConCodigo($event.detail)">
 
     <div class="mt-4 flex flex-col gap-1">

@@ -10,6 +10,8 @@ login si no hay sesión). La barrera real está en la API: cada endpoint
 valida con `resolver_permiso`, así que no alcanza con adivinar una URL.
 """
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
@@ -2111,7 +2113,13 @@ async def cambios_nuevo(
     Desde un celular de local sirve el paso 0 mobile; desde cualquier otro
     equipo, el wizard de una sola página de escritorio — mismo criterio que
     `/ventas`.
+
+    El código viene de la URL: si no tiene forma de código de cambio (letras
+    y números, hasta 8), la pantalla abre sin pre-llenar.
     """
+    codigo = codigo.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{1,8}", codigo):
+        codigo = ""
     dispositivo = _dispositivo_de_request(request, db)
     if _es_dispositivo_de_local(dispositivo):
         return templates.TemplateResponse(

@@ -1865,3 +1865,27 @@ def test_un_producto_dado_de_baja_no_se_lleva_en_un_cambio_pero_se_devuelve(
     # Y la búsqueda del cambio no lo ofrece.
     filas, _total = servicio_cambios.buscar_productos(db, cambio, variante.producto.descripcion)
     assert anillo["variante_id"] not in {f["variante_id"] for f in filas}
+
+
+def test_el_codigo_de_la_url_no_puede_meter_codigo_en_la_pantalla(client, db, autor, dispositivo):
+    """
+    `/cambios/nuevo?codigo=…` pre-llena el código. Viene de la URL: si no es
+    un código de cambio, se ignora, y el valor va como literal de JS (`tojson`)
+    para que no pueda cerrar el string de la expresión de Alpine.
+    """
+    from pathlib import Path
+
+    db.commit()
+    client.post("/api/v1/auth/login", json={"username": "admin", "password": "Test1234!"})
+    malicioso = "');alert(1);('"
+    for celular in (False, True):
+        if celular:
+            client.cookies.set("device_uuid", str(dispositivo.uuid))
+        html = client.get("/cambios/nuevo", params={"codigo": malicioso}).text
+        assert "alert(1)" not in html
+        html = client.get("/cambios/nuevo", params={"codigo": " pma6 "}).text
+        assert '"PMA6")' in html
+
+    plantillas = Path(__file__).resolve().parents[1] / "app" / "templates"
+    for plantilla in plantillas.rglob("*.html"):
+        assert "'{{ codigo_inicial }}'" not in plantilla.read_text(), plantilla

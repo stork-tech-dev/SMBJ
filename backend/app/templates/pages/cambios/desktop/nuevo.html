@@ -12,7 +12,9 @@
 {% from "components/aviso_conexion.html" import aviso_conexion %}
 
 {% block contenido %}
-<div x-data="nuevoCambio('{{ codigo_inicial }}')"
+{# Comillas simples y `tojson`: el código viene de la URL (?codigo=) y así
+   no puede cerrar el string ni meter código en la expresión de Alpine. #}
+<div x-data='nuevoCambio({{ codigo_inicial | tojson }})'
      x-init="init()"
      @usar-codigo-cambio.window="seguirConCodigo($event.detail)">
 
