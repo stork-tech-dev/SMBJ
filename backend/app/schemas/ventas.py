@@ -461,7 +461,10 @@ class ResumenPuntoVentaFila(BaseModel):
 
     punto_de_venta_id: int
     punto_de_venta_nombre: str
+    # Ventas + diferencias cobradas en cambios.
     total: Decimal
+    # La parte del total que vino de diferencias cobradas en cambios.
+    diferencias_cambios: Decimal = Decimal("0")
     # Clave = nombre del medio de pago, valor = porcentaje (0-100) del total
     # cobrado con ese medio. Solo trae los medios usados en el período.
     porcentajes: dict[str, Decimal]
@@ -489,6 +492,10 @@ class ResumenDiarioFila(BaseModel):
     # NULL si el turno todavía está abierto.
     fecha_cierre: datetime | None
     cantidad_ventas: int
+    # Cambios con diferencia cobrada en el turno, y cuánto sumaron.
+    cantidad_cambios: int = 0
+    diferencias_cambios: Decimal = Decimal("0")
+    # Ventas + diferencias cobradas en cambios: lo que entró en el turno.
     total: Decimal
 
 

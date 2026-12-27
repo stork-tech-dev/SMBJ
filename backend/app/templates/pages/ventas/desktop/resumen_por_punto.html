@@ -25,7 +25,10 @@
         cobrado con cada medio de pago. Solo cuenta ventas confirmadas — una
         anulada no fue ingreso real y una en curso todavía no se cobró. Las
         columnas de medio de pago solo aparecen si hubo al menos un cobro
-        con ese medio en el período filtrado.
+        con ese medio en el período filtrado. La diferencia que paga el
+        cliente en un cambio también es venta del local: suma en el total y
+        en su medio de pago, y "Dif. cambios" muestra cuánto fue. La que
+        queda a favor del cliente no suma.
     </p>
 
     {# ---------- Filtros ---------- #}
@@ -58,6 +61,7 @@
                     <tr>
                         <th class="px-8 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled whitespace-nowrap">Local</th>
                         <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap">Total</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap">Dif. cambios</th>
                         <template x-for="medio in columnasMedios" :key="medio">
                             <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap"
                                 x-text="medio"></th>
@@ -72,6 +76,8 @@
                                 x-text="fila.punto_de_venta_nombre"></td>
                             <td class="px-4 py-3 align-middle text-right tabular-nums font-medium"
                                 x-text="pesos(fila.total)"></td>
+                            <td class="px-4 py-3 align-middle text-right tabular-nums"
+                                x-text="pesos(fila.diferencias_cambios)"></td>
                             <template x-for="medio in columnasMedios" :key="medio">
                                 <td class="px-4 py-3 align-middle text-right tabular-nums"
                                     x-text="porcentaje(fila, medio)"></td>
@@ -80,7 +86,7 @@
                     </template>
 
                     <tr x-show="!filas.length && !cargando">
-                        <td :colspan="2 + columnasMedios.length" class="px-8 py-16 text-center text-texto-muted">
+                        <td :colspan="3 + columnasMedios.length" class="px-8 py-16 text-center text-texto-muted">
                             Sin resultados.
                         </td>
                     </tr>

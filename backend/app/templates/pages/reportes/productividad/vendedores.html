@@ -1,4 +1,6 @@
-{# Productividad de vendedores: ventas, unidades, importe, señas y cambios por usuario. #}
+{# Productividad de vendedores: ventas, unidades, importe, señas y cambios por usuario.
+   "Importe" suma la diferencia cobrada en sus cambios, que "Importe cambios"
+   muestra aparte. La que queda a favor del cliente no suma. #}
 {% extends "pages/reportes/productividad/_base.html" %}
 {% import "pages/reportes/caja/_clases.html" as c %}
 
@@ -11,7 +13,8 @@
         <th class="{{ c.th_monto }}">Importe</th>
         <th class="{{ c.th_monto }}">Señas</th>
         <th class="{{ c.th_monto }}">Importe señas</th>
-        <th class="{{ c.th_monto }} pr-8">Cambios</th>
+        <th class="{{ c.th_monto }}">Cambios</th>
+        <th class="{{ c.th_monto }} pr-8">Importe cambios</th>
     </tr>
 </thead>
 <tbody>
@@ -24,7 +27,9 @@
             <td class="{{ c.td_monto }}" :class="claseNumero(f.senas)" x-text="f.senas"></td>
             <td class="{{ c.td_monto }}" :class="claseNumero(f.importe_senas)"
                 x-text="pesos(f.importe_senas)"></td>
-            <td class="{{ c.td_monto }} pr-8" :class="claseNumero(f.cambios)" x-text="f.cambios"></td>
+            <td class="{{ c.td_monto }}" :class="claseNumero(f.cambios)" x-text="f.cambios"></td>
+            <td class="{{ c.td_monto }} pr-8" :class="claseNumero(f.importe_cambios)"
+                x-text="pesos(f.importe_cambios)"></td>
         </tr>
     </template>
 </tbody>
@@ -36,10 +41,11 @@
         <td class="{{ c.td_monto }}" x-text="pesos(datos.totales.importe)"></td>
         <td class="{{ c.td_monto }}" x-text="datos.totales.senas"></td>
         <td class="{{ c.td_monto }}" x-text="pesos(datos.totales.importe_senas)"></td>
-        <td class="{{ c.td_monto }} pr-8" x-text="datos.totales.cambios"></td>
+        <td class="{{ c.td_monto }}" x-text="datos.totales.cambios"></td>
+        <td class="{{ c.td_monto }} pr-8" x-text="pesos(datos.totales.importe_cambios)"></td>
     </tr>
     <tr x-show="!datos.filas.length">
-        <td colspan="7" class="px-8 py-16 text-center text-texto-muted">
+        <td colspan="8" class="px-8 py-16 text-center text-texto-muted">
             Sin ventas, señas ni cambios en esas fechas.
         </td>
     </tr>

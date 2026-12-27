@@ -32,6 +32,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -66,6 +67,19 @@ class TipoPromo(str, enum.Enum):
     DOS_X_UNO = "dos_x_uno"
     TRES_X_DOS = "tres_x_dos"
     PORCENTAJE = "porcentaje"
+
+
+def diferencia_cobrada():
+    """
+    La condición de los cambios cuya diferencia es plata cobrada: confirmados
+    y con `diferencia > 0`. La que queda a favor del cliente no se devuelve y
+    no suma en ningún lado. Un cambio que deja de estar confirmado (por
+    ejemplo, anulado) sale solo de los reportes.
+
+    Una sola definición para los reportes de ventas y de productividad, que
+    así suman lo mismo que entró en la caja.
+    """
+    return and_(Cambio.estado == EstadoCambio.CONFIRMADO, Cambio.diferencia > 0)
 
 
 class Cambio(Base):

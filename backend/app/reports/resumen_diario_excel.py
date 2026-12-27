@@ -17,7 +17,7 @@ def generar_xls_resumen_diario(filas: list[dict]) -> bytes:
 
     negrita = Font(bold=True)
 
-    hoja.append(["Local", "Turno", "Cant. ventas", "Total"])
+    hoja.append(["Local", "Turno", "Cant. ventas", "Dif. cambios", "Total"])
     for cell in hoja[hoja.max_row]:
         cell.font = negrita
 
@@ -28,6 +28,7 @@ def generar_xls_resumen_diario(filas: list[dict]) -> bytes:
             fila["punto_de_venta_nombre"],
             f"{desde} – {hasta}",
             fila["cantidad_ventas"],
+            float(fila.get("diferencias_cambios", 0)),
             float(fila["total"]),
         ])
 
@@ -35,8 +36,9 @@ def generar_xls_resumen_diario(filas: list[dict]) -> bytes:
     hoja.column_dimensions["B"].width = 20
     hoja.column_dimensions["C"].width = 14
     hoja.column_dimensions["D"].width = 16
+    hoja.column_dimensions["E"].width = 16
 
-    for row in hoja.iter_rows(min_row=2, max_row=hoja.max_row, min_col=3, max_col=4):
+    for row in hoja.iter_rows(min_row=2, max_row=hoja.max_row, min_col=3, max_col=5):
         for cell in row:
             cell.alignment = Alignment(horizontal="right")
 

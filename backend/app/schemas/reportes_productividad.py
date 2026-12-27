@@ -44,14 +44,16 @@ class ReporteProductividadCD(_Periodo):
 
 
 class ValoresVendedor(BaseModel):
-    # Ventas confirmadas: cantidad, unidades (una por ítem) e importe.
+    # Ventas confirmadas: cantidad, unidades (una por ítem) e importe. El
+    # importe suma también la diferencia cobrada en sus cambios.
     ventas: int
     unidades: int
     importe: Decimal
     senas: int
     importe_senas: Decimal
-    # Cambios confirmados.
+    # Cambios confirmados, y la diferencia cobrada en ellos (ya en `importe`).
     cambios: int
+    importe_cambios: Decimal = Decimal("0")
 
 
 class FilaVendedor(ValoresVendedor):

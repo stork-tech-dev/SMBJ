@@ -25,7 +25,10 @@
         Todos los turnos abiertos ese día, uno por fila, con la cantidad de
         ventas confirmadas y el total de cada uno — para controlar los
         cierres de caja. Un turno todavía abierto figura como "en curso" en
-        vez de una hora de cierre.
+        vez de una hora de cierre. La diferencia que paga el cliente en un
+        cambio entra en la caja del turno: suma en el total, igual que en el
+        arqueo, y "Dif. cambios" muestra cuánto fue. La que queda a favor del
+        cliente no suma.
     </p>
 
     {# ---------- Filtros ---------- #}
@@ -66,6 +69,7 @@
                         <th class="px-8 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled whitespace-nowrap">Local</th>
                         <th class="px-4 pt-8 pb-4 text-left text-base font-semibold text-texto-disabled whitespace-nowrap">Turno</th>
                         <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap">Cant. ventas</th>
+                        <th class="px-4 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap">Dif. cambios</th>
                         <th class="px-8 pt-8 pb-4 text-right text-base font-semibold text-texto-disabled whitespace-nowrap">Total</th>
                     </tr>
                 </thead>
@@ -79,13 +83,15 @@
                                 x-text="rangoTurno(fila)"></td>
                             <td class="px-4 py-3 align-middle text-right tabular-nums"
                                 x-text="fila.cantidad_ventas"></td>
+                            <td class="px-4 py-3 align-middle text-right tabular-nums"
+                                x-text="pesos(fila.diferencias_cambios)"></td>
                             <td class="px-8 py-3 align-middle text-right tabular-nums font-medium"
                                 x-text="pesos(fila.total)"></td>
                         </tr>
                     </template>
 
                     <tr x-show="!filas.length && !cargando">
-                        <td colspan="4" class="px-8 py-16 text-center text-texto-muted">
+                        <td colspan="5" class="px-8 py-16 text-center text-texto-muted">
                             Sin turnos ese día.
                         </td>
                     </tr>

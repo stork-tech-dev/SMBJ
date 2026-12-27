@@ -28,11 +28,12 @@ def xls_centro_distribucion(datos: dict) -> bytes:
 
 
 def xls_vendedores(datos: dict) -> bytes:
-    campos = ["ventas", "unidades", "importe", "senas", "importe_senas", "cambios"]
+    campos = ["ventas", "unidades", "importe", "senas", "importe_senas", "cambios", "importe_cambios"]
     filas, negrita = _con_totales(datos, campos)
     return generar_xls_tabla(
         "Productividad vendedores",
-        ["Usuario", "Ventas", "Unidades", "Importe", "Señas", "Importe señas", "Cambios"],
-        filas, columnas_monto=[3, 5], filas_negrita=negrita,
-        anchos=[34, 10, 10, 16, 10, 16, 10],
+        ["Usuario", "Ventas", "Unidades", "Importe", "Señas", "Importe señas", "Cambios",
+         "Importe cambios"],
+        filas, columnas_monto=[3, 5, 7], filas_negrita=negrita,
+        anchos=[34, 10, 10, 16, 10, 16, 10, 16],
     )

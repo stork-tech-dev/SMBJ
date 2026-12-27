@@ -34,6 +34,7 @@ from app.core.codigos import codigo_es_valido
 from app.core.device_scope import DeviceScope
 from app.core.permisos import ROL_VENDEDOR
 from app.core.utils import ahora_db, redondear, redondear_hacia_abajo
+from app.models.cambio import Cambio, diferencia_cobrada
 from app.models.cliente import TipoPunto
 from app.models.dispositivo import Dispositivo
 from app.models.medio_pago import MedioDePago, PlanCuotas
@@ -1787,6 +1788,11 @@ def resumen_por_punto_de_venta(
     anulada no fue ingreso real, y una en_curso todavía no se cobró) y qué
     porcentaje de ese total se cobró con cada medio de pago.
 
+    La diferencia cobrada en un cambio (`diferencia_cobrada`) también es
+    venta del local: suma en el total, en su medio de pago y, aparte, en
+    `diferencias_cambios` para ver cuánto vino de cambios. La que queda a
+    favor del cliente no suma.
+
     Las columnas de medio de pago son dinámicas: solo entran los medios que
     de verdad se usaron en el período filtrado, no el catálogo completo
     (un local nunca usó "Cheque" en marzo, esa columna no tiene por qué
@@ -1831,16 +1837,50 @@ def resumen_por_punto_de_venta(
     )
     montos_por_medio = db.execute(consulta_medios).all()
 
-    columnas_medios = sorted({fila.medio_nombre for fila in montos_por_medio})
+    # ── Diferencias cobradas en cambios, por local y medio ─────────────────
+    consulta_cambios = (
+        select(
+            Cambio.punto_de_venta_id,
+            PuntoDeVenta.nombre.label("punto_de_venta_nombre"),
+            MedioDePago.nombre.label("medio_nombre"),
+            func.sum(Cambio.diferencia).label("monto"),
+        )
+        .join(PuntoDeVenta, PuntoDeVenta.id == Cambio.punto_de_venta_id)
+        .join(MedioDePago, MedioDePago.id == Cambio.medio_pago_diferencia_id)
+        .where(diferencia_cobrada())
+        .group_by(Cambio.punto_de_venta_id, PuntoDeVenta.nombre, MedioDePago.nombre)
+    )
+    if fecha_desde is not None:
+        consulta_cambios = consulta_cambios.where(func.date(Cambio.created_at) >= fecha_desde)
+    if fecha_hasta is not None:
+        consulta_cambios = consulta_cambios.where(func.date(Cambio.created_at) <= fecha_hasta)
+    cobrado_en_cambios = db.execute(consulta_cambios).all()
+
+    columnas_medios = sorted(
+        {fila.medio_nombre for fila in montos_por_medio}
+        | {fila.medio_nombre for fila in cobrado_en_cambios}
+    )
 
     montos: dict[int, dict[str, Decimal]] = {}
     for fila in montos_por_medio:
         montos.setdefault(fila.punto_de_venta_id, {})[fila.medio_nombre] = fila.monto
+    diferencias: dict[int, Decimal] = {}
+    nombres = {fila.punto_de_venta_id: fila.punto_de_venta_nombre for fila in totales}
+    for fila in cobrado_en_cambios:
+        del_local = montos.setdefault(fila.punto_de_venta_id, {})
+        del_local[fila.medio_nombre] = del_local.get(fila.medio_nombre, Decimal("0")) + fila.monto
+        diferencias[fila.punto_de_venta_id] = diferencias.get(fila.punto_de_venta_id, Decimal("0")) + fila.monto
+        nombres.setdefault(fila.punto_de_venta_id, fila.punto_de_venta_nombre)
+
+    # Un local con cambios cobrados y sin ventas también es una fila.
+    ventas_por_local = {fila.punto_de_venta_id: fila.total or Decimal("0") for fila in totales}
+    locales = sorted(nombres, key=lambda pid: nombres[pid].lower())
 
     resultados = []
-    for fila in totales:
-        montos_de_este_local = montos.get(fila.punto_de_venta_id, {})
-        total = fila.total or Decimal("0")
+    for punto_id in locales:
+        montos_de_este_local = montos.get(punto_id, {})
+        diferencias_cambios = diferencias.get(punto_id, Decimal("0"))
+        total = ventas_por_local.get(punto_id, Decimal("0")) + diferencias_cambios
         porcentajes = {
             medio: (
                 (montos_de_este_local.get(medio, Decimal("0")) / total * 100)
@@ -1850,9 +1890,10 @@ def resumen_por_punto_de_venta(
             for medio in columnas_medios
         }
         resultados.append({
-            "punto_de_venta_id": fila.punto_de_venta_id,
-            "punto_de_venta_nombre": fila.punto_de_venta_nombre,
+            "punto_de_venta_id": punto_id,
+            "punto_de_venta_nombre": nombres[punto_id],
             "total": total,
+            "diferencias_cambios": diferencias_cambios,
             "porcentajes": porcentajes,
         })
 
@@ -1878,7 +1919,23 @@ def resumen_diario_consolidado(
     Un solo `LEFT JOIN` con agregación, no una consulta por turno: un turno
     sin ventas tiene que aparecer igual, con 0 y $0, para que sea visible en
     el control de cierres.
+
+    La diferencia cobrada en un cambio entra en la caja del turno
+    (`Cambio.turno_id`), y el arqueo la suma: acá también, dentro de `total`
+    y aparte en `diferencias_cambios` / `cantidad_cambios`. Va en una
+    subconsulta agrupada por turno para no cruzarla con las ventas.
     """
+    cambios_por_turno = (
+        select(
+            Cambio.turno_id.label("turno_id"),
+            func.count(Cambio.id).label("cantidad"),
+            func.sum(Cambio.diferencia).label("monto"),
+        )
+        .where(diferencia_cobrada(), Cambio.turno_id.is_not(None))
+        .group_by(Cambio.turno_id)
+        .subquery()
+    )
+
     condicion_venta = and_(
         Venta.turno_id == Turno.id,
         Venta.estado == EstadoVenta.CONFIRMADA,
@@ -1892,14 +1949,18 @@ def resumen_diario_consolidado(
             Turno.fecha_apertura,
             Turno.fecha_cierre,
             func.count(Venta.id).label("cantidad_ventas"),
-            func.coalesce(func.sum(Venta.total), 0).label("total"),
+            func.coalesce(func.sum(Venta.total), 0).label("total_ventas"),
+            func.coalesce(cambios_por_turno.c.cantidad, 0).label("cantidad_cambios"),
+            func.coalesce(cambios_por_turno.c.monto, 0).label("diferencias_cambios"),
         )
         .join(PuntoDeVenta, PuntoDeVenta.id == Turno.punto_de_venta_id)
         .outerjoin(Venta, condicion_venta)
+        .outerjoin(cambios_por_turno, cambios_por_turno.c.turno_id == Turno.id)
         .where(func.date(Turno.fecha_apertura) == fecha)
         .group_by(
             Turno.id, Turno.punto_de_venta_id, PuntoDeVenta.nombre,
             Turno.fecha_apertura, Turno.fecha_cierre,
+            cambios_por_turno.c.cantidad, cambios_por_turno.c.monto,
         )
         .order_by(func.lower(PuntoDeVenta.nombre), Turno.fecha_apertura)
     )
@@ -1915,7 +1976,9 @@ def resumen_diario_consolidado(
             "fecha_apertura": f.fecha_apertura,
             "fecha_cierre": f.fecha_cierre,
             "cantidad_ventas": f.cantidad_ventas,
-            "total": f.total,
+            "cantidad_cambios": f.cantidad_cambios,
+            "diferencias_cambios": Decimal(f.diferencias_cambios),
+            "total": Decimal(f.total_ventas) + Decimal(f.diferencias_cambios),
         }
         for f in filas
     ]

@@ -16,11 +16,11 @@ Solo lectura: cuentan lo que ya está en la base, no persisten nada
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.models.auditoria import Auditoria
-from app.models.cambio import Cambio, EstadoCambio
+from app.models.cambio import Cambio, EstadoCambio, diferencia_cobrada
 from app.models.producto import Variante
 from app.models.punto_de_venta import PuntoDeVenta, TipoPuntoVenta
 from app.models.remito import Remito, RemitoItem
@@ -145,10 +145,14 @@ def vendedores(
     Por usuario: ventas confirmadas (cantidad, unidades, importe), señas
     (cantidad, importe) y cambios confirmados. Ni anuladas ni en curso: una
     venta anulada se revirtió y una en curso todavía no es una venta.
+
+    La diferencia cobrada en los cambios que hizo (`diferencia_cobrada`) es
+    venta suya: suma en `importe` y, aparte, en `importe_cambios`. Los
+    cambios se cuentan todos, también los que quedaron a favor del cliente.
     """
     vacia = {
         "ventas": 0, "unidades": 0, "importe": CERO,
-        "senas": 0, "importe_senas": CERO, "cambios": 0,
+        "senas": 0, "importe_senas": CERO, "cambios": 0, "importe_cambios": CERO,
     }
 
     def _del_local(columna):
@@ -178,7 +182,11 @@ def vendedores(
         .group_by(Sena.usuario_id)
     ))
     cambios = _por_usuario(db.execute(
-        select(Cambio.usuario_id, func.count(Cambio.id))
+        select(
+            Cambio.usuario_id,
+            func.count(Cambio.id),
+            func.coalesce(func.sum(case((diferencia_cobrada(), Cambio.diferencia), else_=0)), 0),
+        )
         .where(
             Cambio.estado == EstadoCambio.CONFIRMADO,
             _en_rango(Cambio.created_at, desde, hasta),
@@ -194,8 +202,10 @@ def vendedores(
         por_usuario.setdefault(uid, {})["unidades"] = cantidad
     for uid, (cantidad, importe) in senas.items():
         por_usuario.setdefault(uid, {}).update(senas=cantidad, importe_senas=Decimal(importe))
-    for uid, (cantidad,) in cambios.items():
-        por_usuario.setdefault(uid, {})["cambios"] = cantidad
+    for uid, (cantidad, importe) in cambios.items():
+        fila = por_usuario.setdefault(uid, {})
+        fila.update(cambios=cantidad, importe_cambios=Decimal(importe))
+        fila["importe"] = fila.get("importe", CERO) + Decimal(importe)
 
     filas = _filas(db, por_usuario, vacia)
     return {
