@@ -237,9 +237,10 @@ Además de las fechas, se puede filtrar por **local**.
 |---|---|
 | Ventas | Ventas confirmadas (no cuentan las anuladas ni las que quedaron sin cobrar) |
 | Unidades | Productos vendidos en esas ventas |
-| Importe | Total de esas ventas |
+| Importe | Total de esas ventas, más la diferencia que cobró en sus cambios |
 | Señas / Importe señas | Señas que registró y su monto |
-| Cambios | Cambios confirmados |
+| Cambios | Cambios confirmados (también los que quedaron a favor de la clienta) |
+| Importe cambios | Diferencia que pagó la clienta en esos cambios. Ya está sumada en "Importe". La diferencia a favor de la clienta no suma |
 
 ---
 

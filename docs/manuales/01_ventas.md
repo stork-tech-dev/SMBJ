@@ -304,6 +304,16 @@ Reglas:
   - **La promoción pasa a lo que se lleva.** Si cambia un producto de la promoción por otro de la misma promo (o por el mismo producto), el nuevo queda con esa promoción. Si más adelante lo vuelve a cambiar, se valúa con las mismas reglas: por algo de la promo vale completo; por otra cosa, vale con el descuento de la promo. *Ejemplo:* la joya de $12.000 del 2x1 cambiada directo por una de $15.000 fuera de la promo paga $9.000. Si primero la cambia por una de $15.000 de la promo (paga $3.000) y después esa por la de afuera, paga $6.000 más: en total, los mismos $9.000.
 - **Cambio por falla** y **gift card física**: se reconoce el precio de venta **actual** del producto, sin importar cuánto costaba antes.
 
+#### La diferencia cobrada en los reportes
+
+Lo que la clienta paga de diferencia en un cambio es una venta: entra en la caja del turno y suma en los reportes, igual que el ticket de una venta.
+
+- **"Resumen por punto de venta"**: suma en el total del local y en el porcentaje de su medio de pago. La columna **"Dif. cambios"** muestra cuánto fue.
+- **"Resumen diario consolidado"**: suma en el total del turno en que se cobró, igual que en el arqueo, con su columna **"Dif. cambios"**.
+- **"Productividad de vendedores"**: suma en el "Importe" de quien hizo el cambio, y aparte en **"Importe cambios"**.
+- Los **Excel** de los tres reportes traen la misma columna.
+- La diferencia **a favor de la clienta** (que no se le devuelve) no suma ni resta. Un cambio que no se confirmó tampoco suma.
+
 #### Productos dados de baja en un cambio
 
 El cliente **puede devolver** un producto que ya se dio de baja: es mercadería que vuelve. Lo que **no puede es llevarse** uno dado de baja: no aparece en la búsqueda y, si se escanea, el sistema avisa *"'Anillo X' está dado de baja: no se puede cambiar"*.
