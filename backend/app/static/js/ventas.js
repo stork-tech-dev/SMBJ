@@ -34,7 +34,8 @@ function listadoVentas(puedeAnular = false) {
         },
 
         detalle: { abierto: false, venta: null },
-        anulacion: { abierta: false, enviando: false, venta: null, motivo: '', entendido: false },
+        anulacion: { abierta: false, enviando: false, venta: null, motivo: '', entendido: false,
+                     opciones: null, que: 'venta' },
 
         pesos: (v) => window.pesos(v),
 
@@ -149,26 +150,24 @@ function listadoVentas(puedeAnular = false) {
 
         /* --- Anulación --- */
 
-        pedirAnulacion(v) {
-            this.anulacion = { abierta: true, enviando: false, venta: v, motivo: '', entendido: false };
+        /* Con cambios, el aviso pregunta si se anula el último cambio o la
+           venta completa (`window.cargarOpcionesAnulacion`, app.js). */
+        async pedirAnulacion(v) {
+            this.anulacion = window.nuevaAnulacion(v);
+            try {
+                await window.cargarOpcionesAnulacion(this.anulacion);
+            } catch (e) {
+                this.anulacion.abierta = false;
+                window.toast(e.message, 'error');
+            }
         },
 
         async anular() {
             this.anulacion.enviando = true;
             try {
-                const resp = await fetch(`${URL_VENTAS}/${this.anulacion.venta.id}/anular`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ motivo: this.anulacion.motivo || null }),
-                });
-                if (!resp.ok) {
-                    const err = await resp.json().catch(() => ({}));
-                    throw new Error(window.mensajeDeError(err, 'No se pudo anular la venta'));
-                }
-
+                const mensaje = await window.ejecutarAnulacion(this.anulacion);
                 this.anulacion.abierta = false;
-                window.toast('Venta anulada: stock y puntos revertidos', 'exito');
+                window.toast(mensaje, 'exito');
                 this.cargar();
             } catch (e) {
                 window.toast(e.message, 'error');

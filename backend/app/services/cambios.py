@@ -680,15 +680,17 @@ def _origen_por_codigo(
     if retiro is not None:
         return None, retiro, None
 
-    # Solo confirmado: el código se genera al confirmar, pero un cambio que se
-    # canceló después no tiene nada en poder del cliente.
+    # Solo confirmado: el código se genera al confirmar, y un cambio anulado
+    # después ya no tiene nada en poder del cliente (lo que se llevó volvió).
     previo = db.execute(
-        select(Cambio).where(
-            Cambio.codigo_cambio_nuevo == codigo_clean,
-            Cambio.estado == EstadoCambio.CONFIRMADO,
-        )
+        select(Cambio).where(Cambio.codigo_cambio_nuevo == codigo_clean)
     ).scalar_one_or_none()
-    if previo is None:
+    if previo is not None and previo.estado == EstadoCambio.ANULADO:
+        raise ReglaDeNegocio(
+            f"El cambio #{previo.id} que dio el código '{codigo_clean}' se anuló: "
+            "el ticket ya no sirve"
+        )
+    if previo is None or previo.estado != EstadoCambio.CONFIRMADO:
         raise NoEncontrado(f"No hay ninguna venta con el código '{codigo_clean}'")
     return None, None, previo
 
@@ -739,7 +741,7 @@ def _descripcion(variante: Variante) -> str:
     return descripcion
 
 
-def _producto_de(variante: Variante) -> dict:
+def producto_de(variante: Variante) -> dict:
     """Lo que el popup muestra de un producto: descripción, código y foto."""
     return {
         "variante_id": variante.id,
@@ -785,8 +787,8 @@ def _historial(db: Session, previo: Cambio | None, columna, origen_id: int) -> l
             "punto_de_venta": c.punto_de_venta.nombre if c.punto_de_venta else None,
             # El ticket que dio: con ese se sigue cambiando lo que se llevó.
             "codigo_cambio_nuevo": c.codigo_cambio_nuevo,
-            "devueltos": [_producto_de(i.variante) for i in sorted(c.items_devueltos, key=lambda i: i.id)],
-            "nuevos": [_producto_de(i.variante) for i in sorted(c.items_nuevos, key=lambda i: i.id)],
+            "devueltos": [producto_de(i.variante) for i in sorted(c.items_devueltos, key=lambda i: i.id)],
+            "nuevos": [producto_de(i.variante) for i in sorted(c.items_nuevos, key=lambda i: i.id)],
         }
         for c in cambios
     ]
@@ -811,7 +813,7 @@ def items_del_ticket(db: Session, codigo_cambio: str) -> dict:
             "venta_item_id": venta_item_id,
             "retiro_mercaderia_id": retiro_id,
             "cambio_item_nuevo_id": item_nuevo_id,
-            **_producto_de(variante),
+            **producto_de(variante),
             "precio": precio,
             "disponible": disponible,
         }
@@ -1474,6 +1476,19 @@ def confirmar_cambio(
                 f"La venta {venta.numero} del ticket fue anulada: el cambio no se "
                 "puede confirmar"
             )
+    # Lo mismo con los tickets de cambios: si el cambio anterior se anuló
+    # mientras este estaba pendiente, lo que se llevó ya volvió al stock.
+    # `anular_cambio` toma el mismo lock de las ventas raíz, así que esto se
+    # relee después de una anulación simultánea.
+    for origen in cambio.origenes:
+        if origen.cambio_previo_id is not None:
+            previo = db.get(Cambio, origen.cambio_previo_id)
+            db.refresh(previo)
+            if previo.estado != EstadoCambio.CONFIRMADO:
+                raise ReglaDeNegocio(
+                    f"El cambio #{previo.id} del ticket se anuló: este cambio no se "
+                    "puede confirmar"
+                )
     _controlar_que_no_se_devolvio_antes(db, cambio)
 
     calculo = calcular_diferencia(db, cambio)
@@ -1735,6 +1750,222 @@ def cancelar_cambio(
         entidad_id=cambio.id,
         estado_anterior=antes,
         estado_nuevo=snapshot(cambio),
+        ip_origen=ip_origen,
+    )
+    return cambio
+
+
+# ── Anular un cambio confirmado ─────────────────────────────────────────────
+
+
+def cambios_del_arbol(
+    db: Session, ventas_ids: list[int], retiros_ids: list[int] | None = None,
+) -> list[Cambio]:
+    """
+    Los cambios CONFIRMADOS que salen de estas ventas (o retiros): los que
+    usaron su ticket y, en cadena, los que usaron el ticket de esos. Del más
+    viejo al más nuevo (por id): se anulan al revés, del último al primero.
+    """
+    condiciones = []
+    if ventas_ids:
+        condiciones.append(CambioOrigen.venta_id.in_(ventas_ids))
+    if retiros_ids:
+        condiciones.append(CambioOrigen.retiro_mercaderia_id.in_(retiros_ids))
+    if not condiciones:
+        return []
+    from sqlalchemy import or_
+
+    def _confirmados_con(condicion) -> set[int]:
+        return set(db.execute(
+            select(CambioOrigen.cambio_id)
+            .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
+            .where(condicion, Cambio.estado == EstadoCambio.CONFIRMADO)
+        ).scalars())
+
+    ids = _confirmados_con(or_(*condiciones))
+    nuevos = set(ids)
+    while nuevos:
+        nuevos = _confirmados_con(CambioOrigen.cambio_previo_id.in_(nuevos)) - ids
+        ids |= nuevos
+    if not ids:
+        return []
+    return list(db.execute(
+        select(Cambio).where(Cambio.id.in_(ids))
+        .options(
+            joinedload(Cambio.items_devueltos).joinedload(CambioItemDevuelto.variante)
+            .joinedload(Variante.producto),
+            joinedload(Cambio.items_nuevos).joinedload(CambioItemNuevo.variante)
+            .joinedload(Variante.producto),
+            joinedload(Cambio.origenes),
+            joinedload(Cambio.medio_pago_diferencia),
+        )
+        .order_by(Cambio.id)
+    ).unique().scalars())
+
+
+def _arbol_del_cambio(db: Session, cambio: Cambio) -> list[Cambio]:
+    """Todos los cambios del mismo árbol: los de sus ventas o retiros raíz."""
+    ventas = [v.id for v in _ventas_raiz(db, cambio.id)]
+    retiros = []
+    pendientes, vistos = [cambio], set()
+    while pendientes:
+        actual = pendientes.pop()
+        if actual.id in vistos:
+            continue
+        vistos.add(actual.id)
+        for origen in actual.origenes:
+            if origen.retiro_mercaderia_id is not None:
+                retiros.append(origen.retiro_mercaderia_id)
+            if origen.cambio_previo is not None:
+                pendientes.append(origen.cambio_previo)
+    return cambios_del_arbol(db, ventas, retiros) or [cambio]
+
+
+def es_del_turno(cambio: Cambio, turno) -> bool:
+    """
+    Si el cambio se hizo en ese turno: el turno en que se cobró la diferencia
+    o, sin diferencia (que no tiene turno), si se hizo desde que abrió.
+    """
+    if cambio.punto_de_venta_id != turno.punto_de_venta_id:
+        return False
+    if cambio.turno_id is not None:
+        return cambio.turno_id == turno.id
+    return cambio.created_at >= turno.fecha_apertura
+
+
+def anular_cambio(
+    db: Session,
+    autor: Usuario,
+    cambio: Cambio,
+    motivo: str | None = None,
+    ip_origen: str | None = None,
+    controlar_orden: bool = True,
+) -> Cambio:
+    """
+    Deshace un cambio confirmado, como si no se hubiera hecho:
+
+    - Stock: lo que la clienta se había llevado vuelve al local, y lo que
+      había devuelto sale otra vez (vuelve a ella).
+    - Puntos: se revierten los que movió el cambio (lo devuelto y lo nuevo).
+    - Caja: la diferencia cobrada se devuelve de la caja abierta ahora en el
+      local (`caja_para_devolver`), por el mismo medio con que se cobró. El
+      turno del cobro, si ya cerró, no cambia.
+    - Lo que había devuelto vuelve a estar disponible en su ticket, y el
+      ticket del cambio deja de servir: todo eso ya mira solo los cambios
+      CONFIRMADOS.
+
+    Se anulan de a uno, del último al primero: un cambio posterior del mismo
+    árbol (otro cambio con el mismo ticket, o con el ticket de este) se
+    apoya en lo que este dejó. `controlar_orden=False` lo usa
+    `anular_venta`, que ya los recorre en orden.
+
+    Quién puede: como `anular_venta`, el Vendedor solo lo de su turno
+    abierto; la supervisora o una cuenta autorizada, cualquiera.
+    """
+    from app.models.cliente import PuntoCliente, TipoPunto
+    from app.services.ventas import caja_para_devolver, exigir_turno_abierto_si_es_vendedor
+
+    raices = _ventas_raiz(db, cambio.id)
+    bloquear_ventas(db, [v.id for v in raices])
+    db.refresh(cambio)
+    if cambio.estado != EstadoCambio.CONFIRMADO:
+        raise ReglaDeNegocio(
+            f"El cambio #{cambio.id} está {cambio.estado.value}: solo se anulan los confirmados"
+        )
+    if controlar_orden:
+        # El que se anula primero es el más nuevo del árbol.
+        ultimo = _arbol_del_cambio(db, cambio)[-1]
+        if ultimo.id != cambio.id:
+            raise ReglaDeNegocio(
+                f"Primero anulá el cambio #{ultimo.id}, que es posterior: los cambios "
+                "se anulan de a uno, del último al primero"
+            )
+    # La dependencia real, también cuando `anular_venta` recorre en orden:
+    # un cambio confirmado hecho con el ticket de este se apoya en lo que este
+    # dejó, y se anula antes. (Uno pendiente no hace falta: al confirmarse,
+    # `confirmar_cambio` ve que este se anuló y lo rechaza.)
+    dependiente = db.execute(
+        select(CambioOrigen.cambio_id)
+        .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
+        .where(CambioOrigen.cambio_previo_id == cambio.id, Cambio.estado == EstadoCambio.CONFIRMADO)
+        .limit(1)
+    ).scalar_one_or_none()
+    if dependiente is not None:
+        raise ReglaDeNegocio(
+            f"Primero anulá el cambio #{dependiente}, que se hizo con el ticket de este"
+        )
+    exigir_turno_abierto_si_es_vendedor(
+        db, autor, cambio.punto_de_venta_id, lambda turno: es_del_turno(cambio, turno),
+        f"El cambio #{cambio.id}",
+    )
+    cobrada = cambio.diferencia > 0 and cambio.medio_pago_diferencia_id is not None
+    turno = caja_para_devolver(db, cambio.punto_de_venta_id) if cobrada else None
+
+    antes = snapshot(cambio)
+    notas = f"Anulación del cambio #{cambio.id}"
+
+    # ── Stock: lo que se llevó vuelve al local ──────────────────────────────
+    conteo_nuevos: dict[int, int] = {}
+    for item in cambio.items_nuevos:
+        conteo_nuevos[item.variante_id] = conteo_nuevos.get(item.variante_id, 0) + 1
+    for variante_id, cantidad in conteo_nuevos.items():
+        servicio_stock.aplicar_movimiento(
+            db, autor, tipo=TipoMovimiento.DEVOLUCION_VENTA, variante_id=variante_id,
+            cantidad=cantidad, punto_venta_destino_id=cambio.punto_de_venta_id,
+            referencia_venta_id=None, notas=f"{notas}: vuelve lo que se llevó",
+            ip_origen=ip_origen,
+        )
+
+    # ── Stock: lo que había devuelto vuelve a la clienta ────────────────────
+    # Con `permitir_faltante`, como al confirmar: la unidad está en la mano.
+    conteo_devueltos: dict[tuple[int, int | None], int] = {}
+    for item in cambio.items_devueltos:
+        clave = (item.variante_id, item.venta_item.venta_id if item.venta_item else None)
+        conteo_devueltos[clave] = conteo_devueltos.get(clave, 0) + 1
+    for (variante_id, venta_id), cantidad in conteo_devueltos.items():
+        servicio_stock.aplicar_movimiento(
+            db, autor, tipo=TipoMovimiento.VENTA, variante_id=variante_id, cantidad=cantidad,
+            punto_venta_origen_id=cambio.punto_de_venta_id, referencia_venta_id=venta_id,
+            permitir_faltante=True, notas=f"{notas}: se lleva lo que había devuelto",
+            ip_origen=ip_origen,
+        )
+
+    # ── Puntos: el contrario de cada movimiento del cambio ──────────────────
+    # `confirmar_cambio` los escribe como "Cambio #N: …" referidos a las
+    # ventas raíz; `puntos_cliente` es de solo inserción, así que se revierten
+    # con un ajuste de signo contrario, referido a la misma venta.
+    if raices:
+        movimientos_puntos = db.execute(
+            select(PuntoCliente).where(
+                PuntoCliente.venta_id.in_([v.id for v in raices]),
+                PuntoCliente.descripcion.like(f"Cambio #{cambio.id}: %"),
+            ).order_by(PuntoCliente.id)
+        ).scalars().all()
+        for movimiento in movimientos_puntos:
+            servicio_clientes.registrar_movimiento_puntos(
+                db, autor, cliente_id=movimiento.cliente_id, tipo=TipoPunto.AJUSTE,
+                cantidad=-movimiento.cantidad, venta_id=movimiento.venta_id,
+                descripcion=f"{notas}" + (f": {motivo}" if motivo else ""),
+                ip_origen=ip_origen,
+            )
+
+    cambio.estado = EstadoCambio.ANULADO
+    cambio.usuario_anulacion_id = autor.id
+    cambio.usuario_anulacion = autor
+    cambio.fecha_anulacion = ahora_db()
+    cambio.motivo_anulacion = motivo
+    cambio.turno_anulacion_id = turno.id if turno else None
+    cambio.updated_at = ahora_db()
+    db.flush()
+
+    registrar_auditoria(
+        db,
+        usuario_id=autor.id,
+        accion="cambio.anular",
+        entidad="cambios",
+        entidad_id=cambio.id,
+        estado_anterior=antes,
+        estado_nuevo={**(snapshot(cambio) or {}), "motivo": motivo},
         ip_origen=ip_origen,
     )
     return cambio

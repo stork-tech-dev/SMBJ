@@ -214,6 +214,7 @@ def listar_ventas(
     fecha_desde: date | None = None,
     fecha_hasta: date | None = None,
     turno_id: int | None = None,
+    con_cambios_del_turno: bool = False,
     pagina: int = 1,
     tamano: int = 50,
 ) -> tuple[list[Venta], int]:
@@ -261,7 +262,26 @@ def listar_ventas(
         consulta = consulta.where(func.date(Venta.created_at) >= fecha_desde)
     if fecha_hasta is not None:
         consulta = consulta.where(func.date(Venta.created_at) <= fecha_hasta)
-    if turno_id is not None:
+    if turno_id is not None and con_cambios_del_turno:
+        # Para anular desde el celular: las cobradas en el turno y también
+        # las de antes que tuvieron un cambio en este turno (la vendedora
+        # puede anular ese cambio, que es de su turno).
+        from app.models.cambio import CambioOrigen, EstadoCambio
+
+        turno = db.get(Turno, turno_id)
+        cambio_del_turno = or_(
+            Cambio.turno_id == turno_id,
+            and_(Cambio.turno_id.is_(None), Cambio.punto_de_venta_id == turno.punto_de_venta_id,
+                 Cambio.created_at >= turno.fecha_apertura),
+        ) if turno is not None else Cambio.turno_id == turno_id
+        con_cambio = (
+            select(CambioOrigen.venta_id)
+            .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
+            .where(Cambio.estado == EstadoCambio.CONFIRMADO, cambio_del_turno,
+                   CambioOrigen.venta_id.is_not(None))
+        )
+        consulta = consulta.where(or_(Venta.turno_id == turno_id, Venta.id.in_(con_cambio)))
+    elif turno_id is not None:
         consulta = consulta.where(Venta.turno_id == turno_id)
 
     total = db.execute(select(func.count()).select_from(consulta.subquery())).scalar_one()
@@ -1421,62 +1441,39 @@ def bloquear_ventas(db: Session, ids: list[int]) -> None:
     ).scalars().all()
 
 
-def _cambios_confirmados_de(db: Session, venta: Venta) -> list:
+def caja_para_devolver(db: Session, punto_de_venta_id: int) -> Turno:
     """
-    Los cambios confirmados que usaron esta venta como ticket, con sus ítems
-    y sus tickets de origen. Por el ticket y no por lo devuelto: un cambio
-    que juntó varios tickets pudo devolver solo ítems del otro y aun así
-    referir a esta venta los puntos de lo nuevo.
+    El turno de cuya caja sale lo que se le devuelve al cliente al anular una
+    venta o un cambio: el abierto en este momento en el local, no el del
+    cobro. Un turno ya cerrado no se modifica. Sin caja abierta no hay de
+    dónde sacar la plata.
     """
-    from app.models.cambio import Cambio, CambioOrigen, EstadoCambio
-
-    return list(db.execute(
-        select(Cambio)
-        .join(CambioOrigen, CambioOrigen.cambio_id == Cambio.id)
-        .where(CambioOrigen.venta_id == venta.id, Cambio.estado == EstadoCambio.CONFIRMADO)
-        .options(
-            selectinload(Cambio.items_devueltos),
-            selectinload(Cambio.items_nuevos),
-            selectinload(Cambio.origenes),
+    if obtener_turno_activo(punto_de_venta_id, db) is None:
+        local = db.get(PuntoDeVenta, punto_de_venta_id)
+        raise ReglaDeNegocio(
+            "Para devolver la plata tiene que haber una caja abierta en "
+            f"{local.nombre if local else 'el local'}: iniciá el turno primero."
         )
-        .order_by(Cambio.id)
-    ).unique().scalars())
+    return turno_para_operar(punto_de_venta_id, db)
 
 
-def _volvio_a_cambiarse(db: Session, cambio_id: int) -> bool:
-    """Si el ticket de ese cambio ya se usó en otro cambio confirmado (cadena)."""
-    from app.models.cambio import Cambio, CambioOrigen, EstadoCambio
-
-    return db.execute(
-        select(CambioOrigen.id)
-        .join(Cambio, CambioOrigen.cambio_id == Cambio.id)
-        .where(CambioOrigen.cambio_previo_id == cambio_id, Cambio.estado == EstadoCambio.CONFIRMADO)
-        .limit(1)
-    ).first() is not None
-
-
-def _unidades_en_poder_del_cliente(venta: Venta, cambios: list) -> dict[int, int]:
+def exigir_turno_abierto_si_es_vendedor(
+    db: Session, autor: Usuario, punto_de_venta_id: int, es_del_turno, que: str,
+) -> None:
     """
-    Lo que el cliente tiene hoy de esta venta, por variante: los ítems que no
-    devolvió en ningún cambio, más lo que se llevó en esos cambios. Es lo que
-    vuelve al stock al anular. Lo devuelto en un cambio ya volvió al stock
-    en ese momento: contarlo de nuevo lo duplicaría.
-
-    No sigue cadenas: si lo que se llevó en un cambio se volvió a cambiar
-    con el ticket de ese cambio, `anular_venta` no llega hasta acá (lo
-    bloquea), así que lo llevado en estos cambios sigue en poder del cliente.
+    El alcance de anular que la tabla de permisos no puede expresar: el
+    Vendedor solo anula lo de su turno abierto de ese local. El resto de los
+    roles con el permiso (Supervisor, Cuenta Maestra, dueños) no tiene
+    límite. `es_del_turno(turno)` dice si lo que se anula es de ese turno.
     """
-    devueltos = {
-        item.venta_item_id for cambio in cambios for item in cambio.items_devueltos
-    }
-    conteo: dict[int, int] = {}
-    for item in venta.items:
-        if item.id not in devueltos:
-            conteo[item.variante_id] = conteo.get(item.variante_id, 0) + 1
-    for cambio in cambios:
-        for item in cambio.items_nuevos:
-            conteo[item.variante_id] = conteo.get(item.variante_id, 0) + 1
-    return conteo
+    if autor.rol is None or autor.rol.nombre != ROL_VENDEDOR:
+        return
+    turno = obtener_turno_activo(punto_de_venta_id, db)
+    if turno is None or not es_del_turno(turno):
+        raise ReglaDeNegocio(
+            f"{que} no es del turno abierto de este local: solo la supervisora o una "
+            "cuenta autorizada puede anularlo."
+        )
 
 
 def _puntos_netos_de(db: Session, venta: Venta) -> int:
@@ -1518,18 +1515,24 @@ def anular_venta(
 
     El permiso `venta.anular` lo tienen tanto Supervisor como Vendedor, pero
     con alcance distinto (eso no lo puede expresar la tabla de permisos):
-    Supervisor anula cualquier venta, sin límite; Vendedor solo las del
-    turno abierto actual de ese local — ni de un turno anterior, ni de un
-    local sin turno abierto.
+    Supervisor (o una cuenta autorizada) anula cualquier venta; Vendedor solo
+    la de su turno abierto, y con todos sus cambios también de ese turno.
 
-    Si la venta ya tuvo cambios, vuelve al stock lo que el cliente tiene en
-    su poder (`_unidades_en_poder_del_cliente`): lo que no cambió y lo que se
-    llevó en el cambio, no lo que ya devolvió. Los puntos se sacan por el
-    neto de la venta, que el cambio ya ajustó. Una venta que se juntó con
-    otro ticket en un cambio no se anula: lo nuevo se pagó también con ese
-    otro ticket y no hay forma de partirlo. Tampoco una cuyo cambio ya se
-    volvió a cambiar con el ticket de ese cambio (cadena).
+    Es la venta COMPLETA: si tuvo cambios, primero se anulan todos, del
+    último al primero (`servicio_cambios.anular_cambio`), y después la venta.
+    Así el stock queda como antes de la venta y la caja devuelve todo lo
+    cobrado: la venta y las diferencias de los cambios. Para deshacer solo el
+    último cambio está `anular_cambio`.
+
+    Lo que se devuelve sale de la caja abierta ahora en el local
+    (`caja_para_devolver`, `turno_anulacion_id`), por el mismo medio con que
+    se cobró: el turno del cobro, si ya cerró, no cambia.
+
+    Una venta cuyo cambio juntó otro ticket no se anula completa: ese cambio
+    se pagó también con el otro ticket. Se anula primero ese cambio solo.
     """
+    from app.services import cambios as servicio_cambios
+
     bloquear_ventas(db, [venta.id])
     if venta.estado == EstadoVenta.ANULADA:
         raise ReglaDeNegocio(f"La venta {venta.numero} ya está anulada")
@@ -1539,39 +1542,37 @@ def anular_venta(
             "confirmadas"
         )
 
-    if autor.rol is not None and autor.rol.nombre == ROL_VENDEDOR:
-        turno_activo = obtener_turno_activo(venta.punto_de_venta_id, db)
-        if turno_activo is None or venta.turno_id != turno_activo.id:
-            raise ReglaDeNegocio(
-                f"La venta {venta.numero} no pertenece al turno abierto de este "
-                "local: un Vendedor solo puede anular ventas del turno activo."
-            )
-
-    cambios = _cambios_confirmados_de(db, venta)
+    cambios = servicio_cambios.cambios_del_arbol(db, [venta.id])
     for cambio in cambios:
         if len(cambio.origenes) > 1:
             raise ReglaDeNegocio(
-                f"La venta {venta.numero} se juntó con otro ticket en el cambio "
-                f"#{cambio.id}: no se puede anular, porque lo que se llevó el "
-                "cliente se pagó también con ese otro ticket"
+                f"El cambio #{cambio.id} de la venta {venta.numero} juntó otro ticket: "
+                "lo que se llevó el cliente se pagó también con ese otro ticket. "
+                f"Primero anulá el cambio #{cambio.id} solo."
             )
-        if _volvio_a_cambiarse(db, cambio.id):
-            raise ReglaDeNegocio(
-                f"Lo que el cliente se llevó en el cambio #{cambio.id} ya se volvió a "
-                f"cambiar con el ticket de ese cambio: la venta {venta.numero} no se "
-                "puede anular"
-            )
+
+    exigir_turno_abierto_si_es_vendedor(
+        db, autor, venta.punto_de_venta_id,
+        lambda turno: venta.turno_id == turno.id
+        and all(servicio_cambios.es_del_turno(c, turno) for c in cambios),
+        f"La venta {venta.numero}" + (" o alguno de sus cambios" if cambios else ""),
+    )
+    turno = caja_para_devolver(db, venta.punto_de_venta_id) if venta.pagos else None
+
+    # ---- Cambios: del último al primero ---------------------------------
+    for cambio in reversed(cambios):
+        servicio_cambios.anular_cambio(
+            db, autor, cambio,
+            motivo=f"Anulación de la venta {venta.numero}" + (f": {motivo}" if motivo else ""),
+            ip_origen=ip_origen, controlar_orden=False,
+        )
 
     antes = snapshot(venta)
 
     # ---- Stock de vuelta al local ---------------------------------------
-    # Lo que el cliente tiene hoy, no lo que compró: lo devuelto en un cambio
-    # ya volvió al stock con ese cambio.
+    # Anulados los cambios, el cliente tiene otra vez lo que compró.
     notas = f"Anulación de la venta {venta.numero}"
-    if cambios:
-        numeros = ", ".join(f"#{c.id}" for c in cambios)
-        notas += f" (incluye lo que se llevó en el cambio {numeros})"
-    for variante_id, cantidad in _unidades_en_poder_del_cliente(venta, cambios).items():
+    for variante_id, cantidad in _unidades_por_variante(venta).items():
         servicio_stock.aplicar_movimiento(
             db,
             autor,
@@ -1620,6 +1621,7 @@ def anular_venta(
     venta.usuario_anulacion_id = autor.id
     venta.usuario_anulacion = autor
     venta.fecha_anulacion = ahora_db()
+    venta.turno_anulacion_id = turno.id if turno else None
     venta.updated_at = ahora_db()
     db.flush()
 
@@ -1634,6 +1636,48 @@ def anular_venta(
         ip_origen=ip_origen,
     )
     return venta
+
+
+def opciones_de_anulacion(db: Session, venta: Venta) -> dict:
+    """
+    Lo que la pantalla necesita para preguntar, antes de anular, "¿anular el
+    último cambio o la venta completa?": cuántos cambios tiene la venta, cuál
+    es el último (el único que se puede anular solo) y cuánto sale de la caja
+    en cada caso. Lo pagado con seña no sale de la caja: vuelve a la seña.
+
+    `bloqueo` dice por qué no se puede anular completa (un cambio que juntó
+    otro ticket); el último cambio sí se puede anular igual.
+    """
+    from app.services import cambios as servicio_cambios
+
+    cambios = servicio_cambios.cambios_del_arbol(db, [venta.id])
+    ultimo = cambios[-1] if cambios else None
+
+    def _cobrada(c) -> Decimal:
+        return Decimal(c.diferencia) if c.diferencia > 0 and c.medio_pago_diferencia_id else Decimal("0")
+
+    bloqueo = next((
+        f"El cambio #{c.id} juntó otro ticket: primero anulá ese cambio solo"
+        for c in cambios if len(c.origenes) > 1
+    ), None)
+    return {
+        "venta_id": venta.id,
+        "numero": venta.numero,
+        "cambios": len(cambios),
+        "devolver_venta": sum(
+            (Decimal(p.monto_total) for p in venta.pagos if p.sena_id is None), Decimal("0")
+        ),
+        "devolver_cambios": sum((_cobrada(c) for c in cambios), Decimal("0")),
+        "bloqueo": bloqueo,
+        "ultimo_cambio": None if ultimo is None else {
+            "id": ultimo.id,
+            "fecha": ultimo.created_at,
+            "diferencia": _cobrada(ultimo),
+            "medio_de_pago": ultimo.medio_pago_diferencia.nombre if _cobrada(ultimo) else None,
+            "devueltos": [servicio_cambios.producto_de(i.variante) for i in ultimo.items_devueltos],
+            "nuevos": [servicio_cambios.producto_de(i.variante) for i in ultimo.items_nuevos],
+        },
+    }
 
 
 def descartar_venta(

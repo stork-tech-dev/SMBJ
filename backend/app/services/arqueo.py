@@ -50,27 +50,75 @@ from app.models.venta import EstadoVenta, Venta, VentaPago
 from app.services.roles import NoEncontrado, ReglaDeNegocio
 
 
+def _entro_y_salio(turno_id: int, turno_cobro, turno_anulacion, anulada):
+    """
+    Lo que cuenta cada turno de algo cobrado (una venta o la diferencia de un
+    cambio) que pudo anularse, como dos condiciones SQL:
+
+    - `entro`: lo cobrado en este turno que sigue en la caja de este turno.
+      Lo vigente, y lo anulado en OTRO turno: esa plata entró acá, y la
+      devolución salió de la caja que estaba abierta al anular. Así un turno
+      ya cerrado no cambia.
+    - `salio`: lo anulado en este turno pero cobrado en otro: la devolución
+      sale de esta caja.
+
+    Anulado en el mismo turno del cobro: ni entra ni sale (da 0, como antes).
+
+    Una sola regla para el arqueo y para Movimientos de caja, de ventas y de
+    cambios.
+    """
+    from sqlalchemy import and_, or_
+
+    entro = and_(
+        turno_cobro == turno_id,
+        or_(~anulada, and_(turno_anulacion.is_not(None), turno_anulacion != turno_id)),
+    )
+    salio = and_(anulada, turno_anulacion == turno_id, turno_cobro != turno_id)
+    return entro, salio
+
+
+def condiciones_venta(turno_id: int):
+    """`(entro, salio)` de los pagos de ventas en el turno (ver arriba)."""
+    return _entro_y_salio(
+        turno_id, Venta.turno_id, Venta.turno_anulacion_id, Venta.estado == EstadoVenta.ANULADA,
+    )
+
+
+def condiciones_cambio(turno_id: int):
+    """`(entro, salio)` de las diferencias cobradas en cambios (ver arriba)."""
+    from app.models.cambio import Cambio, EstadoCambio
+
+    entro, salio = _entro_y_salio(
+        turno_id, Cambio.turno_id, Cambio.turno_anulacion_id, Cambio.estado == EstadoCambio.ANULADO,
+    )
+    cobrada = Cambio.estado.in_([EstadoCambio.CONFIRMADO, EstadoCambio.ANULADO]) & (
+        Cambio.diferencia > 0
+    ) & Cambio.medio_pago_diferencia_id.is_not(None)
+    return entro & cobrada, salio & cobrada
+
+
 def _pagos_del_turno(turno: Turno, db: Session) -> dict[int, Decimal]:
     """
-    Suma los pagos de ventas confirmadas del turno por medio_de_pago_id.
+    Suma los pagos de ventas del turno por medio_de_pago_id, menos lo
+    devuelto en este turno por ventas cobradas en otro.
     Retorna {medio_de_pago_id: monto_total}.
 
     Por `Venta.turno_id` (el turno del cobro) y no por la franja horaria de
     `created_at`: un carrito abierto antes del cierre y cobrado después es
-    plata del turno nuevo.
+    plata del turno nuevo. La devolución de una anulación sale por el mismo
+    medio con que se cobró (`condiciones_venta`).
     """
-    stmt = (
-        select(VentaPago.medio_de_pago_id, func.sum(VentaPago.monto_total))
-        .join(Venta, Venta.id == VentaPago.venta_id)
-        .where(
-            Venta.turno_id == turno.id,
-            Venta.estado == EstadoVenta.CONFIRMADA,
-        )
-        .group_by(VentaPago.medio_de_pago_id)
-    )
-
-    rows = db.execute(stmt).all()
-    return {row[0]: row[1] or Decimal("0") for row in rows}
+    entro, salio = condiciones_venta(turno.id)
+    pagos: dict[int, Decimal] = {}
+    for condicion, signo in ((entro, 1), (salio, -1)):
+        for medio_id, monto in db.execute(
+            select(VentaPago.medio_de_pago_id, func.sum(VentaPago.monto_total))
+            .join(Venta, Venta.id == VentaPago.venta_id)
+            .where(Venta.estado.in_([EstadoVenta.CONFIRMADA, EstadoVenta.ANULADA]), condicion)
+            .group_by(VentaPago.medio_de_pago_id)
+        ).all():
+            pagos[medio_id] = pagos.get(medio_id, Decimal("0")) + signo * (monto or Decimal("0"))
+    return pagos
 
 
 def _retiros_efectivo_del_turno(turno_id: int, db: Session) -> Decimal:
@@ -113,23 +161,23 @@ def _senas_del_turno(turno_id: int, db: Session) -> dict[int, Decimal]:
 
 def _diferencias_cambio_del_turno(turno_id: int, db: Session) -> dict[int, Decimal]:
     """
-    Diferencias cobradas en cambios confirmados del turno, por medio de pago:
+    Diferencias cobradas en cambios del turno, por medio de pago, menos las
+    devueltas en este turno por cambios anulados que se cobraron en otro:
     {medio_de_pago_id: monto}. La diferencia a favor del cliente no está: no
     se devuelve en dinero, así que no tiene turno ni mueve la caja.
     """
-    from app.models.cambio import Cambio, EstadoCambio
+    from app.models.cambio import Cambio
 
-    filas = db.execute(
-        select(Cambio.medio_pago_diferencia_id, func.sum(Cambio.diferencia))
-        .where(
-            Cambio.turno_id == turno_id,
-            Cambio.estado == EstadoCambio.CONFIRMADO,
-            Cambio.diferencia > 0,
-            Cambio.medio_pago_diferencia_id.is_not(None),
-        )
-        .group_by(Cambio.medio_pago_diferencia_id)
-    ).all()
-    return {medio_id: monto or Decimal("0") for medio_id, monto in filas}
+    entro, salio = condiciones_cambio(turno_id)
+    diferencias: dict[int, Decimal] = {}
+    for condicion, signo in ((entro, 1), (salio, -1)):
+        for medio_id, monto in db.execute(
+            select(Cambio.medio_pago_diferencia_id, func.sum(Cambio.diferencia))
+            .where(condicion)
+            .group_by(Cambio.medio_pago_diferencia_id)
+        ).all():
+            diferencias[medio_id] = diferencias.get(medio_id, Decimal("0")) + signo * (monto or Decimal("0"))
+    return diferencias
 
 
 def _novedades_del_turno(turno_id: int, db: Session) -> Decimal:

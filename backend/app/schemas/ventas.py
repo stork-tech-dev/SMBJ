@@ -253,6 +253,42 @@ class VentaAnular(BaseModel):
     motivo: str | None = None
 
 
+class ProductoDeCambio(BaseModel):
+    variante_id: int
+    descripcion: str
+    codigo: str
+    foto_url: str | None
+
+
+class UltimoCambio(BaseModel):
+    """El cambio que se puede anular solo: el más nuevo de la venta."""
+
+    id: int
+    fecha: datetime
+    # La diferencia cobrada, que se devuelve. 0 si no cobró (o quedó a favor).
+    diferencia: Decimal
+    medio_de_pago: str | None
+    # Lo que había devuelto (vuelve a la clienta) y lo que se llevó (vuelve al stock).
+    devueltos: list[ProductoDeCambio]
+    nuevos: list[ProductoDeCambio]
+
+
+class OpcionesAnulacion(BaseModel):
+    """Para preguntar, antes de anular, si se anula el último cambio o la venta completa."""
+
+    venta_id: int
+    numero: str
+    # Cambios confirmados de la venta (con su cadena). 0: se anula como siempre.
+    cambios: int
+    # Lo que sale de la caja: los pagos de la venta (sin lo pagado con seña,
+    # que vuelve a la seña) y las diferencias cobradas en sus cambios.
+    devolver_venta: Decimal
+    devolver_cambios: Decimal
+    # Por qué no se puede anular completa; el último cambio sí se puede anular.
+    bloqueo: str | None
+    ultimo_cambio: UltimoCambio | None
+
+
 class IdNombre(BaseModel):
     """Una referencia con su nombre: el motivo de un descuento, un medio de pago."""
 

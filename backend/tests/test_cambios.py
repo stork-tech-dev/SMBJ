@@ -692,7 +692,7 @@ def test_no_se_anula_una_venta_que_se_junto_con_otro_ticket_en_un_cambio(
     db.flush()
 
     for venta in (t1, t2):
-        with pytest.raises(ReglaDeNegocio, match="se juntó con otro ticket"):
+        with pytest.raises(ReglaDeNegocio, match="juntó otro ticket"):
             servicio_ventas.anular_venta(db, autor, venta)
 
 
@@ -713,7 +713,7 @@ def test_no_se_anula_un_ticket_juntado_aunque_no_se_haya_devuelto_nada_de_el(
     servicio_cambios.confirmar_cambio(db, autor, cambio)
     db.flush()
 
-    with pytest.raises(ReglaDeNegocio, match="se juntó con otro ticket"):
+    with pytest.raises(ReglaDeNegocio, match="juntó otro ticket"):
         servicio_ventas.anular_venta(db, autor, t1)
 
 

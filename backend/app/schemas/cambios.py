@@ -141,6 +141,10 @@ class OrigenCambioResponse(BaseModel):
     codigo: str | None
 
 
+class AnularCambioRequest(BaseModel):
+    motivo: str | None = None
+
+
 class CambioResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

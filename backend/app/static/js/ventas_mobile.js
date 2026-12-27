@@ -1122,7 +1122,8 @@ function anularVenta(puntoDeVentaId) {
 
         pesos: (v) => window.pesos(v),
 
-        anulacion: { abierta: false, enviando: false, venta: null, motivo: '', entendido: false },
+        anulacion: { abierta: false, enviando: false, venta: null, motivo: '', entendido: false,
+                     opciones: null, que: 'venta' },
 
         async cargar() {
             this.cargando = true;
@@ -1146,6 +1147,9 @@ function anularVenta(puntoDeVentaId) {
                         // Las cobradas en este turno, aunque el carrito se
                         // haya abierto en el anterior.
                         turno_id: this.turno.id,
+                        // Y las de antes con un cambio en este turno: ese
+                        // cambio es de la vendedora y lo puede anular.
+                        con_cambios_del_turno: true,
                         pagina,
                         tamano: 200,
                     });
@@ -1161,19 +1165,24 @@ function anularVenta(puntoDeVentaId) {
             }
         },
 
-        pedirAnulacion(v) {
-            this.anulacion = { abierta: true, enviando: false, venta: v, motivo: '', entendido: false };
+        /* Con cambios, el aviso pregunta si se anula el último cambio o la
+           venta completa (`window.cargarOpcionesAnulacion`, app.js). */
+        async pedirAnulacion(v) {
+            this.anulacion = window.nuevaAnulacion(v);
+            try {
+                await window.cargarOpcionesAnulacion(this.anulacion);
+            } catch (e) {
+                this.anulacion.abierta = false;
+                window.toast(e.message, 'error');
+            }
         },
 
         async anular() {
             this.anulacion.enviando = true;
             try {
-                await pedir(`${API_VENTAS}/${this.anulacion.venta.id}/anular`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ motivo: this.anulacion.motivo || null }),
-                });
+                const mensaje = await window.ejecutarAnulacion(this.anulacion);
                 this.anulacion.abierta = false;
-                window.toast('Venta anulada: stock y puntos revertidos', 'exito');
+                window.toast(mensaje, 'exito');
                 this.cargar();
             } catch (e) {
                 window.toast(e.message, 'error');

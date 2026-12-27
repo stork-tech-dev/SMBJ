@@ -217,6 +217,12 @@ class Venta(Base):
         BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=True
     )
     fecha_anulacion: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    # El turno de cuya caja salió la devolución: el abierto al anular. Lo
+    # cobrado queda en el turno del cobro (`turno_id`) y la devolución resta
+    # en este, así un turno ya cerrado no cambia. Mismo turno: suma y resta 0.
+    turno_anulacion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("turnos.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     dispositivo_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("dispositivos.id", ondelete="RESTRICT"), nullable=False, index=True
     )

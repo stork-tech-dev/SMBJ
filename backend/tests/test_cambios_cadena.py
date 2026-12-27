@@ -148,18 +148,24 @@ def test_anulada_la_venta_el_ticket_del_cambio_ya_no_sirve(db, autor, local, hac
     servicio_ventas.anular_venta(db, autor, venta)
     db.flush()
 
-    with pytest.raises(ReglaDeNegocio, match="fue anulada"):
+    # Anular la venta anula también su cambio: su ticket ya no sirve.
+    with pytest.raises(ReglaDeNegocio, match="se anuló"):
         servicio_cambios.items_del_ticket(db, primero.codigo_cambio_nuevo)
 
 
-def test_no_se_anula_una_venta_cuyo_cambio_se_volvio_a_cambiar(db, autor, local, hacer_venta, productos):
+def test_anular_la_venta_anula_toda_la_cadena_de_cambios(db, autor, local, hacer_venta, productos):
+    """La venta completa: se anulan sus cambios, también los de la cadena, del último al primero."""
+    from app.models.cambio import EstadoCambio
+
     collar, pulsera = productos
     venta = hacer_venta("Anillo", "1000")
     primero = _cambiar(db, autor, local, venta.codigo_cambio, collar)
-    _cambiar(db, autor, local, primero.codigo_cambio_nuevo, pulsera)
+    segundo = _cambiar(db, autor, local, primero.codigo_cambio_nuevo, pulsera)
 
-    with pytest.raises(ReglaDeNegocio, match="ya se volvió a cambiar"):
-        servicio_ventas.anular_venta(db, autor, venta)
+    servicio_ventas.anular_venta(db, autor, venta)
+    db.flush()
+    assert (primero.estado, segundo.estado) == (EstadoCambio.ANULADO, EstadoCambio.ANULADO)
+    assert segundo.fecha_anulacion <= primero.fecha_anulacion
 
 
 def test_los_puntos_de_la_cadena_quedan_en_la_venta_raiz(db, autor, local, hacer_venta, crear_variante, con_stock):

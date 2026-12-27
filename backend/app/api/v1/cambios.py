@@ -8,6 +8,7 @@ Flujo:
   4. GET  /cambios/{id}/diferencia           → calcular diferencia actual
   5. POST /cambios/{id}/confirmar            → confirmar (mueve stock, genera código)
   6. PATCH /cambios/{id}/cancelar            → cancelar sin efecto en stock
+  7. POST /cambios/{id}/anular               → deshacer un cambio confirmado
 
 Permisos: cualquier vendedor con acceso a VENTAS puede crear y confirmar
 cambios. Cancelar también.
@@ -22,12 +23,13 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.device_deps import get_current_device
 from app.core.device_scope import DeviceScope, get_device_scope, local_de_la_operacion
-from app.core.permisos import Modulo, requiere_permiso
+from app.core.permisos import Modulo, Recurso, requiere_permiso
 from app.core.utils import ahora_db, ip_de_request
 from app.models.cambio import Cambio, CambioItemDevuelto, CambioItemNuevo
 from app.models.venta import Venta
 from app.schemas.cambios import (
     AgregarOrigenRequest,
+    AnularCambioRequest,
     BuscarVentaCambioRequest,
     CambioResponse,
     ConfirmarCambioRequest,
@@ -577,6 +579,40 @@ def cancelar(
     try:
         cambio = servicio.cancelar_cambio(
             db, autor, cambio, ip_origen=ip_de_request(request)
+        )
+    except ReglaDeNegocio as exc:
+        db.rollback()
+        raise _409(exc) from exc
+
+    db.commit()
+    db.refresh(cambio)
+    return _respuesta_cambio(cambio)
+
+
+@router.post(
+    "/{cambio_id}/anular",
+    response_model=CambioResponse,
+    summary="Anular un cambio confirmado",
+)
+def anular(
+    cambio_id: int,
+    datos: AnularCambioRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR, movil=True)),
+):
+    """
+    Deshace el último cambio de una venta: lo que la clienta se llevó vuelve
+    al stock, lo que había devuelto sale otra vez, los puntos se revierten y
+    la caja abierta devuelve la diferencia cobrada. Se anulan de a uno, del
+    último al primero. Mismo permiso y alcance que anular una venta: la
+    vendedora, solo lo de su turno abierto.
+    """
+    cambio = _obtener(db, cambio_id, scope)
+    try:
+        cambio = servicio.anular_cambio(
+            db, autor, cambio, datos.motivo, ip_origen=ip_de_request(request)
         )
     except ReglaDeNegocio as exc:
         db.rollback()

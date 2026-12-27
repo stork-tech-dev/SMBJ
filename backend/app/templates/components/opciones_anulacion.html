@@ -1,0 +1,86 @@
+{# ===========================================================================
+   Macro: el cuerpo del aviso de anular una venta, compartido por el celular
+   y la PC. Lo que cambia entre las dos es solo el marco (bottom-sheet o
+   modal), el motivo y los botones.
+
+   Si la venta tuvo cambios pregunta "¿Anular el último cambio o la venta
+   completa?" y dice, en cada caso, qué vuelve al stock y cuánto sale de la
+   caja abierta. Sin cambios, es la anulación de siempre.
+
+   Usa el estado `anulacion` que arman `window.nuevaAnulacion` y
+   `window.cargarOpcionesAnulacion` (app.js):
+     anulacion.opciones  → GET /api/v1/ventas/{id}/anulacion
+     anulacion.que       → 'cambio' | 'venta'
+
+   Uso:
+     {% from "components/opciones_anulacion.html" import opciones_anulacion %}
+     {{ opciones_anulacion() }}
+   =========================================================================== #}
+
+{% macro opciones_anulacion() %}
+<p x-show="!anulacion.opciones" class="text-sm text-texto-disabled">Cargando…</p>
+
+<template x-if="anulacion.opciones">
+    <div class="grid gap-4">
+        {# Sin cambios: la de siempre #}
+        <p x-show="!anulacion.opciones.cambios" class="text-base text-texto-muted">
+            Se devuelve el stock al local, se le sacan los puntos al cliente y se repone el
+            saldo de las señas usadas. La venta no se borra: queda registrada como anulada.
+        </p>
+
+        {# Con cambios: ¿el último cambio o la venta completa? #}
+        <fieldset x-show="anulacion.opciones.cambios" class="grid gap-3">
+            <legend class="text-base font-semibold text-texto"
+                    x-text="`Esta venta tuvo ${anulacion.opciones.cambios} cambio${anulacion.opciones.cambios > 1 ? 's' : ''}. ¿Anular el último cambio o la venta completa?`"></legend>
+
+            <label class="flex items-start gap-3 rounded-input border p-3 cursor-pointer min-h-toque"
+                   :class="anulacion.que === 'cambio' ? 'border-primary bg-primary/5' : 'border-borde'">
+                <input type="radio" value="cambio" x-model="anulacion.que" class="mt-1">
+                <span class="min-w-0 text-sm text-texto">
+                    <strong class="block text-base"
+                            x-text="`Anular el último cambio (#${anulacion.opciones.ultimo_cambio?.id})`"></strong>
+                    <span class="block text-texto-muted">
+                        Vuelve al stock:
+                        <span x-text="(anulacion.opciones.ultimo_cambio?.nuevos || []).map((p) => p.descripcion).join(', ')"></span>.
+                        La clienta se lleva otra vez:
+                        <span x-text="(anulacion.opciones.ultimo_cambio?.devueltos || []).map((p) => p.descripcion).join(', ')"></span>.
+                    </span>
+                    <span class="block text-texto-muted" x-show="anulacion.opciones.cambios > 1">
+                        Los cambios se anulan de a uno, del último al primero.
+                    </span>
+                </span>
+            </label>
+
+            <label class="flex items-start gap-3 rounded-input border p-3 min-h-toque"
+                   :class="[anulacion.que === 'venta' ? 'border-primary bg-primary/5' : 'border-borde',
+                            anulacion.opciones.bloqueo ? 'opacity-60' : 'cursor-pointer']">
+                <input type="radio" value="venta" x-model="anulacion.que" class="mt-1"
+                       :disabled="!!anulacion.opciones.bloqueo">
+                <span class="min-w-0 text-sm text-texto">
+                    <strong class="block text-base">Anular la venta completa</strong>
+                    <span class="block text-texto-muted"
+                          x-text="`Deshace la venta y sus ${anulacion.opciones.cambios} cambio${anulacion.opciones.cambios > 1 ? 's' : ''}: el stock queda como antes de la venta.`"></span>
+                    <span x-show="anulacion.opciones.bloqueo" class="block text-danger"
+                          x-text="anulacion.opciones.bloqueo"></span>
+                </span>
+            </label>
+        </fieldset>
+
+        {# Cuánto sale de la caja #}
+        <p class="rounded-input bg-danger/10 border border-danger/30 px-4 py-3 text-sm text-texto"
+           x-show="window.montoAnulacion(anulacion) > 0">
+            ⚠ Se descuentan <strong x-text="pesos(window.montoAnulacion(anulacion))"></strong>
+            de la caja abierta, por el mismo medio con que se cobraron: es lo que se le
+            devuelve a la clienta. Un turno ya cerrado no cambia.
+        </p>
+
+        <label class="flex items-start gap-3 cursor-pointer select-none">
+            <input type="checkbox" x-model="anulacion.entendido"
+                   class="mt-0.5 h-4 w-4 rounded border-borde text-primary">
+            <span class="text-sm text-texto-muted">
+                Entendido: lo anulado no se puede deshacer.
+            </span>
+        </label>
+    </div>
+</template>
+{% endmacro %}

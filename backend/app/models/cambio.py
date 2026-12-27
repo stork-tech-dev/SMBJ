@@ -61,6 +61,9 @@ class EstadoCambio(str, enum.Enum):
     PENDIENTE = "pendiente"
     CONFIRMADO = "confirmado"
     CANCELADO = "cancelado"
+    # Confirmado y después deshecho: volvió el stock, los puntos y la
+    # diferencia cobrada (`anular_cambio`). La fila queda, como la venta anulada.
+    ANULADO = "anulado"
 
 
 class TipoPromo(str, enum.Enum):
@@ -151,6 +154,18 @@ class Cambio(Base):
         index=True,
     )
 
+    # La anulación: quién, cuándo, por qué y el turno de cuya caja salió la
+    # devolución de la diferencia (el abierto al anular, no el del cobro: un
+    # turno cerrado no se modifica). NULL mientras no se anule.
+    usuario_anulacion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=True
+    )
+    fecha_anulacion: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    motivo_anulacion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    turno_anulacion_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("turnos.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
     # Código generado para los productos nuevos que se lleva el cliente
     codigo_cambio_nuevo: Mapped[str | None] = mapped_column(
         String(8), nullable=True, unique=True
@@ -181,13 +196,14 @@ class Cambio(Base):
         foreign_keys=[usuario_confirmacion_id]
     )
     autorizador: Mapped["Usuario | None"] = relationship(foreign_keys=[autorizador_id])
+    usuario_anulacion: Mapped["Usuario | None"] = relationship(foreign_keys=[usuario_anulacion_id])
     medio_pago_diferencia: Mapped["MedioDePago | None"] = relationship(
         foreign_keys=[medio_pago_diferencia_id]
     )
     plan_cuotas_diferencia: Mapped["PlanCuotas | None"] = relationship(
         foreign_keys=[plan_cuotas_diferencia_id]
     )
-    turno: Mapped["Turno | None"] = relationship()
+    turno: Mapped["Turno | None"] = relationship(foreign_keys=[turno_id])
 
     items_devueltos: Mapped[list["CambioItemDevuelto"]] = relationship(
         back_populates="cambio", cascade="all, delete-orphan"

@@ -17,7 +17,7 @@ o el Excel.
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.core.utils import ahora_db
@@ -303,24 +303,28 @@ def _movimiento(timestamp: datetime, tipo: str, detalle: str, medio: str | None,
 def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
     """
     Un movimiento por pago de venta confirmada o anulada del turno. Mismo
-    criterio que el arqueo (`arqueo._pagos_del_turno`): las ventas cobradas
-    en este turno (`Venta.turno_id`).
+    criterio que el arqueo (`arqueo.condiciones_venta`): las ventas cobradas
+    en este turno (`Venta.turno_id`) y las devoluciones de las anuladas en
+    este turno.
 
-    Las anuladas aparecen, pero sin sumar: la anulación no borra la venta, y
-    si desapareciera de la lista nadie podría ver en la caja que existió y
-    se anuló. El arqueo tampoco la cuenta, así que los totales cuadran igual.
+    - Anulada en el mismo turno del cobro: aparece, pero sin sumar. La
+      anulación no borra la venta, y si desapareciera de la lista nadie
+      podría ver en la caja que existió y se anuló.
+    - Anulada en otro turno: en el del cobro suma, porque esa plata entró
+      ahí; en el de la anulación sale como devolución, por el mismo medio.
     """
     # Por el turno en que se cobró (`Venta.turno_id`), no por la hora en que
     # se abrió el carrito: es el mismo criterio que el arqueo.
     condicion = and_(
-        Venta.turno_id == turno.id,
+        or_(Venta.turno_id == turno.id, Venta.turno_anulacion_id == turno.id),
         Venta.estado.in_([EstadoVenta.CONFIRMADA, EstadoVenta.ANULADA]),
     )
     anulador = aliased(Usuario)
     filas = db.execute(
         select(Venta.id, Venta.created_at, Venta.numero, Venta.estado, MedioDePago.nombre,
                VentaPago.monto_total, VentaPago.sena_id, Cliente, Usuario.nombre,
-               anulador.nombre)
+               anulador.nombre, Venta.turno_id, Venta.turno_anulacion_id,
+               Venta.fecha_anulacion)
         .join(VentaPago, VentaPago.venta_id == Venta.id)
         .join(Usuario, Usuario.id == Venta.usuario_id)
         .outerjoin(anulador, anulador.id == Venta.usuario_anulacion_id)
@@ -333,7 +337,33 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
 
     movimientos = []
     for (venta_id, creada, numero, estado, medio, monto, sena_id, cliente, vendedor,
-         anulo) in filas:
+         anulo, turno_cobro, turno_anulacion, anulada_el) in filas:
+        con_sena = f" (seña de {cliente.nombre_completo})" if sena_id is not None else ""
+        anulada_en_otro = (
+            estado == EstadoVenta.ANULADA and turno_anulacion is not None
+            and turno_anulacion != turno_cobro
+        )
+        if anulada_en_otro and turno_cobro != turno.id:
+            # La devolución: sale de esta caja por el mismo medio del cobro.
+            # La parte pagada con seña vuelve al saldo de la seña, no a la caja.
+            detalle = f"Devolución de la venta {numero}{con_sena}" + (f" — anulada por {anulo}" if anulo else "")
+            movimientos.append(_movimiento(
+                anulada_el or creada, "venta", detalle, medio,
+                egreso=CERO if sena_id is not None else monto,
+                informativo=monto if sena_id is not None else CERO,
+                venta_id=venta_id, anulada=True, vendedor=anulo, anulada_por=anulo,
+            ))
+            continue
+        if anulada_en_otro:
+            # Se cobró acá y se anuló en otro turno: acá entró la plata.
+            detalle = f"Venta {numero}{con_sena} — anulada después, en otro turno"
+            movimientos.append(_movimiento(
+                creada, "venta", detalle, medio,
+                ingreso=CERO if sena_id is not None else monto,
+                informativo=monto if sena_id is not None else CERO,
+                venta_id=venta_id, vendedor=vendedor, anulada_por=anulo,
+            ))
+            continue
         if estado == EstadoVenta.ANULADA:
             detalle = f"Venta {numero}" + (
                 f" (seña de {cliente.nombre_completo})" if sena_id is not None else ""
@@ -355,6 +385,64 @@ def _ventas_del_turno(db: Session, turno: Turno) -> list[dict]:
             movimientos.append(_movimiento(
                 creada, "venta", f"Venta {numero} (seña de {cliente.nombre_completo})", medio,
                 informativo=monto, venta_id=venta_id, vendedor=vendedor,
+            ))
+    return movimientos
+
+
+def _cambios_del_turno(db: Session, turno: Turno) -> list[dict]:
+    """
+    Las diferencias cobradas en cambios, con el mismo criterio que el arqueo
+    (`arqueo.condiciones_cambio`): lo cobrado en este turno, y la devolución
+    de los cambios cobrados en otro turno y anulados en este. Un cambio
+    anulado en el mismo turno del cobro aparece sin sumar, como una venta.
+
+    La hora del cobro es la de la confirmación (`updated_at`, que el cambio
+    confirmado no vuelve a tocar salvo al anularse), y la de la devolución,
+    `fecha_anulacion`.
+    """
+    entro, salio = servicio_arqueo.condiciones_cambio(turno.id)
+    anulado_aca = and_(
+        Cambio.estado == EstadoCambio.ANULADO, Cambio.turno_id == turno.id,
+        Cambio.turno_anulacion_id == turno.id, Cambio.diferencia > 0,
+        Cambio.medio_pago_diferencia_id.is_not(None),
+    )
+    cambios = db.execute(
+        select(Cambio).options(
+            joinedload(Cambio.medio_pago_diferencia),
+            joinedload(Cambio.usuario),
+            joinedload(Cambio.usuario_confirmacion),
+            joinedload(Cambio.usuario_anulacion),
+        )
+        .where(or_(entro, salio, anulado_aca))
+    ).unique().scalars()
+
+    movimientos = []
+    for cambio in cambios:
+        medio = cambio.medio_pago_diferencia.nombre
+        # Quien la cobró: el que confirmó el cambio (los de antes de la
+        # 0064 sin auditoría, el que lo empezó).
+        cobro = (cambio.usuario_confirmacion or cambio.usuario).nombre
+        anulo = cambio.usuario_anulacion.nombre if cambio.usuario_anulacion else None
+        anulado = cambio.estado == EstadoCambio.ANULADO
+        if anulado and cambio.turno_id != turno.id:
+            movimientos.append(_movimiento(
+                cambio.fecha_anulacion or cambio.updated_at, "cambio",
+                f"Devolución del cambio #{cambio.id}" + (f" — anulado por {anulo}" if anulo else ""),
+                medio, egreso=cambio.diferencia, anulada=True, vendedor=anulo, anulada_por=anulo,
+            ))
+        elif anulado and cambio.turno_anulacion_id == turno.id:
+            movimientos.append(_movimiento(
+                cambio.created_at, "cambio",
+                f"Cambio #{cambio.id} — diferencia — anulado" + (f" por {anulo}" if anulo else ""),
+                medio, informativo=cambio.diferencia, anulada=True, vendedor=cobro, anulada_por=anulo,
+            ))
+        else:
+            detalle = f"Cambio #{cambio.id} — diferencia" + (
+                " — anulado después, en otro turno" if anulado else ""
+            )
+            movimientos.append(_movimiento(
+                cambio.created_at if anulado else cambio.updated_at, "cambio", detalle,
+                medio, ingreso=cambio.diferencia, vendedor=cobro, anulada_por=anulo,
             ))
     return movimientos
 
@@ -456,29 +544,7 @@ def movimientos(
                                      sena.medio_de_pago.nombre, ingreso=sena.monto,
                                      vendedor=sena.usuario.nombre))
 
-        # Diferencias cobradas en cambios: mismo criterio que el arqueo
-        # (`arqueo._diferencias_cambio_del_turno`). Un cambio confirmado no
-        # se vuelve a tocar, así que `updated_at` es la hora en que se cobró.
-        for cambio in db.execute(
-            select(Cambio).options(
-                joinedload(Cambio.medio_pago_diferencia),
-                joinedload(Cambio.usuario),
-                joinedload(Cambio.usuario_confirmacion),
-            )
-            .where(
-                Cambio.turno_id == turno.id,
-                Cambio.estado == EstadoCambio.CONFIRMADO,
-                Cambio.diferencia > 0,
-                Cambio.medio_pago_diferencia_id.is_not(None),
-            )
-        ).unique().scalars():
-            detalle = f"Cambio #{cambio.id} — diferencia"
-            # Quien la cobró: el que confirmó el cambio (los de antes de la
-            # 0064 sin auditoría, el que lo empezó).
-            cobro = cambio.usuario_confirmacion or cambio.usuario
-            lista.append(_movimiento(cambio.updated_at, "cambio", detalle,
-                                     cambio.medio_pago_diferencia.nombre,
-                                     ingreso=cambio.diferencia, vendedor=cobro.nombre))
+        lista += _cambios_del_turno(db, turno)
 
         for n in db.execute(
             select(NovedadCaja).options(

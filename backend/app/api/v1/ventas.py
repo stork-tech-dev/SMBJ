@@ -41,6 +41,7 @@ from app.schemas.ventas import (
     PromocionAplicar,
     ResumenDiarioResponse,
     ResumenPuntoVentaResponse,
+    OpcionesAnulacion,
     VentaAnular,
     VentaEnCursoResponse,
     VentaResponse,
@@ -125,6 +126,10 @@ def listar(
     turno_id: int | None = Query(
         default=None, description="Las ventas cobradas en ese turno"
     ),
+    con_cambios_del_turno: bool = Query(
+        default=False,
+        description="Con `turno_id`: suma las ventas de antes con un cambio en ese turno",
+    ),
     pagina: int = Query(default=1, ge=1),
     tamano: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -150,6 +155,7 @@ def listar(
         fecha_desde=fecha_desde,
         fecha_hasta=fecha_hasta,
         turno_id=turno_id,
+        con_cambios_del_turno=con_cambios_del_turno,
         pagina=pagina,
         tamano=tamano,
     )
@@ -991,6 +997,27 @@ def confirmar(
     return _respuesta(venta)
 
 
+@router.get(
+    "/{venta_id}/anulacion",
+    response_model=OpcionesAnulacion,
+    summary="Qué se puede anular de una venta y cuánto sale de la caja",
+)
+def opciones_anulacion(
+    venta_id: int,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    _=Depends(requiere_permiso(Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR, movil=True)),
+):
+    """
+    Antes de anular una venta con cambios, la pantalla pregunta "¿anular el
+    último cambio o la venta completa?": esto trae el último cambio (el único
+    que se anula solo, con `POST /cambios/{id}/anular`) y cuánto se devuelve
+    en cada caso. Sin cambios (`cambios == 0`) se anula como siempre.
+    """
+    venta = _venta(db, venta_id, scope)
+    return servicio.opciones_de_anulacion(db, venta)
+
+
 @router.patch(
     "/{venta_id}/anular", response_model=VentaResponse, summary="Anular una venta"
 )
@@ -1006,6 +1033,8 @@ def anular(
     Supervisor y Dueño: cualquier venta. Vendedor: solo las del turno
     abierto actual de su local (lo valida `anular_venta`, no este permiso).
 
+    La venta COMPLETA: si tuvo cambios, los anula todos (del último al
+    primero) y la caja abierta devuelve la venta y sus diferencias.
     Devuelve el stock, saca los puntos y repone el saldo de las señas usadas.
     La fila NO se borra: la venta ocurrió, y la caja de ese día tiene que
     poder explicarse.

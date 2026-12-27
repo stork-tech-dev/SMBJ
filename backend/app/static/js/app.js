@@ -460,6 +460,49 @@ window.pedir = async function (url, opciones = {}) {
 };
 
 /* --------------------------------------------------------------------------
+   Anular una venta que pudo tener cambios (escritorio y celular)
+
+   Una sola lógica para las dos pantallas (Principio 2); el cuerpo del aviso
+   es el macro `components/opciones_anulacion.html`. Con cambios, se elige
+   entre anular el último cambio (`POST /cambios/{id}/anular`) o la venta
+   completa (`PATCH /ventas/{id}/anular`, que anula también sus cambios).
+   -------------------------------------------------------------------------- */
+
+window.nuevaAnulacion = function (venta) {
+    return { abierta: true, enviando: false, venta, motivo: '', entendido: false, opciones: null, que: 'venta' };
+};
+
+// Trae qué se puede anular y cuánto se devuelve. Con cambios, propone el
+// último cambio (lo más común: la clienta se arrepiente de lo que cambió).
+window.cargarOpcionesAnulacion = async function (anulacion) {
+    anulacion.opciones = await window.pedir(`/api/v1/ventas/${anulacion.venta.id}/anulacion`);
+    anulacion.que = anulacion.opciones.cambios ? 'cambio' : 'venta';
+};
+
+// Lo que sale de la caja con la opción elegida.
+window.montoAnulacion = function (anulacion) {
+    const o = anulacion.opciones;
+    if (!o) return 0;
+    if (anulacion.que === 'cambio') return Number(o.ultimo_cambio?.diferencia || 0);
+    return Number(o.devolver_venta || 0) + Number(o.devolver_cambios || 0);
+};
+
+// Anula lo elegido y devuelve el texto del aviso de éxito.
+window.ejecutarAnulacion = async function (anulacion) {
+    const o = anulacion.opciones;
+    const body = JSON.stringify({ motivo: anulacion.motivo || null });
+    const monto = window.montoAnulacion(anulacion);
+    const caja = monto ? `: se devuelven ${window.pesos(monto)} de la caja abierta` : '';
+    if (anulacion.que === 'cambio' && o?.ultimo_cambio) {
+        await window.pedir(`/api/v1/cambios/${o.ultimo_cambio.id}/anular`, { method: 'POST', body });
+        return `Cambio #${o.ultimo_cambio.id} anulado${caja}`;
+    }
+    await window.pedir(`/api/v1/ventas/${anulacion.venta.id}/anular`, { method: 'PATCH', body });
+    const conCambios = o?.cambios ? ` con sus ${o.cambios} cambio${o.cambios > 1 ? 's' : ''}` : '';
+    return `Venta ${anulacion.venta.numero} anulada${conCambios}${caja}`;
+};
+
+/* --------------------------------------------------------------------------
    Corte de internet al confirmar (venta o cambio)
 
    Si la conexión se corta justo después de tocar Finalizar, el servidor puede
