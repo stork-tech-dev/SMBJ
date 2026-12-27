@@ -265,6 +265,13 @@ El código que entrega un cambio al confirmarse sirve como ticket para un cambio
 - Los puntos del cliente se ajustan sobre su compra original.
 - Si la venta original se anuló, los tickets de sus cambios ya no sirven. Y una venta cuyo cambio ya se volvió a cambiar **no se puede anular**.
 
+**Si la clienta vuelve con el ticket original.** El ticket original sigue sirviendo para los productos que todavía no cambió. Lo que se llevó en cada cambio, en cambio, se cambia con el **código nuevo** de ese cambio. Al cargar el ticket original, la ventana de cambios anteriores muestra en cada cambio el **código nuevo** que dio. Con el botón **"Seguir con …"** se carga ese código sin tener que tipearlo.
+
+*Ejemplo:* el ticket PMA6 tenía un aro y un dije.
+- En un cambio devolvió el dije y se llevó un anillo: código nuevo JJVD.
+- Otro día, con el mismo PMA6, cambió el aro por otro anillo: código nuevo X7A3.
+- Si vuelve con PMA6 para cambiar uno de los anillos, la ventana muestra los dos cambios con JJVD y X7A3. Tocá **"Seguir con JJVD"** o **"Seguir con X7A3"** según el anillo.
+
 #### Si el cliente trae más de un ticket
 
 Se pueden juntar varios tickets en un mismo cambio: **lo que devuelve de todos se suma**, y la diferencia se calcula contra ese total. Así, con dos tickets de $1.000 y $500 puede llevarse algo de $2.000 pagando solo $500.
