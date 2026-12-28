@@ -440,3 +440,56 @@ def test_cada_local_devuelve_de_su_caja(db, autor, local, hacer_venta, collar, c
     with pytest.raises(ReglaDeNegocio, match=r"devolver \$4000.* hay \$1000"):
         servicio_ventas.anular_venta(db, autor, venta)
     assert cambio.estado == EstadoCambio.CONFIRMADO
+
+
+# ── Migración 0068: los cambios de ventas anuladas antes ────────────────────
+
+
+def _sql_0068():
+    import importlib.util
+    from pathlib import Path
+
+    archivo = Path(__file__).parent.parent / "migrations/versions/0068_anular_cambios_de_ventas_anuladas.py"
+    spec = importlib.util.spec_from_file_location("m0068", archivo)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo.SQL_UPGRADE
+
+
+def test_la_0068_anula_el_cambio_de_una_venta_anulada_sin_mover_la_caja(
+    db, autor, local, con_cambio, hacer_venta, collar,
+):
+    from sqlalchemy import text
+
+    from app.models.venta import EstadoVenta
+
+    venta, cambio = con_cambio
+    vigente = hacer_venta("Pulsera", "1000")
+    otro = _cambiar(db, autor, local, vigente.codigo_cambio, collar)
+    turno = servicio_turnos.obtener_turno_activo(local.id, db)
+    efectivo_id = _efectivo(db).id
+    # Como dejaba las cosas la anulación de antes: la venta anulada en su
+    # turno, el cambio confirmado.
+    venta.estado = EstadoVenta.ANULADA
+    venta.usuario_anulacion_id = autor.id
+    venta.turno_anulacion_id = venta.turno_id
+    db.flush()
+    diferencias = servicio_arqueo._diferencias_cambio_del_turno(turno.id, db)[efectivo_id]
+
+    db.execute(text(_sql_0068()))
+    db.expire_all()
+
+    assert cambio.estado == EstadoCambio.ANULADO
+    assert (cambio.usuario_anulacion_id, cambio.turno_anulacion_id) == (autor.id, None)
+    assert otro.estado == EstadoCambio.CONFIRMADO  # su venta sigue vigente
+    # La caja no cambia: la diferencia no se devolvió por caja.
+    assert servicio_arqueo._diferencias_cambio_del_turno(turno.id, db)[efectivo_id] == diferencias
+    del_turno = next(
+        t for t in reportes_caja.movimientos(db, date.today(), local.id)["turnos"]
+        if t["turno_id"] == turno.id
+    )["movimientos"]
+    linea = next(m for m in del_turno if m["detalle"].startswith(f"Cambio #{cambio.id} "))
+    assert linea["ingreso"] == Decimal("4000") and "sin devolución por caja" in linea["detalle"]
+    # Y ya no se anula de nuevo.
+    with pytest.raises(ReglaDeNegocio, match="solo se anulan los confirmados"):
+        servicio_cambios.anular_cambio(db, autor, cambio)

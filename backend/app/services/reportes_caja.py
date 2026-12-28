@@ -424,7 +424,15 @@ def _cambios_del_turno(db: Session, turno: Turno) -> list[dict]:
         cobro = (cambio.usuario_confirmacion or cambio.usuario).nombre
         anulo = cambio.usuario_anulacion.nombre if cambio.usuario_anulacion else None
         anulado = cambio.estado == EstadoCambio.ANULADO
-        if anulado and cambio.turno_id != turno.id:
+        if anulado and cambio.turno_anulacion_id is None:
+            # Anulado con su venta antes de la 0067: la diferencia no se
+            # devolvió por caja y sigue en este turno.
+            movimientos.append(_movimiento(
+                cambio.created_at, "cambio",
+                f"Cambio #{cambio.id} — diferencia — anulado con la venta, sin devolución por caja",
+                medio, ingreso=cambio.diferencia, vendedor=cobro, anulada_por=anulo,
+            ))
+        elif anulado and cambio.turno_id != turno.id:
             movimientos.append(_movimiento(
                 cambio.fecha_anulacion or cambio.updated_at, "cambio",
                 f"Devolución del cambio #{cambio.id}" + (f" — anulado por {anulo}" if anulo else ""),

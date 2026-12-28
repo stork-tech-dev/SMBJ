@@ -96,7 +96,15 @@ def condiciones_cambio(turno_id: int):
     cobrada = Cambio.estado.in_([EstadoCambio.CONFIRMADO, EstadoCambio.ANULADO]) & (
         Cambio.diferencia > 0
     ) & Cambio.medio_pago_diferencia_id.is_not(None)
-    return entro & cobrada, salio & cobrada
+    # Anulado sin `turno_anulacion_id` (los de ventas anuladas antes de la
+    # 0067, ver la 0068): la devolución no pasó por ninguna caja, así que lo
+    # cobrado sigue en el turno donde entró.
+    sin_devolucion = (
+        (Cambio.estado == EstadoCambio.ANULADO)
+        & Cambio.turno_anulacion_id.is_(None)
+        & (Cambio.turno_id == turno_id)
+    )
+    return (entro | sin_devolucion) & cobrada, salio & cobrada
 
 
 def _pagos_del_turno(turno: Turno, db: Session) -> dict[int, Decimal]:

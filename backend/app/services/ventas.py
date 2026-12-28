@@ -1463,10 +1463,11 @@ def caja_para_devolver(
             "Para devolver la plata tiene que haber una caja abierta en "
             f"{local.nombre if local else 'el local'}: iniciá el turno primero."
         )
-    turno = turno_para_operar(punto_de_venta_id, db)
+    # Con el lock del turno, siempre: dos salidas a la vez no usan el mismo
+    # saldo, y ninguna devolución (tampoco una con tarjeta) se anota en un
+    # turno que se está cerrando.
+    turno = bloquear_caja(turno_para_operar(punto_de_venta_id, db), db)
     if efectivo > 0:
-        # Con el lock del turno: dos salidas a la vez no usan el mismo saldo.
-        bloquear_caja(turno, db)
         disponible = efectivo_esperado(turno.id, db)
         if efectivo > disponible:
             raise ReglaDeNegocio(
