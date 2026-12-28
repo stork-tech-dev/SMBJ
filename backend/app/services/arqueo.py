@@ -491,6 +491,10 @@ def registrar_arqueo(
     Si diferencia != 0, genera notificaciones para los Dueños.
     Todo en la misma transacción.
     """
+    # El lock del turno, como las salidas de efectivo con tope
+    # (`turnos.bloquear_caja`): el cierre no se cruza con un retiro o una
+    # devolución a medio hacer, y se cuenta lo que quedó después.
+    db.execute(select(Turno.id).where(Turno.id == turno_id).with_for_update())
     turno = db.execute(
         select(Turno)
         .where(Turno.id == turno_id)
@@ -498,6 +502,7 @@ def registrar_arqueo(
             joinedload(Turno.vendedoras).joinedload(TurnoVendedora.usuario),
             joinedload(Turno.punto_de_venta),
         )
+        .execution_options(populate_existing=True)
     ).unique().scalar_one_or_none()
 
     if not turno:

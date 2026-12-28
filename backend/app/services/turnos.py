@@ -277,6 +277,23 @@ def turno_para_operar(punto_de_venta_id: int, db: Session) -> Turno:
     return turno
 
 
+def bloquear_caja(turno: Turno, db: Session) -> Turno:
+    """
+    Toma el lock de la fila del turno antes de contar su efectivo, y controla
+    que siga abierto. Lo toman todas las salidas de efectivo que tienen tope
+    (retiros, devoluciones de anulaciones) y el cierre del turno: así dos
+    salidas a la vez no pasan las dos el tope con el mismo saldo, ni una
+    entra en un turno que se está cerrando.
+    """
+    # Solo la fila del turno: sus relaciones se cargan con joins que Postgres
+    # no deja bloquear. Después se relee, ya con el lock tomado.
+    db.execute(select(Turno.id).where(Turno.id == turno.id).with_for_update())
+    db.refresh(turno)
+    if turno.estado != EstadoTurno.ABIERTO:
+        raise ReglaDeNegocio("El turno se cerró: iniciá el turno primero.")
+    return turno
+
+
 def listar_turnos(
     db: Session,
     punto_de_venta_id: int | None = None,

@@ -25,7 +25,7 @@ from app.models.usuario import Usuario
 from app.services.arqueo import efectivo_esperado
 from app.services.auth import hash_password, verificar_password
 from app.services.roles import NoEncontrado, ReglaDeNegocio
-from app.services.turnos import turno_para_operar
+from app.services.turnos import bloquear_caja, turno_para_operar
 
 _FORMATO_CODIGO = re.compile(r"^\d{4}$")
 
@@ -156,7 +156,7 @@ def registrar_retiro(
     que el login fallido), porque el registro del intento no puede depender
     de que la operación salga bien.
     """
-    turno = turno_para_operar(punto_de_venta_id, db)
+    turno = bloquear_caja(turno_para_operar(punto_de_venta_id, db), db)
 
     monto = redondear(Decimal(monto))
     if monto <= 0:

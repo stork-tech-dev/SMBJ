@@ -54,7 +54,7 @@ from app.services import promociones as servicio_promociones
 from app.services import senas as servicio_senas
 from app.services import stock as servicio_stock
 from app.services.roles import NoEncontrado, ReglaDeNegocio
-from app.services.turnos import obtener_turno_activo, turno_para_operar
+from app.services.turnos import bloquear_caja, obtener_turno_activo, turno_para_operar
 
 # Alfabeto del código de cambio. Sin I, O, 0 ni 1: la vendedora lo copia a
 # mano al ticket de papel y después alguien lo tipea para hacer el cambio.
@@ -1465,6 +1465,8 @@ def caja_para_devolver(
         )
     turno = turno_para_operar(punto_de_venta_id, db)
     if efectivo > 0:
+        # Con el lock del turno: dos salidas a la vez no usan el mismo saldo.
+        bloquear_caja(turno, db)
         disponible = efectivo_esperado(turno.id, db)
         if efectivo > disponible:
             raise ReglaDeNegocio(
@@ -1587,14 +1589,23 @@ def anular_venta(
         and all(servicio_cambios.es_del_turno(c, turno) for c in cambios),
         f"La venta {venta.numero}" + (" o alguno de sus cambios" if cambios else ""),
     )
-    # El efectivo a devolver es el de la venta más el de las diferencias de
-    # sus cambios: se controla todo junto contra la caja, antes de tocar nada.
-    efectivo = efectivo_de_pagos(db, venta.pagos) + sum(
-        (servicio_cambios.efectivo_a_devolver(db, c) for c in cambios), Decimal("0"),
-    )
-    turno = (
-        caja_para_devolver(db, venta.punto_de_venta_id, efectivo) if venta.pagos else None
-    )
+    # La caja de cada local que devuelve algo, antes de tocar nada: la venta
+    # devuelve en su local y cada cambio en el suyo (un cambio puede hacerse
+    # en otro local). El efectivo se controla junto por local.
+    efectivo_por_local: dict[int, Decimal] = {}
+    if venta.pagos:
+        efectivo_por_local[venta.punto_de_venta_id] = efectivo_de_pagos(db, venta.pagos)
+    for cambio in cambios:
+        if cambio.diferencia > 0 and cambio.medio_pago_diferencia_id is not None:
+            efectivo_por_local[cambio.punto_de_venta_id] = efectivo_por_local.get(
+                cambio.punto_de_venta_id, Decimal("0"),
+            ) + servicio_cambios.efectivo_a_devolver(db, cambio)
+    # En orden de local, para que dos anulaciones no se traben entre sí.
+    cajas = {
+        local_id: caja_para_devolver(db, local_id, efectivo_por_local[local_id])
+        for local_id in sorted(efectivo_por_local)
+    }
+    turno = cajas.get(venta.punto_de_venta_id) if venta.pagos else None
 
     # ---- Cambios: del último al primero ---------------------------------
     for cambio in reversed(cambios):

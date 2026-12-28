@@ -412,3 +412,31 @@ def test_la_devolucion_de_algo_cobrado_sin_turno_resta_en_la_caja(db, autor, loc
     assert servicio_arqueo._diferencias_cambio_del_turno(turno.id, db)[efectivo_id] == (
         diferencias_antes - Decimal("4000")
     )
+
+
+def test_cada_local_devuelve_de_su_caja(db, autor, local, hacer_venta, collar, crear_punto_de_venta):
+    """
+    Venta en un local y cambio en otro: la diferencia sale de la caja del
+    local del cambio, y se controla contra el efectivo de ESA caja.
+    """
+    from app.models.punto_de_venta import TipoPuntoVenta
+    from app.models.stock import TipoMovimiento
+    from app.services import stock as servicio_stock
+
+    otro = crear_punto_de_venta("MPJ", "Paseo del Jockey", TipoPuntoVenta.LOCAL)
+    servicio_stock.aplicar_movimiento(
+        db, autor, tipo=TipoMovimiento.INGRESO_PROVEEDOR, variante_id=collar.id,
+        cantidad=2, punto_venta_destino_id=otro.id,
+    )
+    venta = hacer_venta("Anillo", "15000")
+    hacer_venta("Pulsera", "20000")  # en la caja del primer local sobra efectivo
+    _abrir_con(db, otro, autor, 0)
+    cambio = _cambiar(db, autor, otro, venta.codigo_cambio, collar)
+    # La caja del otro local cierra y abre con $1.000: no alcanza para los $4.000.
+    turno_otro = servicio_turnos.obtener_turno_activo(otro.id, db)
+    _cerrar_declarando_efectivo(db, autor, turno_otro, servicio_arqueo.efectivo_esperado(turno_otro.id, db))
+    _abrir_con(db, otro, autor, 1000)
+
+    with pytest.raises(ReglaDeNegocio, match=r"devolver \$4000.* hay \$1000"):
+        servicio_ventas.anular_venta(db, autor, venta)
+    assert cambio.estado == EstadoCambio.CONFIRMADO
