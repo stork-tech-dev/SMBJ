@@ -148,7 +148,7 @@ Hacé clic en **"Imprimir N etiquetas"**. Si la impresora no recibió la orden, 
 
 Cada etiqueta lleva un **código cuadrado (DataMatrix)** y el número del código en letra grande para poder leerlo y tipearlo. El código cuadrado es el que se lee con la cámara del celular: aunque la etiqueta esté algo gastada o arrugada, se sigue leyendo.
 
-> **Etiquetas viejas, con código de barras (rayas):** desde el 20/10/2026 la cámara del celular **ya no las lee**. Hay que reimprimirlas para que salgan con el código cuadrado. Mientras tanto, el número se puede tipear a mano.
+> **Códigos de barras (rayas):** la cámara del celular también lee los **Code 39**: se pone el código sobre la línea roja del medio del recuadro. Las **etiquetas viejas del sistema**, con código de barras Code 128, desde el 20/10/2026 **ya no se leen**. Hay que reimprimirlas para que salgan con el código cuadrado. Mientras tanto, el número se puede tipear a mano.
 
 ### Diseños de etiqueta
 
