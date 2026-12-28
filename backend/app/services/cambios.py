@@ -1483,7 +1483,7 @@ def confirmar_cambio(
     for origen in cambio.origenes:
         if origen.cambio_previo_id is not None:
             previo = db.get(Cambio, origen.cambio_previo_id)
-            db.refresh(previo)
+            db.refresh(previo, with_for_update=True)
             if previo.estado != EstadoCambio.CONFIRMADO:
                 raise ReglaDeNegocio(
                     f"El cambio #{previo.id} del ticket se anuló: este cambio no se "
@@ -1833,6 +1833,16 @@ def es_del_turno(cambio: Cambio, turno) -> bool:
     return cambio.created_at >= turno.fecha_apertura
 
 
+def efectivo_a_devolver(db: Session, cambio: Cambio) -> Decimal:
+    """La diferencia cobrada en efectivo que se devuelve al anular el cambio."""
+    from app.services.arqueo import medio_efectivo
+
+    medio = medio_efectivo(db)
+    if medio is None or cambio.diferencia <= 0 or cambio.medio_pago_diferencia_id != medio.id:
+        return Decimal("0")
+    return Decimal(cambio.diferencia)
+
+
 def anular_cambio(
     db: Session,
     autor: Usuario,
@@ -1840,6 +1850,7 @@ def anular_cambio(
     motivo: str | None = None,
     ip_origen: str | None = None,
     controlar_orden: bool = True,
+    controlar_caja: bool = True,
 ) -> Cambio:
     """
     Deshace un cambio confirmado, como si no se hubiera hecho:
@@ -1857,7 +1868,8 @@ def anular_cambio(
     Se anulan de a uno, del último al primero: un cambio posterior del mismo
     árbol (otro cambio con el mismo ticket, o con el ticket de este) se
     apoya en lo que este dejó. `controlar_orden=False` lo usa
-    `anular_venta`, que ya los recorre en orden.
+    `anular_venta`, que ya los recorre en orden; `controlar_caja=False`
+    también, porque controla de una vez el efectivo de la venta y sus cambios.
 
     Quién puede: como `anular_venta`, el Vendedor solo lo de su turno
     abierto; la supervisora o una cuenta autorizada, cualquiera.
@@ -1867,11 +1879,22 @@ def anular_cambio(
 
     raices = _ventas_raiz(db, cambio.id)
     bloquear_ventas(db, [v.id for v in raices])
-    db.refresh(cambio)
+    # Y la fila del cambio: uno que sale de un retiro de mercadería no tiene
+    # ventas raíz, y dos anulaciones a la vez lo revertirían dos veces.
+    db.refresh(cambio, with_for_update=True)
     if cambio.estado != EstadoCambio.CONFIRMADO:
         raise ReglaDeNegocio(
             f"El cambio #{cambio.id} está {cambio.estado.value}: solo se anulan los confirmados"
         )
+    # Una venta ya anulada devolvió también lo de sus cambios (las anuladas
+    # antes de la 0067 lo hacían sin anularlos): revertirlo de nuevo movería
+    # el stock y la caja dos veces.
+    for venta in raices:
+        if venta.estado != EstadoVenta.CONFIRMADA:
+            raise ReglaDeNegocio(
+                f"La venta {venta.numero} del cambio #{cambio.id} está {venta.estado.value}: "
+                "el cambio ya no se puede anular"
+            )
     if controlar_orden:
         # El que se anula primero es el más nuevo del árbol.
         ultimo = _arbol_del_cambio(db, cambio)[-1]
@@ -1899,7 +1922,13 @@ def anular_cambio(
         f"El cambio #{cambio.id}",
     )
     cobrada = cambio.diferencia > 0 and cambio.medio_pago_diferencia_id is not None
-    turno = caja_para_devolver(db, cambio.punto_de_venta_id) if cobrada else None
+    turno = (
+        caja_para_devolver(
+            db, cambio.punto_de_venta_id,
+            efectivo_a_devolver(db, cambio) if controlar_caja else Decimal("0"),
+        )
+        if cobrada else None
+    )
 
     antes = snapshot(cambio)
     notas = f"Anulación del cambio #{cambio.id}"

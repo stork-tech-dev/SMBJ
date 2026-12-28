@@ -1441,20 +1441,50 @@ def bloquear_ventas(db: Session, ids: list[int]) -> None:
     ).scalars().all()
 
 
-def caja_para_devolver(db: Session, punto_de_venta_id: int) -> Turno:
+def caja_para_devolver(
+    db: Session, punto_de_venta_id: int, efectivo: Decimal = Decimal("0"),
+) -> Turno:
     """
     El turno de cuya caja sale lo que se le devuelve al cliente al anular una
     venta o un cambio: el abierto en este momento en el local, no el del
     cobro. Un turno ya cerrado no se modifica. Sin caja abierta no hay de
     dónde sacar la plata.
+
+    `efectivo` es lo que se devuelve en efectivo: como un retiro, no puede
+    pasar del efectivo que debería haber en la caja (`efectivo_esperado`, la
+    misma cuenta del arqueo). Si no, la caja quedaría en negativo y el
+    arqueo, que no baja de 0, no mostraría el faltante.
     """
+    from app.services.arqueo import efectivo_esperado
+
     if obtener_turno_activo(punto_de_venta_id, db) is None:
         local = db.get(PuntoDeVenta, punto_de_venta_id)
         raise ReglaDeNegocio(
             "Para devolver la plata tiene que haber una caja abierta en "
             f"{local.nombre if local else 'el local'}: iniciá el turno primero."
         )
-    return turno_para_operar(punto_de_venta_id, db)
+    turno = turno_para_operar(punto_de_venta_id, db)
+    if efectivo > 0:
+        disponible = efectivo_esperado(turno.id, db)
+        if efectivo > disponible:
+            raise ReglaDeNegocio(
+                f"Hay que devolver ${efectivo} en efectivo y en la caja hay ${disponible}: "
+                "no alcanza para la devolución"
+            )
+    return turno
+
+
+def efectivo_de_pagos(db: Session, pagos) -> Decimal:
+    """Lo cobrado en efectivo entre estos pagos (lo que se devuelve en efectivo)."""
+    from app.services.arqueo import medio_efectivo
+
+    medio = medio_efectivo(db)
+    if medio is None:
+        return Decimal("0")
+    return sum(
+        (Decimal(p.monto) for p in pagos if p.medio_de_pago_id == medio.id and p.sena_id is None),
+        Decimal("0"),
+    )
 
 
 def exigir_turno_abierto_si_es_vendedor(
@@ -1557,14 +1587,21 @@ def anular_venta(
         and all(servicio_cambios.es_del_turno(c, turno) for c in cambios),
         f"La venta {venta.numero}" + (" o alguno de sus cambios" if cambios else ""),
     )
-    turno = caja_para_devolver(db, venta.punto_de_venta_id) if venta.pagos else None
+    # El efectivo a devolver es el de la venta más el de las diferencias de
+    # sus cambios: se controla todo junto contra la caja, antes de tocar nada.
+    efectivo = efectivo_de_pagos(db, venta.pagos) + sum(
+        (servicio_cambios.efectivo_a_devolver(db, c) for c in cambios), Decimal("0"),
+    )
+    turno = (
+        caja_para_devolver(db, venta.punto_de_venta_id, efectivo) if venta.pagos else None
+    )
 
     # ---- Cambios: del último al primero ---------------------------------
     for cambio in reversed(cambios):
         servicio_cambios.anular_cambio(
             db, autor, cambio,
             motivo=f"Anulación de la venta {venta.numero}" + (f": {motivo}" if motivo else ""),
-            ip_origen=ip_origen, controlar_orden=False,
+            ip_origen=ip_origen, controlar_orden=False, controlar_caja=False,
         )
 
     antes = snapshot(venta)

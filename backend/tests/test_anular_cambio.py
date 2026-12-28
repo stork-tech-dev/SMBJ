@@ -45,6 +45,14 @@ def _efectivo_esperado(db, local):
     return servicio_arqueo.efectivo_esperado(servicio_turnos.obtener_turno_activo(local.id, db).id, db)
 
 
+def _abrir_con(db, local, autor, efectivo):
+    """Abre el turno siguiente con ese efectivo de apertura (de ahí sale la devolución)."""
+    return servicio_turnos.abrir_turno(
+        punto_de_venta_id=local.id, usuario_id=autor.id,
+        efectivo_apertura=efectivo, notas=None, db=db,
+    )
+
+
 @pytest.fixture
 def collar(crear_variante, con_stock):
     variante = crear_variante("Collar", "19000")
@@ -202,22 +210,20 @@ def test_un_cambio_que_junto_otro_ticket_se_anula_primero_solo(db, autor, local,
 # ── La caja: lo devuelto sale del turno abierto ─────────────────────────────
 
 
-def test_anular_en_otro_turno_no_cambia_el_turno_cerrado(db, autor, local, con_cambio, asegurar_turno):
+def test_anular_en_otro_turno_no_cambia_el_turno_cerrado(db, autor, local, con_cambio):
     venta, cambio = con_cambio
     viejo = servicio_turnos.obtener_turno_activo(local.id, db)
     esperado_viejo = servicio_arqueo.efectivo_esperado(viejo.id, db)
     _cerrar_declarando_efectivo(db, autor, viejo, esperado_viejo)
-    nuevo = asegurar_turno(local.id, autor.id)
-    servicio_turnos.obtener_turno_activo(local.id, db)
-    from app.models.operaciones_caja import NovedadCaja  # noqa: F401  (el nuevo arranca en 0)
+    nuevo = _abrir_con(db, local, autor, 20000)
 
     servicio_ventas.anular_venta(db, autor, venta)
     db.flush()
 
     assert venta.turno_anulacion_id == nuevo.id and cambio.turno_anulacion_id == nuevo.id
     assert servicio_arqueo.efectivo_esperado(viejo.id, db) == esperado_viejo
-    # El nuevo arrancó en $0 y devolvió $19.000: la línea de efectivo no baja de 0,
-    # pero el detalle por medio lo muestra.
+    # El nuevo arrancó con $20.000 y devolvió $19.000.
+    assert servicio_arqueo.efectivo_esperado(nuevo.id, db) == Decimal("1000")
     pagos = servicio_arqueo._pagos_del_turno(nuevo, db)
     diferencias = servicio_arqueo._diferencias_cambio_del_turno(nuevo.id, db)
     efectivo_id = _efectivo(db).id
@@ -257,7 +263,7 @@ def test_la_vendedora_anula_solo_lo_de_su_turno_abierto(
 
     viejo = servicio_turnos.obtener_turno_activo(local.id, db)
     _cerrar_declarando_efectivo(db, autor, viejo, servicio_arqueo.efectivo_esperado(viejo.id, db))
-    asegurar_turno(local.id, autor.id)
+    _abrir_con(db, local, autor, 20000)
 
     with pytest.raises(ReglaDeNegocio, match="solo la supervisora o una cuenta autorizada"):
         servicio_cambios.anular_cambio(db, vendedora, cambio)
@@ -352,3 +358,57 @@ def test_no_se_anula_un_cambio_del_que_depende_otro_confirmado(db, autor, local,
     segundo = _cambiar(db, autor, local, cambio.codigo_cambio_nuevo, pulsera)
     with pytest.raises(ReglaDeNegocio, match=f"Primero anulá el cambio #{segundo.id}, que se hizo con el ticket"):
         servicio_cambios.anular_cambio(db, autor, cambio, controlar_orden=False)
+
+
+# ── Controles de la revisión de seguridad ───────────────────────────────────
+
+
+def test_no_se_devuelve_mas_efectivo_del_que_hay_en_la_caja(db, autor, local, con_cambio):
+    """Como un retiro: la devolución en efectivo no puede pasar de lo que hay."""
+    venta, cambio = con_cambio
+    viejo = servicio_turnos.obtener_turno_activo(local.id, db)
+    _cerrar_declarando_efectivo(db, autor, viejo, servicio_arqueo.efectivo_esperado(viejo.id, db))
+    _abrir_con(db, local, autor, 10000)
+
+    # La venta completa son $19.000 en efectivo: no alcanza, y no se toca nada.
+    with pytest.raises(ReglaDeNegocio, match="no alcanza para la devolución"):
+        servicio_ventas.anular_venta(db, autor, venta)
+    assert cambio.estado == EstadoCambio.CONFIRMADO
+    # El cambio solo son $4.000: sí.
+    servicio_cambios.anular_cambio(db, autor, cambio)
+    assert cambio.estado == EstadoCambio.ANULADO
+
+
+def test_no_se_anula_un_cambio_de_una_venta_ya_anulada(db, autor, local, con_cambio):
+    """Las ventas anuladas antes de la 0067 devolvían lo del cambio sin anularlo."""
+    from app.models.venta import EstadoVenta
+
+    venta, cambio = con_cambio
+    venta.estado = EstadoVenta.ANULADA
+    db.flush()
+    with pytest.raises(ReglaDeNegocio, match="el cambio ya no se puede anular"):
+        servicio_cambios.anular_cambio(db, autor, cambio)
+    assert cambio.estado == EstadoCambio.CONFIRMADO
+
+
+def test_la_devolucion_de_algo_cobrado_sin_turno_resta_en_la_caja(db, autor, local, con_cambio, hacer_venta):
+    """`turno_id` NULL: la devolución igual sale del turno en que se anula."""
+    venta, cambio = con_cambio
+    turno = servicio_turnos.obtener_turno_activo(local.id, db)
+    venta.turno_id = None
+    cambio.turno_id = None
+    db.flush()
+    hacer_venta("Pulsera", "20000")  # el efectivo del que sale la devolución
+    efectivo_id = _efectivo(db).id
+    antes = servicio_arqueo._pagos_del_turno(turno, db).get(efectivo_id, Decimal("0"))
+    diferencias_antes = servicio_arqueo._diferencias_cambio_del_turno(turno.id, db).get(
+        efectivo_id, Decimal("0"),
+    )
+
+    servicio_ventas.anular_venta(db, autor, venta)
+    db.flush()
+
+    assert servicio_arqueo._pagos_del_turno(turno, db)[efectivo_id] == antes - Decimal("15000")
+    assert servicio_arqueo._diferencias_cambio_del_turno(turno.id, db)[efectivo_id] == (
+        diferencias_antes - Decimal("4000")
+    )

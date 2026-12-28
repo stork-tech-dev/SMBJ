@@ -69,11 +69,13 @@ def _entro_y_salio(turno_id: int, turno_cobro, turno_anulacion, anulada):
     """
     from sqlalchemy import and_, or_
 
+    # `is_distinct_from` y no `!=`: con NULL (algo cobrado sin turno) `!=`
+    # da NULL y la devolución quedaría fuera de la caja.
     entro = and_(
         turno_cobro == turno_id,
         or_(~anulada, and_(turno_anulacion.is_not(None), turno_anulacion != turno_id)),
     )
-    salio = and_(anulada, turno_anulacion == turno_id, turno_cobro != turno_id)
+    salio = and_(anulada, turno_anulacion == turno_id, turno_cobro.is_distinct_from(turno_id))
     return entro, salio
 
 
