@@ -1,13 +1,15 @@
 """
 Webhooks de servicios externos (`/api/v1/webhooks`). Sin sesión de usuario:
-los autentica un secreto en la URL, comparado en tiempo constante. Fuera de
-la documentación (`include_in_schema=False`).
+los autentica un secreto en el header `X-Webhook-Token`, comparado en tiempo
+constante. En un header y no en la URL: las URLs quedan en los logs del
+servidor, del proxy y de la plataforma, y quien los lea tendría el secreto.
+Fuera de la documentación (`include_in_schema=False`).
 """
 
 import hmac
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -22,7 +24,7 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"], include_in_schema=Fals
 @router.post("/email", response_model=MensajeResponse)
 async def email(
     request: Request,
-    token: str = Query(default=""),
+    x_webhook_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ):
     """
@@ -32,7 +34,7 @@ async def email(
     reintentarlo no lo va a encontrar.
     """
     esperado = settings.EMAIL_WEBHOOK_TOKEN or ""
-    if not esperado or not hmac.compare_digest(token.encode(), esperado.encode()):
+    if not esperado or not hmac.compare_digest(x_webhook_token.encode(), esperado.encode()):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
     try:
         evento = await request.json()

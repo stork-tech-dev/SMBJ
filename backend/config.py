@@ -103,8 +103,9 @@ class Settings(BaseSettings):
     # Si el proveedor elegido no está configurado, el mail se escribe en el log.
     EMAIL_PROVEEDOR: str = "postmark"
     POSTMARK_SERVER_TOKEN: str | None = None
-    # Secreto del webhook de entregas y rebotes (va en la URL que se carga en
-    # Postmark: /api/v1/webhooks/email?token=...). Sin definir, el webhook no existe (404).
+    # Secreto del webhook de entregas y rebotes: en Postmark va como header
+    # personalizado `X-Webhook-Token` de /api/v1/webhooks/email, no en la URL
+    # (queda en los logs). Sin definir, el webhook no existe (404).
     EMAIL_WEBHOOK_TOKEN: str | None = None
     GIFTCARD_MAIL_FROM: str = "giftcard@soleilbijouterie.com"
     # Clave Fernet (base64 de 32 bytes) para guardar la clave de la gift card

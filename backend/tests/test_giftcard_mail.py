@@ -89,15 +89,24 @@ def test_reintento_toma_los_viejos(db, vender):
 
 
 @pytest.fixture
-def webhook(monkeypatch):
+def webhook(monkeypatch, client):
+    """El webhook con el secreto en su header, como lo manda Postmark."""
     from config import settings
 
     monkeypatch.setattr(settings, "EMAIL_WEBHOOK_TOKEN", "secreto")
-    return "/api/v1/webhooks/email?token=secreto"
+    client.headers["X-Webhook-Token"] = "secreto"
+    return "/api/v1/webhooks/email"
 
 
 def test_webhook_con_token_mal_no_existe(client, webhook):
-    assert client.post("/api/v1/webhooks/email?token=otro", json={}).status_code == 404
+    client.headers["X-Webhook-Token"] = "otro"
+    assert client.post(webhook, json={}).status_code == 404
+
+
+def test_webhook_no_acepta_el_token_en_la_url(client, webhook):
+    """En la URL quedaría en los logs: solo vale el header."""
+    del client.headers["X-Webhook-Token"]
+    assert client.post(f"{webhook}?token=secreto", json={}).status_code == 404
 
 
 def test_rebote_marca_y_avisa_a_vendedora_supervisoras_y_maestra(client, db, autor, supervisora, vender, webhook):
