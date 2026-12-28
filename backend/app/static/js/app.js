@@ -1030,15 +1030,21 @@ window.webcamCapture = function () {
    --------------------------------------------------------------------------
 
    Lee el DataMatrix de las etiquetas (lo imprime la Zebra con el ZPL de
-   `app/core/etiquetas/motor.py`) y devuelve el texto. null si cancelan. Se rechaza
+   `app/core/etiquetas/motor.py`) y también el código de barras Code 39, y
+   devuelve el texto. null si cancelan. Se rechaza
    si no hay cámara, no hay https o niegan el permiso — quien llama lo
    muestra con un toast.
 
-   Motor: `BarcodeDetector` nativo cuando el navegador lo trae con
-   DataMatrix (Chrome Android); si no (Safari, Firefox), ZXing desde el
-   CDN, cargado recién la primera vez que se abre el lector — no pesa en
-   cada pantalla. Los dos leen el mismo recorte del cuadro: el cuadrado del
-   recuadro guía, que es donde la vendedora apunta y donde está el código.
+   Motor: `BarcodeDetector` nativo cuando el navegador lo trae con los dos
+   formatos (Chrome Android); si no (Safari, Firefox), ZXing desde el CDN,
+   cargado recién la primera vez que se abre el lector — no pesa en cada
+   pantalla. Cada cuadro da dos recortes: el cuadrado del recuadro guía,
+   para el DataMatrix, y una franja ancha y baja por la línea del medio,
+   para el Code 39, que es largo.
+
+   Un Code 39 se acepta recién cuando dos lecturas seguidas dan lo mismo:
+   un código de barras leído de costado puede dar un texto equivocado, y
+   el DataMatrix trae su propia corrección de errores.
 
    Uso (ver components/boton_escanear.html):
      const codigo = await window.escanearCodigo();
@@ -1064,16 +1070,28 @@ function cargarZXing() {
     return zxingCargando;
 }
 
-/* Devuelve `async (canvas) => texto | null` con el motor disponible. */
+/* Los formatos que lee la cámara, con el nombre de `BarcodeDetector`. */
+const FORMATOS_LECTOR = ['data_matrix', 'code_39'];
+
+/*
+ * Devuelve `async (cuadrado, franja) => {texto, formato} | null` con el
+ * motor disponible: `cuadrado` es el recorte del DataMatrix y `franja`, el
+ * del Code 39.
+ */
 async function prepararDetector() {
     if ('BarcodeDetector' in window) {
         try {
-            const formatos = await window.BarcodeDetector.getSupportedFormats();
-            if (formatos.includes('data_matrix')) {
-                const detector = new window.BarcodeDetector({ formats: ['data_matrix'] });
-                return async (canvas) => {
-                    const hallados = await detector.detect(canvas);
-                    return hallados.length ? hallados[0].rawValue : null;
+            const soportados = await window.BarcodeDetector.getSupportedFormats();
+            if (FORMATOS_LECTOR.every((f) => soportados.includes(f))) {
+                const detector = new window.BarcodeDetector({ formats: FORMATOS_LECTOR });
+                return async (cuadrado, franja) => {
+                    for (const canvas of [cuadrado, franja]) {
+                        const hallados = await detector.detect(canvas);
+                        if (hallados.length) {
+                            return { texto: hallados[0].rawValue, formato: hallados[0].format };
+                        }
+                    }
+                    return null;
                 };
             }
         } catch (e) {
@@ -1081,18 +1099,31 @@ async function prepararDetector() {
         }
     }
     const ZXing = await cargarZXing();
-    const lector = new ZXing.DataMatrixReader();
-    return async (canvas) => {
+    const lectores = [
+        { lector: new ZXing.DataMatrixReader(), formato: 'data_matrix' },
+        { lector: new ZXing.Code39Reader(), formato: 'code_39' },
+    ];
+    const leer = ({ lector, formato }, canvas) => {
         try {
             const imagen = new ZXing.BinaryBitmap(
                 new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas))
             );
-            return lector.decode(imagen).getText();
+            return { texto: lector.decode(imagen).getText(), formato };
         } catch (e) {
             // NotFoundException en cada cuadro sin código: es lo normal.
             return null;
+        } finally {
+            lector.reset?.();
         }
     };
+    return async (cuadrado, franja) => leer(lectores[0], cuadrado) || leer(lectores[1], franja);
+}
+
+/* Copia al canvas el recorte (sx, sy, ancho, alto) del cuadro del video. */
+function recortar(video, canvas, ctx, sx, sy, ancho, alto) {
+    canvas.width = ancho;
+    canvas.height = alto;
+    ctx.drawImage(video, sx, sy, ancho, alto, 0, 0, ancho, alto);
 }
 
 window.escanearCodigo = function () {
@@ -1120,20 +1151,28 @@ window.escanearCodigo = function () {
         guia.className = 'pointer-events-none absolute top-[20%] bottom-[20%] left-1/2 -translate-x-1/2 '
             + 'aspect-square rounded-input border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]';
         marco.appendChild(guia);
+        // Y la línea del medio, de lado a lado, para el código de barras.
+        const linea = document.createElement('div');
+        linea.className = 'pointer-events-none absolute left-[5%] right-[5%] top-1/2 h-0.5 '
+            + '-translate-y-1/2 bg-danger';
+        marco.appendChild(linea);
 
         const ayuda = document.createElement('p');
         ayuda.className = 'px-6 pt-4 text-center text-base text-texto';
         // Que quede centrado importa: el detector de ZXing arranca del medio del recorte, y si
         // cae sobre el número de al lado no encuentra el código.
-        ayuda.textContent = 'Centrá el cuadradito de la etiqueta en el recuadro';
+        ayuda.textContent = 'Centrá el cuadradito en el recuadro, o el código de barras sobre la línea';
         card.insertBefore(ayuda, card.lastChild);
 
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const cuadrado = document.createElement('canvas');
+        const ctxCuadrado = cuadrado.getContext('2d', { willReadFrequently: true });
+        const franja = document.createElement('canvas');
+        const ctxFranja = franja.getContext('2d', { willReadFrequently: true });
 
         prepararDetector()
             .then((detectar) => {
                 let ultimo = 0;
+                let code39Anterior = null;
                 const ciclo = async (ahora) => {
                     if (!activo) return;
                     // ~8 lecturas por segundo: más no lee mejor y gasta batería.
@@ -1146,20 +1185,27 @@ window.escanearCodigo = function () {
                         const ancho = video.videoWidth;
                         const alto = video.videoHeight;
                         const lado = Math.min(ancho, alto) * 0.7;
-                        const sx = (ancho - lado) / 2;
-                        const sy = (alto - lado) / 2;
-                        canvas.width = lado;
-                        canvas.height = lado;
-                        ctx.drawImage(video, sx, sy, canvas.width, canvas.height,
-                                      0, 0, canvas.width, canvas.height);
+                        recortar(video, cuadrado, ctxCuadrado,
+                                 (ancho - lado) / 2, (alto - lado) / 2, lado, lado);
+                        // La franja del Code 39: 90% del ancho y 30% del
+                        // alto, centrada en la línea guía.
+                        recortar(video, franja, ctxFranja,
+                                 ancho * 0.05, alto * 0.35, ancho * 0.9, alto * 0.3);
                         // Un cuadro que falla no corta la lectura: sin
                         // esto, un error de `detect()` dejaba la cámara
                         // abierta sin leer nunca más.
-                        let texto = null;
+                        let leido = null;
                         try {
-                            texto = (await detectar(canvas))?.trim();
+                            leido = await detectar(cuadrado, franja);
                         } catch (e) {
-                            texto = null;
+                            leido = null;
+                        }
+                        let texto = leido?.texto?.trim() || null;
+                        if (texto && leido.formato === 'code_39') {
+                            // Dos lecturas iguales seguidas (ver arriba).
+                            const confirmado = texto === code39Anterior;
+                            code39Anterior = texto;
+                            if (!confirmado) texto = null;
                         }
                         if (texto && activo) {
                             navigator.vibrate?.(60);
