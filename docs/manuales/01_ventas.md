@@ -338,6 +338,7 @@ Lo que la clienta paga de diferencia en un cambio es una venta: entra en la caja
 - **"Productividad de vendedores"**: suma en el "Importe" de quien hizo el cambio, y aparte en **"Importe cambios"**.
 - Los **Excel** de los tres reportes traen la misma columna.
 - La diferencia **a favor de la clienta** (que no se le devuelve) no suma ni resta. Un cambio que no se confirmó tampoco suma, y uno anulado deja de sumar.
+- Los cambios de ventas que se anularon antes de que existiera "Anular el cambio" figuran como **anulados**, con el motivo "Anulado con la venta, antes de que se pudieran anular los cambios". Dejan de sumar en los reportes de ventas, pero en la caja su diferencia sigue en el turno donde se cobró, porque en ese momento no se devolvió por caja. En Movimientos de caja aparecen como "anulado con la venta, sin devolución por caja".
 
 #### Productos dados de baja en un cambio
 
