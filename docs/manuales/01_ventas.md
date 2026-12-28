@@ -155,7 +155,7 @@ Lo que se le devuelve a la clienta sale de la **caja abierta en ese momento** en
 
 - El turno en que se hizo la venta, si ya se cerró, **no cambia**.
 - Sin una caja abierta no se puede anular nada que haya cobrado plata: hay que iniciar el turno primero.
-- Como con un retiro, **no se puede devolver más efectivo del que hay en la caja**. Si no alcanza, el sistema avisa cuánto hay que devolver y cuánto hay, y no anula nada. Al anular la venta completa se cuenta todo junto: la venta y las diferencias de sus cambios.
+- Como con un retiro, **no se puede devolver más efectivo del que hay en la caja**. Si no alcanza, el sistema avisa cuánto hay que devolver y cuánto hay, y no anula nada. Al anular la venta completa se cuenta todo junto: la venta y las diferencias de sus cambios. Si un cambio se hizo en otro local, su diferencia sale de la caja de ese local.
 - El cambio de una venta que ya se anuló no se puede anular: la anulación de la venta ya devolvió lo del cambio.
 - Lo que se pagó con una seña no sale de la caja: vuelve al saldo de la seña.
 
