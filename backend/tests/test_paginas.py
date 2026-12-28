@@ -1094,14 +1094,18 @@ def test_el_header_oculta_el_buscador_y_muestra_la_campanita(client, crear_usuar
     assert 'x-data="notificaciones()"' in html, "falta la campanita activa"
 
 
-def test_la_campanita_solo_se_activa_para_duenos_y_maestra(client, crear_usuario):
-    """Quien no recibe notificaciones la ve deshabilitada, como antes."""
-    from app.core.permisos import ROL_DUENO
+def test_la_campanita_se_activa_con_caja_ver(client, crear_usuario, roles, dar_permiso):
+    """
+    Con Caja ver se activa (desde la sesión 12 la reciben también vendedoras
+    y supervisoras: mails de gift card rebotados). Sin él, deshabilitada.
+    """
+    from app.core.permisos import ROL_SUPERVISOR
 
-    crear_usuario("dueno1", ROL_DUENO)
+    dar_permiso(rol_id=roles[ROL_SUPERVISOR].id, modulo=Modulo.CAJA, ver=True)
+    crear_usuario("super1", ROL_SUPERVISOR)
     crear_usuario("vende", ROL_VENDEDOR)
 
-    client.post("/api/v1/auth/login", json={"username": "dueno1", "password": "Test1234!"})
+    client.post("/api/v1/auth/login", json={"username": "super1", "password": "Test1234!"})
     assert 'x-data="notificaciones()"' in client.get("/").text
 
     client.cookies.clear()

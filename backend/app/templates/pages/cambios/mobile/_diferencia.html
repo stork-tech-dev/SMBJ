@@ -13,7 +13,9 @@
 {% macro resumen_diferencia(d) %}
 <dl class="grid gap-2 text-base">
     <div class="flex justify-between">
-        <dt class="text-texto-muted">Total devuelto</dt>
+        {# En un canje, lo devuelto es la gift card. #}
+        <dt class="text-texto-muted"
+            x-text="{{ d }}.valor_gift_card ? 'Gift card' : 'Total devuelto'"></dt>
         <dd class="tabular-nums" x-text="pesos({{ d }}.total_devuelto)"></dd>
     </div>
     <div class="flex justify-between">
@@ -24,7 +26,8 @@
          :class="Number({{ d }}.diferencia) > 0 ? 'text-danger' :
                  (Number({{ d }}.diferencia) < 0 ? 'text-success' : 'text-texto')">
         <dt x-text="Number({{ d }}.diferencia) > 0 ? 'El cliente paga' :
-                    (Number({{ d }}.diferencia) < 0 ? 'A favor del cliente' : 'Sin diferencia')"></dt>
+                    (Number({{ d }}.sobrante) > 0 ? 'Sobra (se pierde)' :
+                    (Number({{ d }}.diferencia) < 0 ? 'A favor del cliente' : 'Sin diferencia'))"></dt>
         <dd class="tabular-nums"
             x-text="Number({{ d }}.diferencia) === 0 ? '—' :
                     pesos(Math.abs(Number({{ d }}.diferencia)))"></dd>

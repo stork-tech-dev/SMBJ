@@ -1,0 +1,37 @@
+{# Gift cards sin usar: activas y sin vencer a hoy, por mes de vencimiento. #}
+{% extends "pages/reportes/gift_cards/_base.html" %}
+{% import "pages/reportes/caja/_clases.html" as c %}
+
+{% block tabla %}
+<thead>
+    <tr>
+        <th class="{{ c.th }} pl-8">Vencen en</th>
+        <th class="{{ c.th_monto }}">Vendidas</th>
+        <th class="{{ c.th_monto }}">Valor vendidas</th>
+        <th class="{{ c.th_monto }}">De regalo</th>
+        <th class="{{ c.th_monto }}">Valor de regalo</th>
+        <th class="{{ c.th_monto }} pr-8">Total</th>
+    </tr>
+</thead>
+<tbody>
+    <template x-for="f in datos.filas" :key="f.mes">
+        <tr class="{{ c.fila }}">
+            <td class="{{ c.td }} pl-8" x-text="mes(f.mes)"></td>
+            <td class="{{ c.td_monto }}" x-text="f.vendidas"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(f.valor_vendidas)"></td>
+            <td class="{{ c.td_monto }}" x-text="f.regalo"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(f.valor_regalo)"></td>
+            <td class="{{ c.td_monto }} pr-8" x-text="pesos(Number(f.valor_vendidas) + Number(f.valor_regalo))"></td>
+        </tr>
+    </template>
+</tbody>
+<tfoot>
+    <tr x-show="datos.filas.length" class="{{ c.fila_subtotal }}">
+        <td class="{{ c.td }} pl-8" colspan="5" x-text="'Se deben ' + datos.cantidad + ' gift cards'"></td>
+        <td class="{{ c.td_monto }} pr-8" x-text="pesos(datos.total)"></td>
+    </tr>
+    <tr x-show="!datos.filas.length">
+        <td colspan="6" class="px-8 py-16 text-center text-texto-muted">No hay gift cards vigentes sin usar.</td>
+    </tr>
+</tfoot>
+{% endblock %}

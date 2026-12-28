@@ -1,8 +1,15 @@
 """
 Service del módulo de cambios de producto.
 
-Los cuatro tipos tienen reglas de valuación distintas para el precio
-reconocido del ítem devuelto — ver calcular_precio_reconocido(). No mezclar.
+Común, promoción y falla tienen reglas de valuación distintas para el
+precio reconocido del ítem devuelto — ver calcular_precio_reconocido(). No
+mezclar.
+
+Los tres canjes de gift card (virtual, física y plataforma, sesión 12) no
+devuelven productos: la gift card ocupa el lugar del total devuelto con su
+`valor_gift_card`. Lo que sobra se pierde, nunca suman puntos, y entregan
+código de cambio como una venta: con él, lo que se llevó la clienta se
+cambia después como cambio común (ticket de un cambio, ver la cadena).
 
 Reglas globales:
 - El cambio puede hacerse en cualquier local de la empresa.
@@ -34,6 +41,7 @@ from app.models.cambio import (
     CambioItemDevuelto,
     CambioItemNuevo,
     CambioOrigen,
+    TIPOS_GIFT_CARD,
     EstadoCambio,
     TipoCambio,
     TipoPromo,
@@ -483,18 +491,16 @@ def calcular_precio_reconocido(
       Precio de venta ACTUAL de la variante devuelta (sin historial).
       Siempre 100%.
 
-    GIFT CARD FÍSICA (gift_card_fisica):
-      Precio de venta ACTUAL. Siempre 100%.
-
     `promocion` ya no se crea (ver `iniciar_cambio`); queda en la enum por los
-    cambios confirmados antes de la regla nueva.
+    cambios confirmados antes de la regla nueva. Los canjes de gift card no
+    devuelven productos (ver `iniciar_cambio`).
     """
     if tipo == TipoCambio.COMUN:
         if venta_item is None:
             raise ReglaDeNegocio("El cambio común requiere el ítem de venta original")
         return Decimal(venta_item.precio_lista)
 
-    if tipo in (TipoCambio.FALLA, TipoCambio.GIFT_CARD_FISICA):
+    if tipo == TipoCambio.FALLA:
         return Decimal(variante_devuelta.precio_venta_efectivo)
 
     raise ReglaDeNegocio(f"Tipo de cambio desconocido: {tipo}")
@@ -946,13 +952,20 @@ def iniciar_cambio(
     codigos_cambio: list[str] | None = None,
     autorizador_id: int | None = None,
     ip_origen: str | None = None,
+    *,
+    codigo_gift_card: str | None = None,
+    clave: str | None = None,
+    plataforma_id: int | None = None,
+    monto_consumido: Decimal | None = None,
+    dispositivo_id: int | None = None,
 ) -> tuple[Cambio, list[str]]:
     """
     Crea un cambio en estado 'pendiente' con sus tickets.
 
-    Común y gift card llevan uno o más códigos de cambio: lo devuelto de
-    todos suma, para que el cliente pueda llevarse algo de más valor. Falla
-    no lleva ticket y sí un autorizador.
+    Común lleva uno o más códigos de cambio: lo devuelto de todos suma, para
+    que el cliente pueda llevarse algo de más valor. Falla no lleva ticket y
+    sí un autorizador. Los canjes de gift card no llevan ticket (ver
+    `_datos_del_canje`).
 
     No hay más "cambio de promoción": lo comprado en promoción se cambia como
     común y el sistema lo valúa solo (`_valuar_promociones`).
@@ -969,7 +982,15 @@ def iniciar_cambio(
             "Ya no hace falta elegir cambio de promoción: hacé un cambio común, "
             "el sistema detecta solo lo que se compró en promoción"
         )
-    if tipo == TipoCambio.FALLA:
+    canje = None
+    if tipo in TIPOS_GIFT_CARD:
+        if codigos:
+            raise ReglaDeNegocio("Un canje de gift card no lleva código de ticket")
+        canje = _datos_del_canje(
+            db, autor, tipo, punto_de_venta_id, dispositivo_id,
+            codigo_gift_card, clave, plataforma_id, monto_consumido, ip_origen,
+        )
+    elif tipo == TipoCambio.FALLA:
         if codigos:
             raise ReglaDeNegocio("El cambio por falla no lleva ticket")
         if autorizador_id is None:
@@ -988,6 +1009,7 @@ def iniciar_cambio(
         estado=EstadoCambio.PENDIENTE,
         created_at=ahora,
         updated_at=ahora,
+        **(canje or {}),
     )
     db.add(cambio)
     db.flush()
@@ -1005,11 +1027,72 @@ def iniciar_cambio(
         entidad="cambios",
         entidad_id=cambio.id,
         estado_anterior=None,
-        estado_nuevo={"tipo": tipo.value, "codigos_cambio": codigos},
+        estado_nuevo={
+            "tipo": tipo.value, "codigos_cambio": codigos,
+            **({"valor_gift_card": str(cambio.valor_gift_card),
+                "gift_card_id": cambio.gift_card_id,
+                "plataforma_id": cambio.plataforma_id} if canje else {}),
+        },
         ip_origen=ip_origen,
     )
 
     return cambio, avisos
+
+
+def _datos_del_canje(
+    db: Session,
+    autor: Usuario,
+    tipo: TipoCambio,
+    punto_de_venta_id: int,
+    dispositivo_id: int | None,
+    codigo_gift_card: str | None,
+    clave: str | None,
+    plataforma_id: int | None,
+    monto_consumido: Decimal | None,
+    ip_origen: str | None,
+) -> dict:
+    """
+    Lo que reconoce cada canje, validado:
+    - virtual: código + clave de una gift card propia (`gift_cards.validar_para_canje`);
+      un canje pendiente con la misma gift card se cancela solo.
+    - física: el valor fijo de la configuración, sin código.
+    - plataforma: una plataforma activa y el monto que consumió la clienta.
+    """
+    config = servicio_configuracion.config_gift_cards(db)
+    if tipo == TipoCambio.GIFT_CARD_VIRTUAL:
+        from app.services import gift_cards as servicio_gift_cards
+
+        if not codigo_gift_card or not clave:
+            raise ReglaDeNegocio("Ingresá el código de la gift card y la clave")
+        gc = servicio_gift_cards.validar_para_canje(
+            db, autor, punto_de_venta_id, dispositivo_id, codigo_gift_card, clave, ip_origen
+        )
+        for abandonado in db.execute(
+            select(Cambio).where(Cambio.gift_card_id == gc.id,
+                                 Cambio.estado == EstadoCambio.PENDIENTE)
+        ).scalars():
+            cancelar_cambio(db, autor, abandonado, ip_origen)
+        return {"gift_card_id": gc.id, "valor_gift_card": Decimal(gc.valor)}
+
+    if tipo == TipoCambio.GIFT_CARD_FISICA:
+        if not config["giftcard_fisica_habilitada"]:
+            raise ReglaDeNegocio("La gift card física está deshabilitada.")
+        if config["giftcard_fisica_valor"] is None:
+            raise ReglaDeNegocio("Falta cargar el valor de la gift card física.")
+        return {"valor_gift_card": Decimal(config["giftcard_fisica_valor"])}
+
+    # Plataforma
+    from app.models.turno import PlataformaGiftCard
+
+    if not config["giftcard_plataforma_habilitada"]:
+        raise ReglaDeNegocio("Las gift cards de plataforma están deshabilitadas.")
+    plataforma = db.get(PlataformaGiftCard, plataforma_id) if plataforma_id else None
+    if plataforma is None or not plataforma.activo:
+        raise ReglaDeNegocio("Elegí una plataforma activa")
+    monto = Decimal(str(monto_consumido or 0))
+    if monto <= 0:
+        raise ReglaDeNegocio("Ingresá el monto consumido en la plataforma")
+    return {"plataforma_id": plataforma.id, "valor_gift_card": monto}
 
 
 def agregar_origen(
@@ -1053,7 +1136,7 @@ def agregar_item_devuelto(
     cambio) llega con `cambio_item_nuevo_id`; sin él, si la variante es la de
     una unidad de esos tickets todavía no devuelta, se toma esa.
 
-    Para tipos comun/promocion/gift_card_fisica: hace falta el ítem de una de
+    Para tipos comun/promocion: hace falta el ítem de una de
     las ventas de los tickets. Si no llega `venta_item_id` (el buscador de
     producto del wizard no lo conoce, ver `_venta_item_disponible`), se
     resuelve solo buscándolo en esas ventas. La unidad de un retiro de
@@ -1065,6 +1148,8 @@ def agregar_item_devuelto(
     """
     if cambio.estado != EstadoCambio.PENDIENTE:
         raise ReglaDeNegocio("Solo se pueden agregar ítems a un cambio pendiente")
+    if cambio.es_canje_gift_card:
+        raise ReglaDeNegocio("En un canje de gift card no se devuelven productos.")
 
     avisos: list[str] = []
     variante = _variante(db, variante_id)
@@ -1101,7 +1186,7 @@ def agregar_item_devuelto(
         if not _ids_ventas_origen(db, cambio):
             raise ReglaDeNegocio("Ese producto no es el de ningún retiro de mercadería del cambio")
 
-    if cambio.tipo in (TipoCambio.COMUN, TipoCambio.GIFT_CARD_FISICA):
+    if cambio.tipo == TipoCambio.COMUN:
         if venta_item_id is None:
             venta_item_id = _venta_item_disponible(db, cambio, variante_id)
         venta_item = db.get(VentaItem, venta_item_id)
@@ -1349,24 +1434,34 @@ def calcular_diferencia(db: Session, cambio: Cambio) -> dict:
         if cambio.tipo == TipoCambio.COMUN:
             _valuar_promociones(db, cambio, devueltos, nuevos)
         db.flush()
+    # En un canje, la gift card ocupa el lugar de lo devuelto.
     total_devuelto = sum(
         (Decimal(i.precio_reconocido) for i in cambio.items_devueltos), Decimal("0")
-    )
+    ) + Decimal(cambio.valor_gift_card or 0)
 
-    total_nuevo = sum(Decimal(i.precio_actual) for i in cambio.items_nuevos)
+    total_nuevo = sum((Decimal(i.precio_actual) for i in cambio.items_nuevos), Decimal("0"))
     diferencia = total_nuevo - total_devuelto
     a_favor = diferencia < 0
+    sobrante = -diferencia if a_favor and cambio.es_canje_gift_card else Decimal("0")
 
+    if sobrante:
+        mensaje = f"Sobran ${sobrante:,.0f} que se pierden: ofrecele algo más a la clienta.".replace(",", ".")
+    elif a_favor:
+        mensaje = (
+            "La diferencia queda a favor del cliente. No se devuelve en dinero: "
+            "el cliente puede llevar más productos o la pierde."
+        )
+    else:
+        mensaje = None
     return {
         "diferencia": diferencia,
         "total_devuelto": total_devuelto,
         "total_nuevo": total_nuevo,
         "a_favor_cliente": a_favor,
         "unidades_mismo_producto": mismo_producto,
-        "mensaje": (
-            "La diferencia queda a favor del cliente. No se devuelve en dinero: "
-            "el cliente puede llevar más productos o la pierde."
-        ) if a_favor else None,
+        "valor_gift_card": cambio.valor_gift_card,
+        "sobrante": sobrante,
+        "mensaje": mensaje,
     }
 
 
@@ -1460,7 +1555,7 @@ def confirmar_cambio(
     """
     if cambio.estado != EstadoCambio.PENDIENTE:
         raise ReglaDeNegocio("Solo se pueden confirmar cambios en estado pendiente")
-    if not cambio.items_devueltos:
+    if not cambio.items_devueltos and not cambio.es_canje_gift_card:
         raise ReglaDeNegocio("El cambio debe tener al menos un ítem devuelto")
     if not cambio.items_nuevos:
         raise ReglaDeNegocio("El cambio debe tener al menos un ítem nuevo")
@@ -1503,10 +1598,11 @@ def confirmar_cambio(
     # su medio de pago: la suman el arqueo y Movimientos de caja. Sin turno
     # no hay caja donde registrarla, igual que una seña o un cobro de
     # joyero. Sin diferencia a cobrar no se exige turno: no entra plata.
+    from app.services.turnos import turno_para_operar
+
     turno = None
     if diferencia > 0:
         from app.services import medios_pago as servicio_medios
-        from app.services.turnos import turno_para_operar
 
         medio = servicio_medios.obtener_medio(db, medio_pago_diferencia_id)
         if not medio.activo:
@@ -1517,8 +1613,18 @@ def confirmar_cambio(
             db, medio, diferencia, plan_cuotas_diferencia_id
         )
         turno = turno_para_operar(cambio.punto_de_venta_id, db)
+    elif cambio.es_canje_gift_card:
+        # Un canje siempre va al turno: lo suma la línea informativa "Gift
+        # cards canjeadas" del arqueo aunque no haya diferencia a cobrar.
+        turno = turno_para_operar(cambio.punto_de_venta_id, db)
 
     antes = snapshot(cambio)
+
+    # ── Gift card propia: un solo uso (UPDATE condicional) ──────────────────
+    if cambio.tipo == TipoCambio.GIFT_CARD_VIRTUAL:
+        from app.services import gift_cards as servicio_gift_cards
+
+        servicio_gift_cards.marcar_usada(db, cambio.gift_card, cambio, autor, ip_origen)
 
     # ── Stock: devolver ítems entregados por el cliente ─────────────────────
     # Agrupado por (variante, venta de la unidad): con varios tickets, cada
@@ -1573,7 +1679,8 @@ def confirmar_cambio(
     # Con tickets de cambios, las ventas son las raíz de cada cadena. Lo
     # devuelto en cadena resta contra la venta que recibió los puntos de lo
     # nuevo en ese cambio anterior (`_venta_de_puntos`).
-    ventas_origen = raices
+    # Un canje de gift card nunca suma puntos: se sumaron al venderla.
+    ventas_origen = [] if cambio.es_canje_gift_card else raices
     cliente_id = _cliente_de_ventas(ventas_origen)
     if cliente_id is not None:
         devuelto_por_venta: dict[int, Decimal] = {}

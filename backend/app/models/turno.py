@@ -54,6 +54,9 @@ class TipoNotificacion(str, enum.Enum):
     # Un remito se recibió con diferencia entre lo mandado y lo recibido:
     # le avisa al stock central (Distribución) y a la Cuenta Maestra.
     DIFERENCIA_REMITO = "diferencia_remito"
+    # El mail de una gift card rebotó o no se pudo enviar tras los reintentos.
+    MAIL_REBOTADO = "mail_rebotado"
+    MAIL_ERROR = "mail_error"
 
 
 class Turno(Base):
@@ -282,7 +285,8 @@ class ArqueoItem(Base):
 class PlataformaGiftCard(Base):
     """
     Plataformas externas de gift cards virtuales (ej: Naranja X, Mercado Pago).
-    Configurables por Cuenta Maestra.
+    Configurables por Cuenta Maestra. Su canje es un cambio de tipo
+    `gift_card_plataforma` con el monto consumido.
     """
     __tablename__ = "plataformas_gift_card"
 
@@ -295,40 +299,6 @@ class PlataformaGiftCard(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now(), onupdate=func.now()
     )
-
-    usos: Mapped[list["GiftCardVirtualUso"]] = relationship(
-        "GiftCardVirtualUso", back_populates="plataforma"
-    )
-
-
-class GiftCardVirtualUso(Base):
-    """
-    Registro de cada uso de gift card virtual en una venta.
-    El saldo restante en la plataforma externa no se registra acá.
-    """
-    __tablename__ = "gift_cards_virtuales_uso"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    plataforma_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("plataformas_gift_card.id", ondelete="RESTRICT"),
-        nullable=False, index=True
-    )
-    venta_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("ventas.id", ondelete="RESTRICT"),
-        nullable=False, index=True
-    )
-    # Solo el monto consumido en esta operación.
-    monto_consumido: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
-    usuario_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=False
-    )
-
-    plataforma: Mapped["PlataformaGiftCard"] = relationship(
-        "PlataformaGiftCard", back_populates="usos"
-    )
-    venta: Mapped["Venta"] = relationship("Venta", foreign_keys=[venta_id])
-    usuario: Mapped["Usuario"] = relationship("Usuario", foreign_keys=[usuario_id])
 
 
 class Notificacion(Base):

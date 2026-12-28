@@ -40,8 +40,20 @@ function listadoCambios() {
                 comun: 'Común',
                 promocion: 'Promoción',
                 falla: 'Por falla',
-                gift_card_fisica: 'Gift card',
+                gift_card_fisica: 'Gift card física',
+                gift_card_virtual: 'Gift card virtual',
+                gift_card_plataforma: 'Gift card de plataforma',
             }[tipo] || tipo;
+        },
+
+        /* "Venta origen": los tickets, o la gift card en un canje. Un cambio
+           común con el código de un canje muestra ese código (es un ticket). */
+        origenTexto(c) {
+            if (c.valor_gift_card) {
+                const de = c.plataforma_nombre ? ` (${c.plataforma_nombre})` : '';
+                return `Canje de gift card${de}`;
+            }
+            return c.origenes.map((o) => o.codigo).join(', ') || '—';
         },
 
         etiquetaEstado(estado) {
@@ -110,6 +122,20 @@ function nuevoCambio(codigoInicial = '') {
             codigos: [],
             autorizador_id: null,
             punto_de_venta_id: null,
+            // Canjes de gift card
+            codigo_gift_card: '',
+            clave: '',
+            plataforma_id: null,
+            monto_consumido: null,
+        },
+        opciones: { virtual: true, fisica: { habilitada: false, valor: null },
+                    plataforma: { habilitada: false, plataformas: [] } },
+
+        get usaTickets() {
+            return ['comun', 'promocion'].includes(this.form.tipo);
+        },
+        get esCanje() {
+            return this.form.tipo.startsWith('gift_card');
         },
         // Los tickets del cambio ya iniciado ({codigo, ...}), y el campo
         // para sumar otro desde "Ítems devueltos".
@@ -148,6 +174,9 @@ function nuevoCambio(codigoInicial = '') {
                 const resp = await fetch(URL_AUTORIZADORES, { credentials: 'same-origin' });
                 if (resp.ok) this.autorizadores = await resp.json();
             } catch (_) { /* no bloquea */ }
+            try {
+                this.opciones = await window.pedir(`${URL_CAMBIOS}/opciones-gift-card`);
+            } catch (_) { /* solo la virtual */ }
         },
 
         // ── Paso 0: iniciar cambio ──────────────────────────────────────────
@@ -224,8 +253,8 @@ function nuevoCambio(codigoInicial = '') {
                 return;
             }
             // Lo que quedó tipeado sin tocar "Agregar" también cuenta.
-            if (this.form.codigo_cambio.trim() && !(await this.agregarCodigo())) return;
-            if (this.form.tipo !== 'falla' && !this.form.codigos.length) {
+            if (this.usaTickets && this.form.codigo_cambio.trim() && !(await this.agregarCodigo())) return;
+            if (this.usaTickets && !this.form.codigos.length) {
                 window.toast('Ingresá el código de cambio del ticket', 'error');
                 return;
             }
@@ -235,9 +264,16 @@ function nuevoCambio(codigoInicial = '') {
                 const body = {
                     tipo: this.form.tipo,
                     punto_de_venta_id: this.form.punto_de_venta_id,
-                    codigos_cambio: this.form.tipo !== 'falla' ? this.form.codigos : [],
+                    codigos_cambio: this.usaTickets ? this.form.codigos : [],
                     autorizador_id: this.form.tipo === 'falla' ? this.form.autorizador_id : null,
                 };
+                if (this.form.tipo === 'gift_card_virtual') {
+                    body.codigo_gift_card = this.form.codigo_gift_card;
+                    body.clave = this.form.clave;
+                } else if (this.form.tipo === 'gift_card_plataforma') {
+                    body.plataforma_id = this.form.plataforma_id;
+                    body.monto_consumido = this.form.monto_consumido;
+                }
 
                 const resp = await fetch(URL_CAMBIOS, {
                     method: 'POST',
@@ -248,6 +284,7 @@ function nuevoCambio(codigoInicial = '') {
 
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}));
+                    if (this.form.tipo === 'gift_card_virtual') this.form.clave = '';
                     throw new Error(window.mensajeDeError(err, 'No se pudo iniciar el cambio'));
                 }
 
@@ -261,7 +298,8 @@ function nuevoCambio(codigoInicial = '') {
                     try { this.avisos = JSON.parse(hdr); } catch (_) {}
                 }
 
-                this.paso = 1;
+                // Un canje no devuelve productos: directo a los nuevos.
+                this.paso = this.esCanje ? 2 : 1;
             } catch (e) {
                 window.toast(e.message, 'error');
             } finally {

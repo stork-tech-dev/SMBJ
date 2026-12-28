@@ -191,6 +191,13 @@ CONFIGURACION_SECCIONES = [
         "recurso": Recurso.PROMOCIONES,
     },
     {
+        "nombre": "Gift cards",
+        "descripcion": "Vencimiento, montos, gift card física y plataformas",
+        "url": "/configuracion-gift-cards",
+        "modulo": None,
+        "solo_maestra": True,
+    },
+    {
         "nombre": "Conceptos de novedad",
         "descripcion": "Gastos y ajustes de caja: si suman o restan al efectivo",
         "url": "/conceptos-novedad",
@@ -212,6 +219,17 @@ SECCIONES_VENTAS = [
             "descuento, subtotal, recargo por cuotas, importe final y el medio "
             "de pago con que se cobró cada una. Incluye las "
             "anuladas (se muestran tachadas, no se excluyen del listado)."
+        ),
+    },
+    {
+        "nombre": "Gift cards",
+        "descripcion": "Vendidas, de regalo, usadas y pendientes; reenvío y corrección de mail",
+        "url": "/gift-cards",
+        "modulo": Modulo.VENTAS,
+        "title": (
+            "Las gift cards virtuales vendidas en los locales y las de regalo de "
+            "la empresa, con su estado. Quien las administra reenvía el PDF, "
+            "corrige el mail o las anula."
         ),
     },
     {
@@ -282,6 +300,7 @@ RUTA_REPORTES_PRODUCTO = "/reportes/productos"
 RUTA_REPORTES_CAJA = "/reportes/caja"
 RUTA_REPORTES_VENTAS = "/reportes/ventas"
 RUTA_REPORTES_PRODUCTIVIDAD = "/reportes/productividad"
+RUTA_REPORTES_GIFT_CARDS = "/reportes/gift-cards"
 
 _CRITERIO_BAJO_MINIMO = (
     "Combinaciones de producto y ubicación cuyo stock actual es igual o "
@@ -425,6 +444,51 @@ SECCIONES_REPORTES_PRODUCTIVIDAD = [
 ]
 
 
+# Reportes de Gift Cards (sesión 12): por rango de fechas salvo "sin usar",
+# que es a hoy. Plantilla en `pages/reportes/gift_cards/{plantilla}.html`,
+# endpoint en `/api/v1/reportes/gift-cards/{slug}`.
+# slug, plantilla, nombre, descripción, criterio, filtros que lleva
+_REPORTES_GIFT_CARDS = [
+    ("movimientos", "movimientos", "Gift cards emitidas",
+     "Vendidas y de regalo; usadas, vencidas y anuladas, con valor y cobrado, por local y vendedora.",
+     "Una fila por gift card emitida en esas fechas (las de una venta sin "
+     "cobrar todavía no se emitieron). Valor es el monto de la gift card; "
+     "cobrado, lo que se cobró (con descuentos; $0 en las de regalo).",
+     {"rango", "local", "usuario", "estado", "origen"}),
+    ("pendientes", "pendientes", "Gift cards sin usar",
+     "Cantidad y valor de las que siguen vigentes: lo que todavía se debe.",
+     "Las activas que no vencieron a hoy, agrupadas por mes de vencimiento: "
+     "es mercadería que todavía se debe.",
+     {"local"}),
+    ("claves-fallidas", "claves_fallidas", "Claves mal puestas",
+     "Cuándo, en qué local y con qué usuario.",
+     "Cada clave incorrecta al canjear una gift card, con el local y el "
+     "usuario. De la gift card se muestran solo los últimos 4 del código.",
+     {"rango", "local", "usuario"}),
+    ("mails-repetidos", "mails_repetidos", "Mails repetidos",
+     "El mismo mail en varias gift cards.",
+     "Los mails que recibieron más de una gift card en esas fechas, "
+     "vendidas o de regalo.",
+     {"rango"}),
+]
+
+REPORTES_GIFT_CARDS = {
+    slug: {"plantilla": plantilla, "nombre": nombre, "criterio": criterio, "filtros": filtros}
+    for slug, plantilla, nombre, _descripcion, criterio, filtros in _REPORTES_GIFT_CARDS
+}
+
+SECCIONES_REPORTES_GIFT_CARDS = [
+    {
+        "nombre": nombre,
+        "descripcion": descripcion,
+        "url": f"{RUTA_REPORTES_GIFT_CARDS}/{slug}",
+        "modulo": Modulo.REPORTES,
+        "title": criterio,
+    }
+    for slug, _plantilla, nombre, descripcion, criterio, _filtros in _REPORTES_GIFT_CARDS
+]
+
+
 def _grupo_de_reportes(nombre: str, url: str, secciones: list[dict]) -> dict:
     """
     Tarjeta que agrupa otras: se ve si alguna de las suyas se ve (ver
@@ -444,6 +508,8 @@ SECCIONES_REPORTES = [
     _grupo_de_reportes("Reportes de Ventas", RUTA_REPORTES_VENTAS, SECCIONES_VENTAS),
     _grupo_de_reportes("Reportes de Producto", RUTA_REPORTES_PRODUCTO, SECCIONES_REPORTES_PRODUCTO),
     _grupo_de_reportes("Reportes de Caja", RUTA_REPORTES_CAJA, SECCIONES_REPORTES_CAJA),
+    _grupo_de_reportes("Reportes de Gift Cards", RUTA_REPORTES_GIFT_CARDS,
+                       SECCIONES_REPORTES_GIFT_CARDS),
     _grupo_de_reportes("Reportes de Productividad", RUTA_REPORTES_PRODUCTIVIDAD,
                        SECCIONES_REPORTES_PRODUCTIVIDAD),
 ]
@@ -703,10 +769,12 @@ def contexto_base(request: Request, db: Session, actual, **extra) -> dict:
         # los clientes.
         "es_maestra": _es_maestra(actual),
         # La campanita del header se activa para quienes reciben algún aviso:
-        # diferencias de caja (Dueño, Cuenta Maestra) y remitos recibidos con
-        # diferencia (Distribución, Cuenta Maestra).
+        # diferencias de caja (Dueño, Cuenta Maestra), remitos recibidos con
+        # diferencia (Distribución, Cuenta Maestra) y mails de gift card
+        # rebotados (todo usuario con Caja ver: vendedoras y supervisoras).
         "recibe_notificaciones": (
-            actual.rol is not None and actual.rol.nombre in ROLES_CON_CAMPANA
+            (actual.rol is not None and actual.rol.nombre in ROLES_CON_CAMPANA)
+            or resolver_permiso(db, actual.id, Modulo.CAJA, "ver")
         ),
         # El ícono "Caja" de la barra inferior mobile (movimientos de caja
         # del local). La barra está en TODAS las pantallas mobile —ventas,
@@ -1044,6 +1112,16 @@ async def ajustes_base_de_datos(
     )
 
 
+@router.get("/configuracion-gift-cards", response_class=HTMLResponse)
+async def configuracion_gift_cards(
+    request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(SOLO_MAESTRA))
+):
+    """Vencimiento, montos, gift card física y plataformas (solo Cuenta Maestra)."""
+    return _pagina_de_maestra(
+        request, db, usuario, "pages/configuracion/gift_cards.html", "Gift cards", "/configuracion",
+    )
+
+
 # ============================================================================
 # ETIQUETAS
 # ============================================================================
@@ -1200,6 +1278,66 @@ async def reportes_de_caja(
     request: Request, db: Session = Depends(get_db), usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_CAJA)))
 ):
     return _sub_hub_reportes(request, db, usuario, "Reportes de Caja", SECCIONES_REPORTES_CAJA)
+
+
+@router.get(RUTA_REPORTES_GIFT_CARDS, response_class=HTMLResponse)
+async def reportes_de_gift_cards(
+    request: Request, db: Session = Depends(get_db),
+    usuario=Depends(requiere_pagina(_tarjeta_visible(RUTA_REPORTES_GIFT_CARDS))),
+):
+    return _sub_hub_reportes(
+        request, db, usuario, "Reportes de Gift Cards", SECCIONES_REPORTES_GIFT_CARDS
+    )
+
+
+@router.get(RUTA_REPORTES_GIFT_CARDS + "/{slug}", response_class=HTMLResponse)
+async def reporte_de_gift_cards(
+    slug: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    usuario=Depends(requiere_pagina((Modulo.REPORTES, "ver"))),
+):
+    """Los cuatro comparten molde (`pages/reportes/gift_cards/_base.html`)."""
+    reporte = REPORTES_GIFT_CARDS.get(slug)
+    if reporte is None:
+        raise HTTPException(status_code=404, detail="Reporte inexistente")
+    return templates.TemplateResponse(
+        request,
+        f"pages/reportes/gift_cards/{reporte['plantilla']}.html",
+        contexto_base(
+            request, db, usuario,
+            titulo=reporte["nombre"],
+            ruta_activa=RUTA_HUB_REPORTES,
+            slug=slug,
+            criterio=reporte["criterio"],
+            filtros=sorted(reporte["filtros"]),
+        ),
+    )
+
+
+@router.get("/gift-cards", response_class=HTMLResponse)
+async def gift_cards(
+    request: Request, db: Session = Depends(get_db),
+    # Lo que consume: el listado de la API (Ventas ver).
+    usuario=Depends(requiere_pagina((Modulo.VENTAS, "ver"))),
+):
+    """
+    Vendidas y de regalo, con su administración. Los combos de local y
+    vendedora salen del servidor: el listado no expone una API de opciones.
+    """
+    from app.services import reportes_gift_cards as servicio_reportes_gc
+    from app.services import stock as servicio_stock
+
+    return templates.TemplateResponse(
+        request,
+        "pages/gift_cards/listado.html",
+        _contexto_ventas(
+            request, db, usuario, "Gift cards", ruta_activa="/ventas",
+            locales=[{"id": l.id, "nombre": l.nombre} for l in servicio_stock.opciones_locales(db)],
+            usuarios=[{"id": u.id, "nombre": u.nombre}
+                      for u in servicio_reportes_gc.opciones_usuarios(db)],
+        ),
+    )
 
 
 @router.get(RUTA_REPORTES_PRODUCTIVIDAD, response_class=HTMLResponse)
@@ -1721,6 +1859,7 @@ def _contexto_ventas(request, db, usuario, titulo, **extra):
         puede_vender=puede("crear"),
         puede_descontar=puede("crear", Recurso.VENTA_DESCUENTO),
         puede_anular=puede("eliminar", Recurso.VENTA_ANULAR),
+        puede_administrar_gift_cards=puede("editar", Recurso.GIFTCARD_ADMINISTRAR),
         puede_ver_clientes=resolver_permiso(db, usuario.id, Modulo.CLIENTES, "ver"),
         puede_operar_caja=resolver_permiso(db, usuario.id, Modulo.CAJA, "crear"),
         # ID numérico del punto de venta para el componente cajaTurno() de caja.js.
@@ -1843,6 +1982,15 @@ _PANTALLAS_MOBILE = {
         "activa": "stock",
         # Niveles del filtro de categoría en cascada.
         "extra": {"nivel_maximo": NIVEL_MAXIMO},
+    },
+    # Venta de gift card (sesión 12): monto y mail; el cobro sigue en
+    # /ventas/finalizar, como cualquier venta.
+    "/ventas/gift-card": {
+        "permiso": (Modulo.VENTAS, "crear"),
+        "plantilla": "pages/ventas/mobile/gift_card.html",
+        "titulo": "Gift card",
+        "volver": "/ventas",
+        "activa": "inicio",
     },
     "/ventas/anular": {
         "permiso": (Modulo.VENTAS, "eliminar", Recurso.VENTA_ANULAR),

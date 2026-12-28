@@ -59,21 +59,100 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
         // solo al tocar "+ Agregar otro ticket".
         agregandoTicket: false,
 
+        // Canjes de gift card (sesión 12): qué ofrece la configuración, lo
+        // que se está cargando y el cambio ya creado (validado) del canje.
+        opciones: { virtual: true, fisica: { habilitada: false, valor: null },
+                    plataforma: { habilitada: false, plataformas: [] } },
+        gc: { codigo: '', valido: false, mensaje: '', clave: '', plataforma_id: null, monto: null },
+        canje: null,
+
         pesos: (v) => window.pesos(v),
+        fechaDia: (v) => window.fechaDia ? window.fechaDia(v) : v,
 
         async init() {
             try {
                 this.autorizadores = await pedir(URL_AUTORIZADORES);
             } catch (_) { /* no bloquea: el selector queda vacío */ }
+            try {
+                this.opciones = await pedir(`${URL_CAMBIOS}/opciones-gift-card`);
+            } catch (_) { /* sin opciones: solo la virtual */ }
+            this.$watch('form.tipo', () => {
+                this.canje = null;
+                this.gc = { codigo: '', valido: false, mensaje: '', clave: '', plataforma_id: null, monto: null };
+            });
             if (this.codigoCompleto) this.buscarTicket();
         },
 
+        // Común y promoción llevan tickets; falla y los canjes, no.
+        get usaTickets() {
+            return ['comun', 'promocion'].includes(this.form.tipo);
+        },
+
+        get esCanje() {
+            return this.form.tipo.startsWith('gift_card');
+        },
+
         get puedeContinuar() {
+            if (this.form.tipo === 'gift_card_virtual') return Boolean(this.canje);
+            if (this.form.tipo === 'gift_card_fisica') return Boolean(this.opciones.fisica.valor);
+            if (this.form.tipo === 'gift_card_plataforma') {
+                return Boolean(this.gc.plataforma_id && Number(this.gc.monto) > 0);
+            }
             return this.form.tipo === 'falla' || this.elegidos.length > 0;
         },
 
         get verCampoCodigo() {
-            return this.form.tipo !== 'falla' && (!this.tickets.length || this.agregandoTicket);
+            return this.usaTickets && (!this.tickets.length || this.agregandoTicket);
+        },
+
+        /* Lo leído por la cámara, la pistola o el tipeo: lo interpreta el
+           backend (gift card, QR de sucursales, etiqueta de producto u otra
+           empresa). Si es una gift card, se pide la clave. */
+        async leerGiftCard(texto) {
+            const lectura = String(texto || '').trim();
+            if (!lectura) return;
+            this.gc.codigo = lectura;
+            try {
+                const r = await pedir('/api/v1/gift-cards/interpretar', {
+                    method: 'POST',
+                    body: JSON.stringify({ lectura }),
+                });
+                this.gc.valido = r.valido;
+                this.gc.mensaje = r.valido ? '' : r.mensaje;
+                if (r.valido) this.$nextTick(() => this.$refs.clave?.focus());
+            } catch (e) {
+                this.gc.valido = false;
+                this.gc.mensaje = e.message;
+            }
+        },
+
+        /* Código + clave → el cambio (pendiente) del canje. Sin ítems
+           devueltos: se sigue a los ítems nuevos. */
+        async validarGiftCard() {
+            this.enviando = true;
+            try {
+                this.canje = await this.crearCambio({
+                    codigo_gift_card: this.gc.codigo,
+                    clave: this.gc.clave,
+                });
+            } catch (e) {
+                window.toast(e.message, 'error');
+                this.gc.clave = '';
+            } finally {
+                this.enviando = false;
+            }
+        },
+
+        crearCambio(extra = {}) {
+            return pedir(URL_CAMBIOS, {
+                method: 'POST',
+                body: JSON.stringify({
+                    tipo: this.form.tipo,
+                    punto_de_venta_id: this.puntoDeVentaId,
+                    codigos_cambio: [],
+                    ...extra,
+                }),
+            });
         },
 
         // Lo que suma lo elegido de todos los tickets.
@@ -165,6 +244,23 @@ function cambioTipo(puntoDeVentaId, codigoInicial = '') {
         },
 
         async iniciar() {
+            if (this.esCanje) {
+                if (this.canje) {
+                    window.location.href = `/cambios/nuevo/nuevos?id=${this.canje.id}`;
+                    return;
+                }
+                this.enviando = true;
+                try {
+                    const cambio = await this.crearCambio(this.form.tipo === 'gift_card_plataforma'
+                        ? { plataforma_id: this.gc.plataforma_id, monto_consumido: this.gc.monto }
+                        : {});
+                    window.location.href = `/cambios/nuevo/nuevos?id=${cambio.id}`;
+                } catch (e) {
+                    window.toast(e.message, 'error');
+                    this.enviando = false;
+                }
+                return;
+            }
             if (this.form.tipo !== 'falla' && !this.tickets.length) {
                 window.toast('Ingresá el código de cambio del ticket', 'error');
                 return;
@@ -315,6 +411,8 @@ function cambioNuevos() {
         ...window.busquedaProductosCambio(),
         // Modal "¿Agregar sin stock?" (`window.confirmacionSinStock`).
         confirmacion: { abierta: false, titulo: '', mensaje: '', advertencia: '', accion: () => {} },
+        // Canje de gift card con sobrante: se pierde, se avisa antes.
+        sobrante: { abierta: false, titulo: '', mensaje: '', accion: () => {} },
 
         pesos: (v) => window.pesos(v),
 
@@ -414,8 +512,18 @@ function cambioNuevos() {
             } catch (_) { /* se vuelve a pedir en confirmar */ }
         },
 
-        continuar() {
+        continuar(confirmado = false) {
             if (!this.items.length) return;
+            const sobra = Number(this.diferencia?.sobrante || 0);
+            if (sobra > 0 && !confirmado) {
+                this.sobrante = {
+                    abierta: true,
+                    titulo: 'Sobra plata de la gift card',
+                    mensaje: `Sobran ${this.pesos(sobra)} que se pierden. ¿Querés ofrecerle algo más?`,
+                    accion: () => this.continuar(true),
+                };
+                return;
+            }
             window.location.href = `/cambios/nuevo/confirmar?id=${this.cambioId}`;
         },
     };

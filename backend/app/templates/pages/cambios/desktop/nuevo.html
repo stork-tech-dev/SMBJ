@@ -59,7 +59,13 @@
                     <select x-model="form.tipo" class="campo-linea appearance-none pr-10 w-full">
                         <option value="comun">Cambio común</option>
                         <option value="falla">Cambio por falla</option>
-                        <option value="gift_card_fisica">Gift card física</option>
+                        <option value="gift_card_virtual">Gift card virtual</option>
+                        <template x-if="opciones.fisica.habilitada">
+                            <option value="gift_card_fisica">Gift card física</option>
+                        </template>
+                        <template x-if="opciones.plataforma.habilitada && opciones.plataforma.plataformas.length">
+                            <option value="gift_card_plataforma">Gift card de plataforma</option>
+                        </template>
                     </select>
                     <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                         {{ icono('chevron') }}
@@ -69,7 +75,48 @@
 
             {# Uno o más tickets: lo devuelto de todos suma, para que el
                cliente pueda llevarse algo de más valor. #}
-            <div x-show="form.tipo !== 'falla'" class="flex flex-col gap-1">
+            {# Canjes de gift card (sesión 12). La pistola escribe el código y Enter. #}
+            <div x-show="form.tipo === 'gift_card_virtual'" x-cloak class="grid gap-4 sm:grid-cols-2">
+                <div class="flex flex-col gap-1">
+                    <label for="codigo-gc" class="text-sm font-semibold text-texto-header">Código de la gift card</label>
+                    <input id="codigo-gc" x-model="form.codigo_gift_card" autocomplete="off"
+                           placeholder="GCS 4TR8 2MWA" class="campo-linea uppercase"
+                           @keydown.enter.prevent="$refs.claveGc.focus()">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label for="clave-gc" class="text-sm font-semibold text-texto-header">Clave</label>
+                    <input id="clave-gc" x-ref="claveGc" x-model="form.clave" type="password"
+                           autocomplete="off" inputmode="numeric" maxlength="7" class="campo-linea"
+                           @keydown.enter.prevent="iniciar()">
+                </div>
+            </div>
+            <p x-show="form.tipo === 'gift_card_fisica'" x-cloak class="text-base">
+                Vale <strong class="tabular-nums" x-text="pesos(opciones.fisica.valor)"></strong>. No lleva código.
+            </p>
+            <div x-show="form.tipo === 'gift_card_plataforma'" x-cloak class="grid gap-4 sm:grid-cols-2">
+                <div class="flex flex-col gap-1">
+                    <label for="plataforma-gc" class="text-sm font-semibold text-texto-header">Plataforma</label>
+                    <div class="relative">
+                        <select id="plataforma-gc" x-model.number="form.plataforma_id"
+                                class="campo-linea appearance-none pr-10 w-full">
+                            <option :value="null">Elegí una</option>
+                            <template x-for="p in opciones.plataforma.plataformas" :key="p.id">
+                                <option :value="p.id" x-text="p.nombre"></option>
+                            </template>
+                        </select>
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                            {{ icono('chevron') }}
+                        </span>
+                    </div>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label for="monto-gc" class="text-sm font-semibold text-texto-header">Monto consumido</label>
+                    <input id="monto-gc" x-model.number="form.monto_consumido" type="number" min="1"
+                           step="0.01" class="campo-linea">
+                </div>
+            </div>
+
+            <div x-show="usaTickets" class="flex flex-col gap-1">
                 <label for="cambio-codigo" class="text-sm font-semibold text-texto-header">
                     Códigos de cambio de los tickets
                 </label>

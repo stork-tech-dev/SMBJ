@@ -29,9 +29,11 @@ TABLAS_A_VACIAR = (
     # Catálogo
     "productos", "producto_variantes", "producto_fotos", "stock", "movimientos_stock",
     # Ventas
-    "ventas", "venta_items", "venta_pagos", "gift_cards_virtuales_uso",
+    "ventas", "venta_items", "venta_pagos",
     # Las fotos de las promos de esas ventas (guardan ids de productos).
     "promociones_aplicadas",
+    # Gift cards (sesión 12): vendidas y de regalo, con sus credenciales y mails.
+    "gift_cards", "gift_card_credenciales", "gift_card_envios", "gift_card_claves_fallidas",
     # Compras y remitos
     "compras", "compra_items", "remitos", "remito_items",
     # Cambios y retiros de mercadería

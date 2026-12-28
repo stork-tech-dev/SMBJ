@@ -13,7 +13,7 @@
 {% from "components/opciones_anulacion.html" import opciones_anulacion %}
 
 {% block contenido_mobile %}
-<div x-data="anularVenta({{ punto_de_venta_id_num }})" x-init="cargar()">
+<div x-data="anularVenta({{ punto_de_venta_id_num }}, {{ 'true' if puede_administrar_gift_cards else 'false' }})" x-init="cargar()">
 
     {% if sin_asignacion %}
     <p class="mt-4 p-5 rounded-input bg-danger/15 text-danger text-base">
@@ -44,7 +44,8 @@
                         class="w-full py-3 flex items-center justify-between gap-3 text-left
                                min-h-toque">
                     <span class="min-w-0 flex-1">
-                        <span class="block text-base font-medium truncate" x-text="v.numero"></span>
+                        <span class="block text-base font-medium truncate"
+                              x-text="v.numero + (v.tipo === 'gift_card' ? ' · Gift card' : '')"></span>
                         <span class="block text-sm text-texto-muted truncate"
                               x-text="(v.cliente?.nombre_completo || 'Sin cliente') + ' · '
                                       + new Date(v.created_at).toLocaleTimeString('es-AR',

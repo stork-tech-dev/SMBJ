@@ -13,6 +13,8 @@
      al_leer   expresión Alpine que se ejecuta después de cargarlo
                (ej. 'buscar()').
      clases    clases extra de posición/borde según dónde se ubique.
+     con_qr    True para leer también QR (canje de gift cards: el PDF trae
+               el DataMatrix del código y el QR de sucursales).
 
    Si el navegador no tiene cámara, el botón no aparece. Si falta https o
    niegan el permiso, avisa con un toast: el campo sigue funcionando a mano.
@@ -24,12 +26,12 @@
 
 {% from "components/icons.html" import icono %}
 
-{% macro boton_escanear(destino, al_leer, clases='') %}
+{% macro boton_escanear(destino, al_leer, clases='', con_qr=false) %}
 <button type="button" aria-label="Escanear con la cámara"
         {# Sin https el navegador esconde `mediaDevices`: ahí el botón se
            muestra igual, para que el toast explique por qué no anda. #}
         x-show="!window.isSecureContext || !!navigator.mediaDevices"
-        @click="window.escanearCodigo()
+        @click="window.escanearCodigo({{ '{ conQr: true }' if con_qr else '' }})
                     .then((c) => { if (!c) return; {{ destino }} = c; $nextTick(() => { {{ al_leer }} }); })
                     .catch((e) => window.toast(e.message, 'error'))"
         class="grid place-items-center min-h-toque min-w-toque text-texto-muted

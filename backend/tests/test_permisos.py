@@ -203,6 +203,9 @@ _API_SIN_PERMISO = {
     # marca del sistema, sin datos de la base. Lo usan pantallas con permisos
     # distintos (venta, cambio, consulta de stock, remito).
     "/api/v1/productos/codigo-no-encontrado",
+    # Entregas y rebotes de Postmark: sin sesión, los autentica el token
+    # secreto de la URL (comparado en tiempo constante).
+    "/api/v1/webhooks/email",
 }
 
 # Pantallas sin permiso propio: el login, el cambio de contraseña, el inicio
@@ -328,13 +331,16 @@ _ENDPOINTS_DEL_CELULAR = {
     "ventas": {"en_curso", "opciones_descuento", "producto_escaneado", "anular", "asociar_cliente",
                "confirmar", "descuento_cumpleanos", "aplicar_descuento", "quitar_item",
                "agregar_item", "medios_de_pago", "registrar_pagos", "descartar", "detalle",
-               "iniciar", "listar", "opciones_anulacion"},
+               "iniciar", "listar", "opciones_anulacion", "iniciar_gift_card", "editar_gift_card",
+               "descuento_gift_card"},
     "turnos": {"turno_activo", "efectivo_cierre_anterior", "abrir_turno", "unirse_a_turno",
                "arqueo_esperado", "registrar_arqueo"},
     "senas": {"medios_de_pago", "registrar", "comprobante"},
     "cambios": {"ticket", "iniciar", "obtener", "agregar_item_devuelto", "agregar_item_nuevo",
                 "quitar_item_devuelto", "quitar_item_nuevo", "buscar_productos",
-                "diferencia", "medios_de_pago", "confirmar", "stock_en_cambio", "anular"},
+                "diferencia", "medios_de_pago", "confirmar", "stock_en_cambio", "anular",
+                "opciones_gift_card"},
+    "gift_cards": {"interpretar"},
     "remitos": {"listar", "crear", "despachar", "confirmar", "detalle", "pdf", "cancelar",
                 "rechazar"},
     "operaciones_caja": {"efectivo_disponible", "registrar_retiro", "conceptos_activos",

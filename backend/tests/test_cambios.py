@@ -6,6 +6,7 @@ ticket del código de cambio, para elegir ahí cuáles devuelve el cliente.
 from decimal import Decimal
 
 import pytest
+from fastapi import Response
 
 from app.models.cambio import TipoCambio
 from app.services import cambios as servicio_cambios
@@ -1386,7 +1387,8 @@ def test_una_vendedora_no_inicia_un_cambio_en_otro_local(db, autor, venta, local
     propio = DeviceScope(restringido=True, punto_de_venta_id=local.id)
     with pytest.raises(HTTPException) as error:
         api.iniciar(
-            datos=datos, request=None, db=db, autor=autor, scope=propio, dispositivo=None
+            datos=datos, request=None, response=Response(), db=db, autor=autor, scope=propio,
+            dispositivo=None,
         )
     assert error.value.status_code == 403
 
@@ -1599,7 +1601,7 @@ def iniciar_desde(db, autor, venta):
             codigos_cambio=[codigo or venta.codigo_cambio],
         )
         return api.iniciar(
-            datos=datos, request=None, db=db, autor=autor,
+            datos=datos, request=None, response=Response(), db=db, autor=autor,
             scope=scope or DeviceScope(restringido=False), dispositivo=dispositivo,
         )
 

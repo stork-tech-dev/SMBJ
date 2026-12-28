@@ -181,7 +181,8 @@
        Sale de GET /ventas/en-curso. Si no hay ninguna, la respuesta trae
        `venta: null` y este bloque simplemente no se dibuja: "no hay venta
        abierta" es una respuesta válida, no un error. #}
-    <a x-show="enCurso" x-cloak :href="'/ventas/carrito'"
+    <a x-show="enCurso" x-cloak
+       :href="enCurso && enCurso.tipo === 'gift_card' ? '/ventas/finalizar' : '/ventas/carrito'"
        class="mt-4 flex items-center gap-3 p-4 rounded-input bg-danger/15 text-danger
               hover:opacity-90">
         {{ icono('alerta', clases='w-6 h-6 shrink-0') }}
@@ -209,8 +210,8 @@
     </div>
 
     {# ---------- Accesos rápidos ----------
-       Seis tarjetas iguales en dos columnas. El alto de cada fila sale del
-       alto de la pantalla (`.accesos-rapidos` en custom.css): las seis
+       Siete tarjetas iguales en dos columnas. El alto de cada fila sale del
+       alto de la pantalla (`.accesos-rapidos` en custom.css): todas
        entran sin scrollear, que es lo que se usa todo el día. #}
     <div class="accesos-rapidos mt-5">
         {{ tarjeta_acceso('/ventas/consulta-stock', 'box', 'Consultar stock') }}
@@ -221,6 +222,8 @@
         {{ tarjeta_acceso('/caja/operaciones', 'billete', 'Operaciones de caja', puede_operar_caja) }}
         {{ tarjeta_acceso('/cambios/nuevo', 'portapapeles', 'Cambios', puede_vender) }}
         {{ tarjeta_acceso('/senas', 'alcancia', 'Señas', puede_vender) }}
+        {# Venta de gift cards virtuales (sesión 12). #}
+        {{ tarjeta_acceso('/ventas/gift-card', 'regalo', 'Gift card', puede_vender) }}
     </div>
 
     <button type="button" @click="cerrarSesion()"

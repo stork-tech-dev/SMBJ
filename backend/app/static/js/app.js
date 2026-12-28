@@ -1046,8 +1046,12 @@ window.webcamCapture = function () {
    un código de barras leído de costado puede dar un texto equivocado, y
    el DataMatrix trae su propia corrección de errores.
 
+   Con `conQr` lee también QR: el canje de gift cards (sesión 12) tiene que
+   reconocer el QR de sucursales del PDF para avisar que no es la gift card.
+
    Uso (ver components/boton_escanear.html):
      const codigo = await window.escanearCodigo();
+     const lectura = await window.escanearCodigo({ conQr: true });
    -------------------------------------------------------------------------- */
 
 const ZXING_URL = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
@@ -1075,15 +1079,16 @@ const FORMATOS_LECTOR = ['data_matrix', 'code_39'];
 
 /*
  * Devuelve `async (cuadrado, franja) => {texto, formato} | null` con el
- * motor disponible: `cuadrado` es el recorte del DataMatrix y `franja`, el
- * del Code 39.
+ * motor disponible: `cuadrado` es el recorte del DataMatrix (y del QR, con
+ * `conQr`: el código del PDF de una gift card) y `franja`, el del Code 39.
  */
-async function prepararDetector() {
+async function prepararDetector(conQr = false) {
+    const pedidos = conQr ? [...FORMATOS_LECTOR, 'qr_code'] : FORMATOS_LECTOR;
     if ('BarcodeDetector' in window) {
         try {
             const soportados = await window.BarcodeDetector.getSupportedFormats();
-            if (FORMATOS_LECTOR.every((f) => soportados.includes(f))) {
-                const detector = new window.BarcodeDetector({ formats: FORMATOS_LECTOR });
+            if (pedidos.every((f) => soportados.includes(f))) {
+                const detector = new window.BarcodeDetector({ formats: pedidos });
                 return async (cuadrado, franja) => {
                     for (const canvas of [cuadrado, franja]) {
                         const hallados = await detector.detect(canvas);
@@ -1099,8 +1104,17 @@ async function prepararDetector() {
         }
     }
     const ZXing = await cargarZXing();
+    let delCuadrado = new ZXing.DataMatrixReader();
+    if (conQr) {
+        delCuadrado = new ZXing.MultiFormatReader();
+        const pistas = new Map();
+        pistas.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,
+                   [ZXing.BarcodeFormat.DATA_MATRIX, ZXing.BarcodeFormat.QR_CODE]);
+        delCuadrado.setHints(pistas);
+    }
     const lectores = [
-        { lector: new ZXing.DataMatrixReader(), formato: 'data_matrix' },
+        // El formato del cuadrado no importa: solo el Code 39 pide repetir.
+        { lector: delCuadrado, formato: 'data_matrix' },
         { lector: new ZXing.Code39Reader(), formato: 'code_39' },
     ];
     const leer = ({ lector, formato }, canvas) => {
@@ -1126,7 +1140,7 @@ function recortar(video, canvas, ctx, sx, sy, ancho, alto) {
     ctx.drawImage(video, sx, sy, ancho, alto, 0, 0, ancho, alto);
 }
 
-window.escanearCodigo = function () {
+window.escanearCodigo = function ({ conQr = false } = {}) {
     return new Promise((resolve, reject) => {
         const error = camaraNoDisponible();
         if (error) {
@@ -1161,7 +1175,9 @@ window.escanearCodigo = function () {
         ayuda.className = 'px-6 pt-4 text-center text-base text-texto';
         // Que quede centrado importa: el detector de ZXing arranca del medio del recorte, y si
         // cae sobre el número de al lado no encuentra el código.
-        ayuda.textContent = 'Centrá el cuadradito en el recuadro, o el código de barras sobre la línea';
+        ayuda.textContent = conQr
+            ? 'Centrá el código del PDF en el recuadro'
+            : 'Centrá el cuadradito en el recuadro, o el código de barras sobre la línea';
         card.insertBefore(ayuda, card.lastChild);
 
         const cuadrado = document.createElement('canvas');
@@ -1169,7 +1185,7 @@ window.escanearCodigo = function () {
         const franja = document.createElement('canvas');
         const ctxFranja = franja.getContext('2d', { willReadFrequently: true });
 
-        prepararDetector()
+        prepararDetector(conQr)
             .then((detectar) => {
                 let ultimo = 0;
                 let code39Anterior = null;

@@ -50,6 +50,10 @@ class Recurso(str, Enum):
     CAJA_RETIRO = "caja.retiro"
     VENTA_DESCUENTO = "venta.descuento"
     VENTA_ANULAR = "venta.anular"
+    # Anular, corregir el mail y reenviar gift cards (sesión 12). Lo tienen
+    # Supervisor, Dueño y Cuenta Maestra (la 0069 les creó la fila a quienes
+    # tenían "Ventas: editar"); el Vendedor no.
+    GIFTCARD_ADMINISTRAR = "giftcard.administrar"
     STOCK_BAJA = "stock.baja"
     STOCK_AUDITORIA = "stock.auditoria"
     # Aprobar o rechazar un conteo es de otro orden que hacerlo: el que
@@ -132,6 +136,7 @@ LABEL_RECURSO: dict[Recurso, str] = {
     Recurso.CAJA_RETIRO: "Retiro de efectivo",
     Recurso.VENTA_DESCUENTO: "Aplicar descuento",
     Recurso.VENTA_ANULAR: "Anular venta",
+    Recurso.GIFTCARD_ADMINISTRAR: "Gift cards: anular, corregir mail y reenviar",
     Recurso.STOCK_BAJA: "Baja de stock",
     Recurso.STOCK_AUDITORIA_APROBAR: "Aprobación de auditoría de inventario",
     Recurso.STOCK_REMITO_RECEPCION: "Recepción de remitos",
@@ -149,6 +154,7 @@ MODULO_DE_RECURSO: dict[Recurso, Modulo] = {
     Recurso.CAJA_RETIRO: Modulo.CAJA,
     Recurso.VENTA_DESCUENTO: Modulo.VENTAS,
     Recurso.VENTA_ANULAR: Modulo.VENTAS,
+    Recurso.GIFTCARD_ADMINISTRAR: Modulo.VENTAS,
     Recurso.STOCK_BAJA: Modulo.STOCK,
     Recurso.STOCK_AUDITORIA: Modulo.STOCK,
     Recurso.STOCK_AUDITORIA_APROBAR: Modulo.STOCK,
@@ -170,6 +176,7 @@ ACCIONES_DE_RECURSO: dict[Recurso, tuple[str, ...]] = {
     Recurso.CAJA_RETIRO: ("crear",),
     Recurso.VENTA_DESCUENTO: ("crear",),
     Recurso.VENTA_ANULAR: ("eliminar",),
+    Recurso.GIFTCARD_ADMINISTRAR: ("editar",),
     Recurso.STOCK_BAJA: ("crear",),
     Recurso.STOCK_AUDITORIA: ("crear",),
     Recurso.STOCK_AUDITORIA_APROBAR: ("editar",),

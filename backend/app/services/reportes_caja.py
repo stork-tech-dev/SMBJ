@@ -21,7 +21,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.core.utils import ahora_db
-from app.models.cambio import Cambio, EstadoCambio
+from app.models.cambio import TIPOS_GIFT_CARD, Cambio, EstadoCambio, TipoCambio
 from app.models.cliente import Cliente
 from app.models.medio_pago import MedioDePago
 from app.models.operaciones_caja import CobroJoyero, NovedadCaja, TipoNovedad
@@ -553,6 +553,25 @@ def movimientos(
                                      vendedor=sena.usuario.nombre))
 
         lista += _cambios_del_turno(db, turno)
+
+        # Canjes de gift card: informativos, como la línea "Gift cards
+        # canjeadas" del arqueo. Lo que reconoce la gift card no es plata que
+        # entra; la diferencia, si la hubo, ya está arriba.
+        nombres_canje = {
+            TipoCambio.GIFT_CARD_VIRTUAL: "Gift card",
+            TipoCambio.GIFT_CARD_FISICA: "Gift card física",
+            TipoCambio.GIFT_CARD_PLATAFORMA: "Gift card de plataforma",
+        }
+        for cambio in db.execute(
+            select(Cambio).where(
+                Cambio.turno_id == turno.id,
+                Cambio.estado == EstadoCambio.CONFIRMADO,
+                Cambio.tipo.in_(TIPOS_GIFT_CARD),
+            )
+        ).scalars():
+            lista.append(_movimiento(cambio.updated_at, "canje_gift_card",
+                                     f"Cambio #{cambio.id} — {nombres_canje[cambio.tipo]} canjeada",
+                                     None, informativo=Decimal(cambio.valor_gift_card)))
 
         for n in db.execute(
             select(NovedadCaja).options(

@@ -129,6 +129,20 @@ Las promociones no se borran: las ventas ya confirmadas guardan la referencia a 
 
 ---
 
+## Gift cards (solo Cuenta Maestra)
+
+En **Configuración → Gift cards** se define:
+
+- **Gift cards virtuales**:
+  - **Vencimiento**, en meses desde que se emite. 12 = un año calendario (mismo día y mes). Las ya emitidas conservan su vencimiento.
+  - **Monto mínimo** y **monto máximo** para vender una gift card. Vacíos = sin límite.
+- **Gift card física**: si se pueden canjear y **cuánto vale** cada una (lo que se reconoce en el canje; no lleva código de ticket).
+- **Gift cards de plataforma**: si se pueden canjear, y la lista de **plataformas** (dar de alta con **"Nueva plataforma"**).
+
+Si una opción está deshabilitada, ese tipo de canje no aparece en Cambios.
+
+---
+
 ## Proveedores: valor del dólar
 
 El precio de venta de cada producto sale de su precio en dólares por el **dólar de su proveedor**. Cuando cambia el dólar de un proveedor, el sistema recalcula solo los precios de todos sus productos.

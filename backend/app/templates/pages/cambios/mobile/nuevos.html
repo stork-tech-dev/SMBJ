@@ -86,6 +86,10 @@
        igual que el carrito de la venta. #}
     {{ modal_confirmacion(advertencia='confirmacion.advertencia',
                           etiqueta_confirmar="'Agregar igual'", tono='primario') }}
+
+    {# Canje de gift card: lo que sobra se pierde. Se avisa antes de cerrar. #}
+    {{ modal_confirmacion(estado='sobrante', etiqueta_confirmar="'Confirmar igual'",
+                          etiqueta_cancelar="'Agregar otro producto'", tono='primario') }}
 </div>
 {% endblock %}
 

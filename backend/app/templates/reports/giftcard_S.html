@@ -1,0 +1,23 @@
+{# Gift card de Soleil: crema con borde fino dorado, tarjeta en degradé
+   dorado con arcos, DataMatrix a la derecha en recuadro beige y un rombo
+   en el título. Ver _giftcard_base.html. #}
+{% extends "reports/_giftcard_base.html" %}
+
+{% block borde_hoja %}border: 0.4mm solid var(--gc-borde); border-radius: 4mm;{% endblock %}
+
+{% block titulo %}{{ marca.titulo }}<div class="rombo"></div>{% endblock %}
+
+{% block adornos_tarjeta %}
+    .rombo { width: 3mm; height: 3mm; margin: 3mm auto 0; background: var(--gc-borde);
+             transform: rotate(45deg); }
+    .arco { position: absolute; border: 0.35mm solid var(--gc-tarjeta-texto); border-radius: 50%;
+            opacity: 0.18; }
+    .arco.a { width: 120mm; height: 120mm; right: -60mm; top: -40mm; }
+    .arco.b { width: 90mm; height: 90mm; right: -45mm; top: -25mm; }
+{% endblock %}
+
+{% block arcos %}<div class="arco a"></div><div class="arco b"></div>{% endblock %}
+
+{% block estilo_canje %}
+    .canje { background: var(--gc-recuadro); border-radius: 3mm; flex-direction: row-reverse; }
+{% endblock %}

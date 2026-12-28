@@ -1,0 +1,107 @@
+{# Configuración → Gift cards (solo Cuenta Maestra, sesión 12).
+
+   Vencimiento en meses (12 = un año calendario), montos mínimo y máximo,
+   gift card física (se canjea por un valor fijo, sin código), gift cards de
+   plataforma y la lista de plataformas. Cambiar el plazo afecta solo a las
+   que se emitan después. #}
+{% extends "base.html" %}
+
+{% from "components/encabezado.html" import encabezado %}
+{% from "components/switch_si_no.html" import switch_si_no %}
+
+{% set _input = 'w-full h-control px-3 text-base bg-surface border border-borde rounded-input
+                 text-texto focus:outline-none focus:border-primary' %}
+
+{% block contenido %}
+{% call encabezado('Gift cards', volver_url='/configuracion', volver_texto='Configuraciones') %}{% endcall %}
+
+<div x-data="configuracionGiftCards()" x-init="cargar()" class="mt-4 max-w-4xl space-y-6">
+    <p x-show="!valores" class="text-texto-disabled">Cargando…</p>
+
+    <form x-show="valores" x-cloak @submit.prevent="guardar()" class="space-y-6">
+        <section class="p-6 rounded-input bg-surface tarjeta">
+            <h2 class="text-lg font-semibold text-texto">Gift cards virtuales</h2>
+            <div class="mt-4 grid gap-6 sm:grid-cols-3">
+                <div class="flex flex-col gap-1">
+                    <label for="gc-meses" class="text-base font-medium">Vencimiento</label>
+                    <div class="flex items-center gap-2">
+                        <input id="gc-meses" type="number" min="1" max="120" step="1"
+                               x-model.number="valores.meses_vencimiento" class="{{ _input }}">
+                        <span class="text-texto-muted">meses</span>
+                    </div>
+                    <span class="text-sm text-texto-muted">12 = un año calendario (mismo día y mes).</span>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label for="gc-minimo" class="text-base font-medium">Monto mínimo</label>
+                    <input id="gc-minimo" type="number" min="1" step="1" placeholder="Sin mínimo"
+                           x-model.number="valores.monto_minimo" class="{{ _input }}">
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label for="gc-maximo" class="text-base font-medium">Monto máximo</label>
+                    <input id="gc-maximo" type="number" min="1" step="1" placeholder="Sin máximo"
+                           x-model.number="valores.monto_maximo" class="{{ _input }}">
+                </div>
+            </div>
+        </section>
+
+        <section class="p-6 rounded-input bg-surface tarjeta">
+            <h2 class="text-lg font-semibold text-texto">Gift card física</h2>
+            <div class="mt-4 grid gap-6 sm:grid-cols-2 items-end">
+                {{ switch_si_no('valores.fisica_habilitada', 'Se aceptan', 'gc-fisica') }}
+                <div class="flex flex-col gap-1">
+                    <label for="gc-fisica-valor" class="text-base font-medium">Valor</label>
+                    <input id="gc-fisica-valor" type="number" min="1" step="1"
+                           x-model.number="valores.fisica_valor" class="{{ _input }}">
+                    <span class="text-sm text-texto-muted">Lo que reconoce en un canje. Sin código de ticket.</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="p-6 rounded-input bg-surface tarjeta">
+            <h2 class="text-lg font-semibold text-texto">Gift cards de plataforma</h2>
+            <div class="mt-4">
+                {{ switch_si_no('valores.plataforma_habilitada', 'Se aceptan', 'gc-plataforma') }}
+            </div>
+        </section>
+
+        <div class="flex justify-end">
+            <button type="submit" :disabled="guardando"
+                    class="h-boton px-8 rounded-input bg-primary text-white text-base font-medium
+                           hover:bg-primary-hover disabled:opacity-60"
+                    x-text="guardando ? 'Guardando…' : 'Guardar'"></button>
+        </div>
+    </form>
+
+    <section class="p-6 rounded-input bg-surface tarjeta">
+        <h2 class="text-lg font-semibold text-texto">Plataformas</h2>
+        <ul class="mt-3 divide-y divide-borde">
+            <template x-for="p in plataformas" :key="p.id">
+                <li class="py-2 flex flex-wrap items-center gap-3">
+                    <input x-model.trim="p.nombre" :aria-label="'Nombre de ' + p.nombre"
+                           class="{{ _input }} w-full sm:w-auto sm:flex-1 sm:min-w-[12rem]" @change="renombrar(p)">
+                    <span class="text-sm font-medium" :class="p.activo ? 'text-success' : 'text-danger'"
+                          x-text="p.activo ? 'Activa' : 'Inactiva'"></span>
+                    <button type="button" @click="alternar(p)"
+                            class="h-boton px-4 rounded-input border border-borde text-sm
+                                   hover:border-primary hover:text-primary"
+                            x-text="p.activo ? 'Desactivar' : 'Activar'"></button>
+                </li>
+            </template>
+            <li x-show="!plataformas.length" class="py-2 text-texto-muted">Todavía no hay plataformas.</li>
+        </ul>
+        <form @submit.prevent="crear()" class="mt-4 flex flex-wrap gap-3">
+            <label for="nueva-plataforma" class="sr-only">Nueva plataforma</label>
+            <input id="nueva-plataforma" x-model.trim="nueva" placeholder="Ej.: Naranja X"
+                   class="{{ _input }} w-full sm:w-auto sm:flex-1 sm:min-w-[12rem]">
+            <button type="submit" :disabled="!nueva"
+                    class="h-boton px-5 rounded-input bg-primary text-white text-sm font-medium disabled:opacity-60">
+                + Agregar
+            </button>
+        </form>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ estatico('/js/configuracion_gift_cards.js') }}"></script>
+{% endblock %}

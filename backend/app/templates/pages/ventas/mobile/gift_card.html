@@ -1,0 +1,84 @@
+{# Venta de gift card — mobile (sesión 12).
+
+   Dos pasos acá y el cobro en Finalización (el mismo de una venta, con
+   cliente, puntos, descuento y medios de pago):
+     1. Monto (entero) y mail del comprador.
+     2. Confirmación: el monto en grande y el mail completo, para que el
+        cliente los vea antes de pagar. El PDF con el código y la clave sale
+        a ese mail recién cuando la venta queda cobrada; la vendedora nunca
+        los ve. #}
+{% extends "pages/ventas/mobile/_base.html" %}
+
+{% from "components/icons.html" import icono %}
+
+{% block contenido_mobile %}
+{% if sin_asignacion or not puede_vender %}
+<p class="mt-4 p-5 rounded-input bg-danger/15 text-danger text-base">
+    {% if sin_asignacion %}{{ mensaje_sin_asignacion }}{% else %}Tu perfil no tiene permiso para vender.{% endif %}
+</p>
+{% else %}
+<div x-data="ventaGiftCard()" x-init="iniciar()" class="mt-2">
+
+    <p x-show="otraVenta" x-cloak class="mt-4 p-4 rounded-input bg-danger/15 text-danger text-sm">
+        Tenés una venta sin concluir: terminala o descartala primero.
+        <a href="/ventas/carrito" class="block mt-2 font-semibold underline">Ir a la venta</a>
+    </p>
+
+    {# ---------- 1. Datos ---------- #}
+    <form x-show="paso === 'datos' && !otraVenta" x-cloak @submit.prevent="continuar()" class="space-y-5">
+        <h2 class="text-lg font-black text-welcome">Vender gift card</h2>
+
+        <div>
+            <label for="gc-monto" class="text-sm font-semibold text-texto-header">Monto</label>
+            <div class="relative mt-1">
+                <span class="absolute left-0 top-1/2 -translate-y-1/2 text-texto-muted">$</span>
+                <input id="gc-monto" x-model="monto" type="text" inputmode="numeric" pattern="[0-9.]*"
+                       autocomplete="off" required placeholder="0"
+                       class="campo-linea w-full pl-5 text-2xl font-black tabular-nums">
+            </div>
+            <p x-show="errorMonto" x-cloak class="mt-1 text-sm text-danger" x-text="errorMonto"></p>
+        </div>
+
+        <div>
+            <label for="gc-mail" class="text-sm font-semibold text-texto-header">Mail del comprador</label>
+            <input id="gc-mail" x-model.trim="mail" type="email" inputmode="email" autocomplete="off"
+                   required placeholder="nombre@mail.com" class="campo-linea w-full mt-1">
+            <p class="mt-1 text-xs text-texto-disabled">A este mail llega la gift card en PDF.</p>
+        </div>
+
+        <button type="submit"
+                class="w-full h-[3.25rem] rounded-input bg-primary text-white text-base font-medium
+                       hover:bg-primary-hover">
+            Continuar
+        </button>
+    </form>
+
+    {# ---------- 2. Confirmación ---------- #}
+    <div x-show="paso === 'confirmar'" x-cloak class="text-center">
+        <h2 class="text-lg font-black text-welcome">Confirmá con el cliente</h2>
+        <p class="mt-6 text-sm font-semibold text-texto-header">Monto</p>
+        <p class="text-2xl font-black text-texto tabular-nums" x-text="pesos(montoNumero)"></p>
+        <p class="mt-4 text-sm font-semibold text-texto-header">Mail</p>
+        <p class="text-base text-texto break-all" x-text="mail"></p>
+        <p class="mt-6 px-4 py-3 rounded-input bg-surface-alt text-sm text-texto-muted">
+            Mostrale estos datos al cliente antes de cobrar.
+        </p>
+        <div class="mt-6 grid grid-cols-2 gap-3">
+            <button type="button" @click="paso = 'datos'"
+                    class="h-[3.25rem] rounded-input border border-borde text-base
+                           hover:border-primary hover:text-primary">
+                Corregir
+            </button>
+            <button type="button" @click="confirmar()" :disabled="enviando"
+                    class="h-[3.25rem] rounded-input bg-primary text-white text-base font-medium
+                           hover:bg-primary-hover disabled:opacity-60"
+                    x-text="enviando ? 'Guardando…' : 'Confirmar'"></button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ estatico('/js/gift_card_mobile.js') }}"></script>
+{% endblock %}

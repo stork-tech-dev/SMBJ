@@ -16,7 +16,7 @@
 {% from "components/opciones_anulacion.html" import opciones_anulacion %}
 
 {% block contenido %}
-<div x-data="listadoVentas({{ 'true' if puede_anular else 'false' }})" x-init="cargarCatalogos(); cargar()">
+<div x-data="listadoVentas({{ 'true' if puede_anular else 'false' }}, {{ 'true' if puede_administrar_gift_cards else 'false' }})" x-init="cargarCatalogos(); cargar()">
 
     {% call encabezado('Resumen de Ventas Netas', volver_url='/reportes/ventas', volver_texto='Reportes de Ventas') %}
         {% if puede_ver_clientes %}
@@ -174,13 +174,13 @@
                                     {{ accion('ver', solo_icono=true, atributos='@click="abrirDetalle(v)"') }}
                                     {# Cambio disponible para ventas confirmadas con código activo #}
                                     {{ accion('cambio', solo_icono=true, enlace=true,
-                                              atributos='x-show="v.estado === \'confirmada\' && v.codigo_cambio_activo"
+                                              atributos='x-show="v.estado === \'confirmada\' && v.codigo_cambio_activo && v.tipo !== \'gift_card\'"
                                                          :href="\'/cambios/nuevo?codigo=\' + v.codigo_cambio"') }}
                                     {% if puede_anular %}
                                     {# Solo las confirmadas se anulan: una en
                                        curso se descarta y una anulada ya lo está. #}
                                     {{ accion('borrar', texto='Anular', solo_icono=true,
-                                              atributos='x-show="v.estado === \'confirmada\'"
+                                              atributos='x-show="v.estado === \'confirmada\' && (v.tipo !== \'gift_card\' || administraGiftCards)"
                                                          @click="pedirAnulacion(v)"') }}
                                     {% endif %}
                                 {% endcall %}
@@ -244,6 +244,12 @@
                 {# Ítems #}
                 <div>
                     <h3 class="text-base font-semibold text-texto">Productos</h3>
+                    {# Venta de gift card: no tiene ítems; lo que vendió es la gift card. #}
+                    <p x-show="detalle.venta?.tipo === 'gift_card'" x-cloak
+                       class="mt-2 py-2 flex justify-between gap-4 text-base">
+                        <span x-text="'Gift card ' + pesos(detalle.venta?.gift_card?.valor) + ' · ' + (detalle.venta?.gift_card?.mail || '')"></span>
+                        <span class="font-medium tabular-nums" x-text="pesos(detalle.venta?.gift_card?.precio_final)"></span>
+                    </p>
                     <ul class="mt-2 divide-y divide-borde">
                         <template x-for="i in detalle.venta?.items || []" :key="i.id">
                             <li class="py-2 flex items-start justify-between gap-4">
@@ -319,7 +325,7 @@
                 </dl>
 
                 <div class="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-borde">
-                    <p class="text-sm text-texto-muted">
+                    <p class="text-sm text-texto-muted" x-show="detalle.venta?.tipo !== 'gift_card'">
                         Código de cambio:
                         <span class="font-mono text-base text-texto"
                               x-text="detalle.venta?.codigo_cambio || '—'"></span>

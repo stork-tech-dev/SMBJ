@@ -33,6 +33,16 @@ from app.models.etiqueta import (
     GiroFormato,
 )
 from app.models.fidelizacion import CategoriaFidelizacion
+from app.models.gift_card import (
+    EstadoEnvioMail,
+    EstadoGiftCard,
+    GiftCard,
+    GiftCardClaveFallida,
+    GiftCardCredencial,
+    GiftCardEnvio,
+    MotivoEnvioMail,
+    OrigenGiftCard,
+)
 from app.models.medio_pago import MedioDePago, PlanCuotas
 from app.models.motivo_baja import MotivoBaja
 from app.models.operaciones_caja import (
@@ -72,6 +82,7 @@ from app.models.usuario import HistorialAcceso, ResultadoAcceso, Usuario
 from app.models.venta import (
     EstadoVenta,
     MotivoDescuento,
+    TipoVenta,
     Venta,
     VentaItem,
     VentaPago,
@@ -80,7 +91,6 @@ from app.models.turno import (
     Arqueo,
     ArqueoItem,
     EstadoTurno,
-    GiftCardVirtualUso,
     MedioPagoArqueoConfig,
     Notificacion,
     PlataformaGiftCard,
@@ -172,7 +182,15 @@ __all__ = [
     "Arqueo",
     "ArqueoItem",
     "PlataformaGiftCard",
-    "GiftCardVirtualUso",
+    "GiftCard",
+    "GiftCardCredencial",
+    "GiftCardEnvio",
+    "GiftCardClaveFallida",
+    "OrigenGiftCard",
+    "EstadoGiftCard",
+    "MotivoEnvioMail",
+    "EstadoEnvioMail",
+    "TipoVenta",
     "Notificacion",
     "EstadoTurno",
     "TipoNotificacion",

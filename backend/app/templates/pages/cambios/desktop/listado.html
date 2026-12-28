@@ -28,6 +28,8 @@
                     <option value="promocion">Promoción</option>
                     <option value="falla">Por falla</option>
                     <option value="gift_card_fisica">Gift card física</option>
+                    <option value="gift_card_virtual">Gift card virtual</option>
+                    <option value="gift_card_plataforma">Gift card de plataforma</option>
                 </select>
                 <span class="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                     {{ icono('chevron') }}
@@ -93,7 +95,7 @@
                             <td class="px-4 py-3 align-middle text-sm"
                                 x-text="c.punto_de_venta_nombre || '—'"></td>
                             <td class="px-4 py-3 align-middle font-mono text-sm"
-                                x-text="c.origenes.map((o) => o.codigo).join(', ') || '—'"></td>
+                                x-text="origenTexto(c)"></td>
                             <td class="px-4 py-3 align-middle text-right tabular-nums"
                                 :class="Number(c.diferencia) > 0 ? 'text-danger' : (Number(c.diferencia) < 0 ? 'text-success' : '')"
                                 x-text="Number(c.diferencia) === 0 ? 'Sin diferencia' : pesos(Math.abs(Number(c.diferencia))) + (Number(c.diferencia) > 0 ? ' cliente paga' : ' a favor cliente')"></td>
@@ -161,7 +163,7 @@
                 <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
                     <div>
                         <span class="text-texto-muted">Venta origen:</span>
-                        <span class="ml-2 font-mono" x-text="(detalle.cambio?.origenes || []).map((o) => o.codigo).join(', ') || '—'"></span>
+                        <span class="ml-2 font-mono" x-text="detalle.cambio ? origenTexto(detalle.cambio) : '—'"></span>
                     </div>
                     <div>
                         <span class="text-texto-muted">Operador:</span>

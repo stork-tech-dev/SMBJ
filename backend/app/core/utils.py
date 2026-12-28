@@ -189,3 +189,14 @@ def pesos_texto(valor, con_signo: bool = False) -> str:
     if con_signo and monto != 0:
         return ("+" if monto > 0 else "−") + texto
     return ("−" + texto) if monto < 0 else texto
+def enmascarar_email(mail: str | None) -> str:
+    """
+    'maria@gmail.com' → 'ma***@gmail.com': lo que se muestra de un mail a
+    quien no tiene que verlo completo. Con un usuario de 1 o 2 caracteres
+    queda solo el primero ('jo@x.com' → 'j***@x.com').
+    """
+    if not mail or "@" not in mail:
+        return mail or ""
+    usuario, dominio = mail.split("@", 1)
+    visible = usuario[:2] if len(usuario) > 2 else usuario[:1]
+    return f"{visible}***@{dominio}"

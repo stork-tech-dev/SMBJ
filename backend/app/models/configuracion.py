@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -67,6 +68,26 @@ class ConfiguracionSistema(Base):
 
     # Plazo habitual para un cambio: pasado, el sistema avisa (no bloquea).
     dias_plazo_cambio: Mapped[int] = mapped_column(Integer, nullable=False, server_default="30")
+
+    # --- Gift cards (migración 0055): las edita la Cuenta Maestra ---
+
+    # Plazo de una gift card en meses desde su emisión. 12 = un año
+    # calendario (mismo día y mes del año siguiente). Cambiarlo afecta solo
+    # a las que se emitan después: cada una guarda su `fecha_vencimiento`.
+    giftcard_meses_vencimiento: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="12"
+    )
+    # Límites del monto de una gift card (vendida o de regalo). NULL = sin límite.
+    giftcard_monto_minimo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    giftcard_monto_maximo: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Gift card física: se canjea por su valor fijo, sin código de ticket.
+    giftcard_fisica_habilitada: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
+    giftcard_fisica_valor: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    giftcard_plataforma_habilitada: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), nullable=False, server_default=func.now()

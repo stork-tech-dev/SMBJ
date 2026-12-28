@@ -1,0 +1,29 @@
+{# El mismo mail en varias gift cards (vendidas o de regalo). #}
+{% extends "pages/reportes/gift_cards/_base.html" %}
+{% import "pages/reportes/caja/_clases.html" as c %}
+
+{% block tabla %}
+<thead>
+    <tr>
+        <th class="{{ c.th }} pl-8">Mail</th>
+        <th class="{{ c.th_monto }}">Gift cards</th>
+        <th class="{{ c.th_monto }}">Valor total</th>
+        <th class="{{ c.th }} pr-8">Locales</th>
+    </tr>
+</thead>
+<tbody>
+    <template x-for="f in datos.filas" :key="f.mail">
+        <tr class="{{ c.fila }}">
+            <td class="{{ c.td }} pl-8 break-all" x-text="f.mail"></td>
+            <td class="{{ c.td_monto }}" x-text="f.cantidad"></td>
+            <td class="{{ c.td_monto }}" x-text="pesos(f.valor)"></td>
+            <td class="{{ c.td }} pr-8 text-sm" x-text="f.locales.join(', ')"></td>
+        </tr>
+    </template>
+</tbody>
+<tfoot>
+    <tr x-show="!datos.filas.length">
+        <td colspan="4" class="px-8 py-16 text-center text-texto-muted">Ningún mail repetido en esas fechas.</td>
+    </tr>
+</tfoot>
+{% endblock %}

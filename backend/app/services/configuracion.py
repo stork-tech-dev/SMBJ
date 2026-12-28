@@ -184,3 +184,78 @@ def cambiar_dias_vigencia_sena(
         db, autor_id, {"dias_vigencia_sena": dias},
         ip_origen=ip_origen, accion="configuracion.vigencia_senas",
     )
+
+
+# ============================================================================
+# GIFT CARDS (sesión 12)
+# ============================================================================
+
+# Los campos de la configuración de gift cards y su valor si la fila no
+# existe. A diferencia de los ajustes, varios admiten NULL a propósito (sin
+# límite de monto, sin valor de la física), así que se guardan tal cual vienen.
+GIFT_CARDS_POR_DEFECTO: dict = {
+    "giftcard_meses_vencimiento": 12,
+    "giftcard_monto_minimo": None,
+    "giftcard_monto_maximo": None,
+    "giftcard_fisica_habilitada": True,
+    "giftcard_fisica_valor": None,
+    "giftcard_plataforma_habilitada": True,
+}
+
+
+def config_gift_cards(db: Session) -> dict:
+    config = obtener_configuracion(db)
+    return {
+        campo: (getattr(config, campo) if config else defecto)
+        for campo, defecto in GIFT_CARDS_POR_DEFECTO.items()
+    }
+
+
+def _validar_gift_cards(v: dict) -> None:
+    if not v["giftcard_meses_vencimiento"] or v["giftcard_meses_vencimiento"] < 1:
+        raise ReglaDeNegocio("El vencimiento tiene que ser de al menos un mes")
+    for campo, nombre in (("giftcard_monto_minimo", "mínimo"), ("giftcard_monto_maximo", "máximo")):
+        if v[campo] is not None and v[campo] <= 0:
+            raise ReglaDeNegocio(f"El monto {nombre} tiene que ser mayor a cero")
+    if (
+        v["giftcard_monto_minimo"] is not None
+        and v["giftcard_monto_maximo"] is not None
+        and v["giftcard_monto_minimo"] > v["giftcard_monto_maximo"]
+    ):
+        raise ReglaDeNegocio("El monto mínimo no puede superar al máximo")
+    if v["giftcard_fisica_valor"] is not None and v["giftcard_fisica_valor"] <= 0:
+        raise ReglaDeNegocio("El valor de la gift card física tiene que ser mayor a cero")
+
+
+def actualizar_config_gift_cards(
+    db: Session, autor_id: int, valores: dict, ip_origen: str | None = None
+) -> ConfiguracionSistema:
+    """
+    Guarda la configuración de gift cards completa (los campos que faltan no
+    se tocan) y audita `configuracion.gift_cards` con lo que cambió. Cambiar
+    el plazo afecta solo a las gift cards que se emitan después.
+    """
+    desconocidos = set(valores) - set(GIFT_CARDS_POR_DEFECTO)
+    if desconocidos:
+        raise ReglaDeNegocio(f"Campos desconocidos: {', '.join(sorted(desconocidos))}")
+    config = obtener_configuracion(db)
+    if config is None:
+        raise NoEncontrado("La configuración del sistema no está cargada")
+
+    nuevos = {c: v for c, v in valores.items() if getattr(config, c) != v}
+    if not nuevos:
+        return config
+    _validar_gift_cards({**config_gift_cards(db), **nuevos})
+
+    anterior = {c: getattr(config, c) for c in nuevos}
+    for campo, valor in nuevos.items():
+        setattr(config, campo, valor)
+    config.updated_at = ahora_db()
+    config.updated_by = autor_id
+    db.flush()
+    registrar_auditoria(
+        db, usuario_id=autor_id, accion="configuracion.gift_cards",
+        entidad="configuracion_sistema", entidad_id=config.id,
+        estado_anterior=anterior, estado_nuevo=nuevos, ip_origen=ip_origen,
+    )
+    return config

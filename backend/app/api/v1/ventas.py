@@ -14,7 +14,7 @@ confirmación se guardan o se descartan juntos.
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session, object_session
 
 from app.core.database import get_db
@@ -22,7 +22,7 @@ from app.core.device_deps import get_active_device
 from app.core.device_scope import DeviceScope, get_device_scope
 from app.core.permisos import Modulo, Recurso, requiere_permiso
 from app.core.utils import ahora_db, ip_de_request
-from app.models.venta import EstadoVenta, Venta
+from app.models.venta import EstadoVenta, TipoVenta, Venta
 from app.schemas.comunes import MensajeResponse, RespuestaPaginada
 from app.schemas.medios_pago import MedioDisponible, PlanCuotasResponse
 from app.schemas.cambios import VentaParaCambioResponse
@@ -42,8 +42,10 @@ from app.schemas.ventas import (
     ResumenDiarioResponse,
     ResumenPuntoVentaResponse,
     OpcionesAnulacion,
+    DescuentoGiftCard,
     VentaAnular,
     VentaEnCursoResponse,
+    VentaGiftCardDatos,
     VentaResponse,
     VentaResumen,
 )
@@ -51,6 +53,8 @@ from app.schemas.promociones import PromocionResumen
 from app.services import configuracion as servicio_configuracion
 from app.services import descuentos as servicio_descuentos
 from app.services import fidelizacion as servicio_fidelizacion
+from app.services import gift_cards as servicio_gift_cards
+from app.services import giftcard_mail
 from app.services import medios_pago as servicio_medios
 from app.services import promociones as servicio_promociones
 from app.services import stock as servicio_stock
@@ -80,9 +84,7 @@ def _respuesta(venta: Venta) -> VentaResponse:
     (Principio 1).
     """
     respuesta = VentaResponse.model_validate(venta)
-    respuesta.a_cobrar = sum(
-        (Decimal(i.precio_final) for i in venta.items), Decimal("0")
-    )
+    respuesta.a_cobrar = servicio.cobrable(venta)
 
     # Fidelización. La sesión sale de la venta: `_respuesta` se llama desde
     # todos los endpoints y pasarle `db` a cada uno sería ruido.
@@ -118,6 +120,7 @@ def listar(
     cliente_id: int | None = Query(default=None),
     usuario_id: int | None = Query(default=None),
     estado: str | None = Query(default=None, pattern=f"^({_ESTADOS})$"),
+    tipo: TipoVenta | None = Query(default=None),
     numero: str | None = Query(default=None),
     total_desde: Decimal | None = Query(default=None),
     total_hasta: Decimal | None = Query(default=None),
@@ -149,6 +152,7 @@ def listar(
         cliente_id=cliente_id,
         usuario_id=usuario_id,
         estado=EstadoVenta(estado) if estado else None,
+        tipo=tipo,
         numero=numero,
         total_desde=total_desde,
         total_hasta=total_hasta,
@@ -593,7 +597,7 @@ def medios_de_pago(
     aparecen aunque la venta no llegue al mínimo.
     """
     venta = _venta(db, venta_id, scope)
-    a_cobrar = sum((Decimal(i.precio_final) for i in venta.items), Decimal("0"))
+    a_cobrar = servicio.cobrable(venta)
     habilita = servicio._habilita_cuotas_sin_interes(venta)
 
     return medios_disponibles_response(
@@ -612,9 +616,12 @@ def promociones_de_venta(
     scope: DeviceScope = Depends(get_device_scope),
     _=Depends(requiere_permiso(Modulo.VENTAS, "ver")),
 ):
-    """Las vigentes hoy, más las asignadas al cliente de la venta."""
+    """
+    Las vigentes hoy, más las asignadas al cliente de la venta. En una venta
+    de gift card, solo las de porcentaje sobre todo el catálogo.
+    """
     venta = _venta(db, venta_id, scope)
-    return servicio_promociones.promociones_aplicables(db, venta.cliente_id)
+    return servicio.promociones_de_la_venta(db, venta)
 
 
 # ============================================================================
@@ -671,6 +678,105 @@ def iniciar(
     db.commit()
     db.refresh(venta)
     return ItemAgregadoResponse(venta=_respuesta(venta), item_id=item.id, aviso=aviso)
+
+
+# ── Gift card (sesión 12) ───────────────────────────────────────────────────
+
+
+def _errores_gift_card(exc: Exception) -> HTTPException:
+    if isinstance(exc, NoEncontrado):
+        return _404(exc)
+    if isinstance(exc, servicio_gift_cards.NoConfigurada):
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
+    return _409(exc)
+
+
+@router.post(
+    "/gift-card",
+    response_model=VentaResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Iniciar la venta de una gift card",
+)
+def iniciar_gift_card(
+    datos: VentaGiftCardDatos,
+    request: Request,
+    db: Session = Depends(get_db),
+    dispositivo=Depends(get_active_device),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
+):
+    """
+    Una venta propia, sin productos, con una gift card por el monto elegido.
+    El código y la clave nacen recién al confirmar la venta (cobrada) y van
+    solo al mail del comprador. Con otra venta en curso → 409.
+    """
+    try:
+        venta = servicio_gift_cards.iniciar_venta_gift_card(
+            db, autor, dispositivo, scope, datos.monto, datos.mail,
+            ip_origen=ip_de_request(request),
+        )
+    except (NoEncontrado, ReglaDeNegocio, servicio_gift_cards.NoConfigurada) as exc:
+        db.rollback()
+        raise _errores_gift_card(exc) from exc
+    db.commit()
+    db.refresh(venta)
+    return _respuesta(venta)
+
+
+@router.put(
+    "/{venta_id}/gift-card", response_model=VentaResponse, summary="Corregir monto y mail"
+)
+def editar_gift_card(
+    venta_id: int,
+    datos: VentaGiftCardDatos,
+    request: Request,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
+):
+    """Solo mientras la venta está en curso."""
+    venta = _venta(db, venta_id, scope)
+    try:
+        servicio_gift_cards.editar_venta_gift_card(
+            db, autor, venta, datos.monto, datos.mail, ip_origen=ip_de_request(request)
+        )
+    except (NoEncontrado, ReglaDeNegocio) as exc:
+        db.rollback()
+        raise _errores_gift_card(exc) from exc
+    db.commit()
+    db.refresh(venta)
+    return _respuesta(venta)
+
+
+@router.post(
+    "/{venta_id}/gift-card/descuento",
+    response_model=VentaResponse,
+    summary="Descuento con motivo sobre la gift card",
+)
+def descuento_gift_card(
+    venta_id: int,
+    datos: DescuentoGiftCard,
+    request: Request,
+    db: Session = Depends(get_db),
+    scope: DeviceScope = Depends(get_device_scope),
+    autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", Recurso.VENTA_DESCUENTO, movil=True)),
+):
+    """
+    Mismas reglas que el descuento de un ítem. Baja lo cobrado, nunca el
+    valor de la gift card. `motivo_id` null lo saca.
+    """
+    venta = _venta(db, venta_id, scope)
+    try:
+        servicio_gift_cards.aplicar_descuento_gift_card(
+            db, autor, venta, datos.motivo_id, datos.porcentaje,
+            ip_origen=ip_de_request(request),
+        )
+    except (NoEncontrado, ReglaDeNegocio) as exc:
+        db.rollback()
+        raise _errores_gift_card(exc) from exc
+    db.commit()
+    db.refresh(venta)
+    return _respuesta(venta)
 
 
 @router.post(
@@ -958,6 +1064,7 @@ def registrar_pagos(
 def confirmar(
     venta_id: int,
     request: Request,
+    tareas: BackgroundTasks,
     db: Session = Depends(get_db),
     scope: DeviceScope = Depends(get_device_scope),
     autor=Depends(requiere_permiso(Modulo.VENTAS, "crear", movil=True)),
@@ -991,8 +1098,15 @@ def confirmar(
     except ReglaDeNegocio as exc:
         db.rollback()
         raise _409(exc) from exc
+    except servicio_gift_cards.NoConfigurada as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
+    envio = servicio_gift_cards.envio_pendiente_de_venta(db, venta)
     db.commit()
+    # El mail con la gift card sale después del commit, nunca antes.
+    if envio is not None:
+        tareas.add_task(giftcard_mail.enviar, envio.id)
     db.refresh(venta)
     return _respuesta(venta)
 
@@ -1047,6 +1161,9 @@ def anular(
     except ReglaDeNegocio as exc:
         db.rollback()
         raise _409(exc) from exc
+    except servicio_gift_cards.SinPermiso as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
 
     db.commit()
     db.refresh(venta)

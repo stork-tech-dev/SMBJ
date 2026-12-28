@@ -1,11 +1,11 @@
 """
 Schemas del módulo de cambios de producto.
 
-Los cuatro tipos de cambio comparten la misma estructura de request/response
+Todos los tipos de cambio comparten la misma estructura de request/response
 pero tienen reglas de valuación distintas — eso vive en services/cambios.py.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from decimal import Decimal
 
@@ -32,6 +32,14 @@ class IniciarCambioRequest(BaseModel):
     # Lo decide el servidor desde el dispositivo de local (si viene otro,
     # 403); desde el escritorio, obligatorio. Ver `local_de_la_operacion`.
     punto_de_venta_id: int | None = None
+    # Canjes de gift card (sin ticket ni ítems devueltos):
+    # - gift_card_virtual: el código leído o tipeado y la clave.
+    # - gift_card_fisica: nada (el valor sale de la configuración).
+    # - gift_card_plataforma: la plataforma y el monto consumido.
+    codigo_gift_card: str | None = Field(default=None, max_length=100)
+    clave: str | None = Field(default=None, max_length=20)
+    plataforma_id: int | None = None
+    monto_consumido: Decimal | None = Field(default=None, gt=0)
 
 
 class ItemDevueltoRequest(BaseModel):
@@ -166,6 +174,12 @@ class CambioResponse(BaseModel):
     contador_cambios_previos: int
     codigo_cambio_nuevo: str | None
     notas: str | None
+    # Canjes: lo que reconoce la gift card, hasta cuándo valía (virtual) y la
+    # plataforma (plataforma). Nunca el código ni la clave.
+    valor_gift_card: Decimal | None = None
+    gift_card_vencimiento: date | None = None
+    plataforma_id: int | None = None
+    plataforma_nombre: str | None = None
     items_devueltos: list[ItemDevueltoResponse]
     items_nuevos: list[ItemNuevoResponse]
     created_at: datetime
@@ -181,6 +195,10 @@ class DiferenciaResponse(BaseModel):
     # Unidades que se cambian por el mismo producto (otra variante o el
     # mismo código): no pagan aumento.
     unidades_mismo_producto: int = 0
+    # Canjes: lo que reconoce la gift card (incluido en total_devuelto) y lo
+    # que sobra y se pierde si la clienta se lleva menos.
+    valor_gift_card: Decimal | None = None
+    sobrante: Decimal = Decimal("0")
     mensaje: str | None  # aviso de plazo vencido o cambios previos
 
 

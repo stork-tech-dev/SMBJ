@@ -22,6 +22,7 @@ from app.api.v1 import (
     dispositivos,
     etiquetas,
     gestion_bd,
+    gift_cards,
     health,
     notificaciones,
     operaciones_caja,
@@ -30,6 +31,7 @@ from app.api.v1 import (
     puntos_de_venta,
     remitos,
     reportes_caja,
+    reportes_gift_cards,
     reportes_producto,
     reportes_productividad,
     roles,
@@ -38,6 +40,7 @@ from app.api.v1 import (
     turnos,
     usuarios,
     ventas,
+    webhooks,
 )
 
 api_router = APIRouter()
@@ -60,6 +63,9 @@ api_router.include_router(puntos_de_venta.router)
 api_router.include_router(dispositivos.router)
 api_router.include_router(admin_dispositivos.router)
 api_router.include_router(ventas.router)
+api_router.include_router(gift_cards.router)
+api_router.include_router(gift_cards.config_router)
+api_router.include_router(webhooks.router)
 api_router.include_router(cambios.router)
 api_router.include_router(senas.router)
 api_router.include_router(configuracion_ventas.router)
@@ -73,6 +79,7 @@ api_router.include_router(operaciones_caja.mercaderia_router)
 api_router.include_router(operaciones_caja.joyero_router)
 api_router.include_router(operaciones_caja.movimientos_router)
 api_router.include_router(reportes_caja.router)
+api_router.include_router(reportes_gift_cards.router)
 api_router.include_router(reportes_producto.router)
 api_router.include_router(reportes_productividad.router)
 
